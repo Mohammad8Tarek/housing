@@ -270,6 +270,7 @@ export default function PortalDocuments() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={ar ? "حذف" : "Delete"}
                         className="h-8 w-8 text-muted-foreground hover:text-destructive"
                         onClick={() => handleDelete(doc.id, doc.titleAr)}
                       >

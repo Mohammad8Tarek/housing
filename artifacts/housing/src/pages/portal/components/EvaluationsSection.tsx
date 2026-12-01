@@ -385,6 +385,7 @@ export function EvaluationsSection({
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={ar ? "حذف" : "Delete"}
                             className="h-7 w-7 text-destructive hover:text-destructive"
                             onClick={() => deleteMutation.mutate(ev.id)}
                             disabled={deleteMutation.isPending}
@@ -638,6 +639,7 @@ export function EvaluationsSection({
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={ar ? "حذف" : "Delete"}
                         className="h-7 w-7 text-destructive mt-1"
                         onClick={() => removeItem(idx)}
                         type="button"

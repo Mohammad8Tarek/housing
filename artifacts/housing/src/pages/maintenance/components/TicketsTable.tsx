@@ -638,6 +638,9 @@ export function TicketsTable({
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={
+                              ar ? "المزيد من الخيارات" : "More options"
+                            }
                             className="h-7 w-7 text-muted-foreground hover:text-foreground"
                           >
                             <MoreVertical className="w-3.5 h-3.5" />

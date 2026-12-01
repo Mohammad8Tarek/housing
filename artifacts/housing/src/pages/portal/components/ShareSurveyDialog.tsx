@@ -127,6 +127,7 @@ export function ShareSurveyDialog({
               />
               <Button
                 size="icon"
+                aria-label={ar ? "نسخ" : "Copy"}
                 className="h-9 w-9 flex-shrink-0"
                 onClick={copy}
               >

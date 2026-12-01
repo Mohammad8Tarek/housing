@@ -249,6 +249,7 @@ export default function PortalCategoriesAndTags() {
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "حذف" : "Delete"}
                       className="opacity-0 group-hover:opacity-100"
                       onClick={() =>
                         setDeleteCatDialog({

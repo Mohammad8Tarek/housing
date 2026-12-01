@@ -257,6 +257,7 @@ function FoodMenuSection({
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "تعديل" : "Edit"}
                       onClick={() => openEdit(item)}
                     >
                       <Edit className="w-4 h-4" />
@@ -264,6 +265,7 @@ function FoodMenuSection({
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "حذف" : "Delete"}
                       onClick={() => deleteMutation.mutate(item.id)}
                     >
                       <Trash2 className="w-4 h-4 text-destructive" />
@@ -574,6 +576,7 @@ function TransportSection({
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "تعديل" : "Edit"}
                       onClick={() => openEdit(s)}
                     >
                       <Edit className="w-4 h-4" />
@@ -581,6 +584,7 @@ function TransportSection({
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "حذف" : "Delete"}
                       onClick={() => deleteMutation.mutate(s.id)}
                     >
                       <Trash2 className="w-4 h-4 text-destructive" />
