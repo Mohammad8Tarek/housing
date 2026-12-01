@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { loadStyledXlsx, writeSunriseWorkbook } from "@/lib/xlsx-brand";
 import { ReportPrintStudioModal } from "./ReportPrintStudioModal";
@@ -124,7 +125,10 @@ export function ServiceRatingsTab({
   });
 
   const handleExportExcel = async () => {
-    if (!ratedTickets.length && !workerLeaderboard.length) return;
+    if (!ratedTickets.length && !workerLeaderboard.length) {
+      toast.warning(ar ? "لا توجد بيانات لتصديرها" : "No data to export");
+      return;
+    }
 
     const XLSX = await loadStyledXlsx();
     const wb = XLSX.utils.book_new();
@@ -294,7 +298,12 @@ export function ServiceRatingsTab({
           satisfactionRate: `${w.satisfactionRate}%`,
         }));
 
-    if (!records.length) return;
+    if (!records.length) {
+      toast.warning(
+        ar ? "لا توجد بيانات متاحة للطباعة" : "No data available to print",
+      );
+      return;
+    }
     setStudioMode(useTickets ? "tickets" : "leaderboard");
     setStudioRows(records);
     setIsStudioOpen(true);
