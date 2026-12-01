@@ -686,6 +686,7 @@ router.post(
       const query = `
       SELECT 
         p.id as profile_id,
+        p.profile_id as employee_code,
         p.first_name,
         p.last_name,
         p.phone,
@@ -728,6 +729,7 @@ router.post(
 
         recipients.push({
           profileId: row.profile_id,
+          employeeCode: row.employee_code || "",
           name:
             `${row.first_name || ""} ${row.last_name || ""}`.trim() ||
             `Employee #${row.profile_id}`,
@@ -793,6 +795,7 @@ router.post(
         )
         .map((r: any) => ({
           profileId: Number(r.profileId),
+          employeeCode: r.employeeCode ? String(r.employeeCode) : undefined,
           name: String(r.name || ""),
           phone: String(r.phone).trim(),
           roomNumber: r.roomNumber ? String(r.roomNumber) : undefined,
@@ -837,6 +840,102 @@ router.post(
       });
     } catch (err: any) {
       logger.error({ err }, "[POST /api/whatsapp/broadcast/send] error");
+      res.status(500).json({ success: false, error: err.message });
+    }
+  },
+);
+
+// GET /api/whatsapp/onboarding-status — portal-onboarding progress per resident
+// For every active resident in the property: do they have a portal account,
+// have they ever logged in (registered), and when were they last messaged on
+// WhatsApp. Lets admins chase the residents who never signed in.
+router.get(
+  "/onboarding-status",
+  requireAnyPermission(["whatsapp", "view"], ["settings", "view"]),
+  async (req, res): Promise<void> => {
+    try {
+      const propertyId = getTenantId(req);
+      if (!propertyId) {
+        res
+          .status(400)
+          .json({ success: false, message: "propertyId is required" });
+        return;
+      }
+      const propRes = await pool.query(
+        "SELECT schema_name FROM public.properties WHERE id = $1",
+        [propertyId],
+      );
+      const schemaName = safeSchemaName(propRes.rows[0]?.schema_name);
+      if (!schemaName) {
+        res.status(404).json({ success: false, message: "Property not found" });
+        return;
+      }
+
+      const residentsRes = await pool.query(
+        `SELECT DISTINCT ON (p.id)
+            p.profile_id AS employee_code,
+            TRIM(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')) AS name,
+            p.phone, p.department,
+            r.room_number, b.name AS building_name,
+            pp.last_login_at,
+            (pp.id IS NOT NULL) AS has_account
+          FROM ${schemaName}.assignments a
+          JOIN ${schemaName}.profiles p ON a.profile_id = p.id
+          JOIN ${schemaName}.rooms r ON a.room_id = r.id
+          LEFT JOIN ${schemaName}.buildings b ON r.building_id = b.id
+          LEFT JOIN ${schemaName}.profile_portal_accounts pp ON pp.profile_id = p.profile_id
+          WHERE a.status = 'ACTIVE'
+          ORDER BY p.id, a.id DESC`,
+      );
+
+      // Latest WhatsApp message per phone (public delivery log).
+      const logsRes = await pool.query(
+        `SELECT DISTINCT ON (recipient_phone) recipient_phone, status, created_at
+           FROM public.whatsapp_delivery_logs
+          WHERE property_id = $1
+          ORDER BY recipient_phone, created_at DESC`,
+        [propertyId],
+      );
+      const lastMsg = new Map<string, { status: string; at: any }>();
+      for (const l of logsRes.rows) {
+        const key = String(l.recipient_phone || "").replace(/[^0-9]/g, "");
+        if (key) lastMsg.set(key, { status: l.status, at: l.created_at });
+      }
+
+      const residents = residentsRes.rows.map((r: any) => {
+        const phoneKey = String(r.phone || "").replace(/[^0-9]/g, "");
+        const hasPhone = phoneKey.length >= 8;
+        const msg = hasPhone ? lastMsg.get(phoneKey) : undefined;
+        return {
+          employeeCode: r.employee_code,
+          name: r.name || `#${r.employee_code}`,
+          phone: r.phone || "",
+          hasPhone,
+          department: r.department || "",
+          roomNumber: r.room_number || "",
+          buildingName: r.building_name || "",
+          hasAccount: !!r.has_account,
+          registered: !!r.last_login_at,
+          lastLoginAt: r.last_login_at || null,
+          lastMessageStatus: msg?.status || null,
+          lastMessageAt: msg?.at || null,
+        };
+      });
+
+      res.json({
+        success: true,
+        summary: {
+          total: residents.length,
+          withPhone: residents.filter((r) => r.hasPhone).length,
+          withAccount: residents.filter((r) => r.hasAccount).length,
+          registered: residents.filter((r) => r.registered).length,
+          notRegistered: residents.filter((r) => !r.registered).length,
+          messaged: residents.filter((r) => r.lastMessageStatus).length,
+        },
+        residents,
+      });
+    } catch (err: any) {
+      logger.error({ err }, "[GET /api/whatsapp/onboarding-status] error");
       res.status(500).json({ success: false, error: err.message });
     }
   },

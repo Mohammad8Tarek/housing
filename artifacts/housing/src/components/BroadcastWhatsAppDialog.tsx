@@ -87,6 +87,33 @@ Please adhere to housing regulations and quiet hours in {building} for everyone'
 Thank you for your cooperation.
 {property} Housing Management`,
   },
+  {
+    titleAr: "تعريف ببوابة الموظفين",
+    titleEn: "Employee Portal Onboarding",
+    textAr: `مرحباً {name}
+أهلاً بك في بوابة موظفي سكن {property}.
+من خلالها تقدر تطلب صيانة لغرفتك ({building} - غرفة {room})، وتتابع طلباتك وإشعاراتك.
+
+رابط البوابة: {portal_url}
+معرّف الدخول (كود الموظف): {login_id}
+
+أول دخول:
+1) افتح الرابط من المتصفح
+2) اضغط "نسيت كلمة المرور" وأدخل رقمك القومي وتاريخ ميلادك لتعيين كلمة مرور
+3) ادخل بكود الموظف {login_id} وكلمة المرور الجديدة
+إدارة سكن {property}`,
+    textEn: `Hello {name}
+Welcome to the {property} Employee Portal, where you can request maintenance for your room ({building} - Room {room}) and track your requests and notifications.
+
+Portal link: {portal_url}
+Your login ID: {login_id}
+
+First time:
+1) Open the link in your browser
+2) Tap "Forgot password" and enter your national ID and date of birth to set a password
+3) Sign in with your login ID {login_id} and the new password
+{property} Housing Management`,
+  },
 ];
 
 export function BroadcastWhatsAppDialog({

@@ -11,6 +11,7 @@ import { renderAutoDispatchCard } from "./whatsapp/AutoDispatchCard";
 import { renderTemplateEditorCard } from "./whatsapp/TemplateEditorCard";
 import { renderTestMessageCard } from "./whatsapp/TestMessageCard";
 import { renderDeliveryLogsCard } from "./whatsapp/DeliveryLogsCard";
+import { OnboardingStatusCard } from "./whatsapp/OnboardingStatusCard";
 import { WhatsAppSettingsSectionProps } from "./whatsapp/WhatsAppSettingsSection.constants";
 
 export function WhatsAppSettingsSection(props: WhatsAppSettingsSectionProps) {
@@ -66,6 +67,9 @@ export function WhatsAppSettingsSection(props: WhatsAppSettingsSectionProps) {
         {/* Delivery Logs */}
         {renderDeliveryLogsCard(s)}
       </div>
+
+      {/* ── CARD 5: PORTAL ONBOARDING TRACKER ── */}
+      <OnboardingStatusCard propertyId={propertyId} ar={ar} />
 
       {/* Broadcast WhatsApp Dialog */}
       <BroadcastWhatsAppDialog
