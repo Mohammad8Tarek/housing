@@ -693,6 +693,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     variant="ghost"
                     size="icon"
                     className="md:hidden min-h-[44px] min-w-[44px] p-2"
+                    aria-label={ar ? "القائمة" : "Menu"}
                   >
                     <Menu className="h-5 w-5" />
                   </Button>

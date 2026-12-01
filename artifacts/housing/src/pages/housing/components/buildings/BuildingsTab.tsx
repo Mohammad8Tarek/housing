@@ -538,6 +538,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={ar ? "تعديل" : "Edit"}
                             className="h-8 w-8"
                             onClick={() => openEditBuilding(b)}
                           >
@@ -548,6 +549,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={ar ? "حذف" : "Delete"}
                             className="h-8 w-8 text-destructive hover:text-destructive"
                             onClick={() => setDeleteBuilding(b)}
                           >
@@ -746,6 +748,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                             </button>
                             {floorConfigs.length > 1 && (
                               <button
+                                aria-label={ar ? "حذف الطابق" : "Delete floor"}
                                 onClick={() => removeFloor(idx)}
                                 className="text-destructive hover:text-destructive/80 p-1 rounded"
                               >

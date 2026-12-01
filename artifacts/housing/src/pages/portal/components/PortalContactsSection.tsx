@@ -177,6 +177,7 @@ export function PortalContactsSection() {
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "تعديل" : "Edit"}
                       className="h-7 w-7"
                       onClick={() => openEdit(c)}
                     >
@@ -185,6 +186,7 @@ export function PortalContactsSection() {
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "حذف" : "Delete"}
                       className="h-7 w-7 text-destructive hover:text-destructive"
                       onClick={() => deleteMutation.mutate(c.id)}
                     >

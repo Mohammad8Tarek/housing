@@ -478,6 +478,9 @@ export function WorkersTab({
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={
+                              ar ? "المزيد من الخيارات" : "More options"
+                            }
                             className="h-7 w-7 text-muted-foreground hover:text-foreground"
                           >
                             <MoreVertical className="w-4 h-4" />

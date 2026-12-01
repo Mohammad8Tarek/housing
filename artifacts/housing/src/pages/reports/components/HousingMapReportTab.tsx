@@ -1,5 +1,6 @@
 ﻿import * as React from "react";
 import { useState, useMemo } from "react";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { loadStyledXlsx, writeSunriseWorkbook } from "@/lib/xlsx-brand";
 import { getExportFileName } from "@/lib/date-utils";
@@ -658,7 +659,12 @@ export function HousingMapReportTab({
       });
     });
 
-    if (!records.length) return;
+    if (!records.length) {
+      toast.warning(
+        ar ? "لا توجد بيانات متاحة للطباعة" : "No data available to print",
+      );
+      return;
+    }
     setStudioRows(records);
     setIsStudioOpen(true);
   };

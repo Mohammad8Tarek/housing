@@ -171,6 +171,7 @@ export function RoomsTable({
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={ar ? "تعديل" : "Edit"}
                         className="h-8 w-8"
                         onClick={() => onEditRoom(r)}
                       >
@@ -181,6 +182,7 @@ export function RoomsTable({
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={ar ? "حذف" : "Delete"}
                         className="h-8 w-8 text-destructive hover:text-destructive"
                         onClick={() => onDeleteRoom(r)}
                       >

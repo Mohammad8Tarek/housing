@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { toast } from "sonner";
 import { ReportPrintStudioModal } from "./ReportPrintStudioModal";
 import type { ReportColumnConfig } from "./PrintableReportDocument";
 import { loadStyledXlsx, writeSunriseWorkbook } from "@/lib/xlsx-brand";
@@ -239,7 +240,12 @@ export function ManagerFlashTab({
               : "Available",
     }));
 
-    if (!records.length) return;
+    if (!records.length) {
+      toast.warning(
+        ar ? "لا توجد بيانات متاحة للطباعة" : "No data available to print",
+      );
+      return;
+    }
     setStudioRows(records);
     setIsStudioOpen(true);
   };

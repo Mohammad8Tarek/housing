@@ -396,6 +396,9 @@ export function TicketsKanbanBoard({
                             <Button
                               variant="ghost"
                               size="icon"
+                              aria-label={
+                                ar ? "المزيد من الخيارات" : "More options"
+                              }
                               className="h-6 w-6 text-muted-foreground"
                             >
                               <MoreVertical className="w-3.5 h-3.5" />

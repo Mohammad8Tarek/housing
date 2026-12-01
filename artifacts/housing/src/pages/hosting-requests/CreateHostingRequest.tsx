@@ -367,6 +367,7 @@ export default function CreateHostingRequest() {
         <Button
           variant="ghost"
           size="icon"
+          aria-label={ar ? "رجوع" : "Back"}
           onClick={() => setLocation("/hosting-requests")}
         >
           <ArrowLeft className="w-5 h-5 rtl:rotate-180" />

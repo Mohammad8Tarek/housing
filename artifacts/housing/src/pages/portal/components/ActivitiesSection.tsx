@@ -375,6 +375,7 @@ export function ActivitiesSection({
                     <Button
                       variant="ghost"
                       size="icon"
+                      aria-label={ar ? "حذف" : "Delete"}
                       className="h-7 w-7 text-destructive"
                       onClick={() => deleteMutation.mutate(act.id)}
                     >

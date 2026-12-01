@@ -481,6 +481,7 @@ export default function TicketDetailModal({
                 size="icon"
                 className="h-8 w-8 text-muted-foreground hover:text-foreground"
                 onClick={onClose}
+                aria-label={ar ? "إغلاق" : "Close"}
               >
                 <X className="w-4 h-4" />
               </Button>
