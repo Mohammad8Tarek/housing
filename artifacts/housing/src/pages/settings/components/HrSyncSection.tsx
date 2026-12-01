@@ -709,6 +709,7 @@ export function HrSyncSection({ propertyId, language }: HrSyncSectionProps) {
                         <div className="flex items-center gap-1">
                           <Button
                             size="icon"
+                            aria-label={ar ? "تعديل" : "Edit"}
                             variant="ghost"
                             className="h-7 w-7"
                             onClick={() => handleEditEsignSource(src)}
@@ -717,6 +718,7 @@ export function HrSyncSection({ propertyId, language }: HrSyncSectionProps) {
                           </Button>
                           <Button
                             size="icon"
+                            aria-label={ar ? "حذف" : "Delete"}
                             variant="ghost"
                             className="h-7 w-7 hover:text-red-500 hover:bg-red-500/10"
                             onClick={() => handleDeleteEsignSource(src.id)}
@@ -1320,6 +1322,15 @@ export function HrSyncSection({ propertyId, language }: HrSyncSectionProps) {
                   />
                   <button
                     type="button"
+                    aria-label={
+                      showEsignPassword
+                        ? ar
+                          ? "إخفاء كلمة المرور"
+                          : "Hide password"
+                        : ar
+                          ? "إظهار كلمة المرور"
+                          : "Show password"
+                    }
                     onClick={() => setShowEsignPassword(!showEsignPassword)}
                     className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-muted-foreground hover:text-foreground"
                   >

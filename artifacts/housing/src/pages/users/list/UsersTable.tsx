@@ -640,6 +640,9 @@ export function renderUsersTable(s: UsersPageState) {
                             <Button
                               variant="ghost"
                               size="icon"
+                              aria-label={
+                                ar ? "المزيد من الخيارات" : "More options"
+                              }
                               className="h-8 w-8"
                             >
                               <MoreVertical className="w-4 h-4" />

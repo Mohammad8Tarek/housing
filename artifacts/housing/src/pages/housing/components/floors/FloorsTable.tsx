@@ -89,6 +89,7 @@ export function FloorsTable({
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={ar ? "تعديل" : "Edit"}
                         className="h-8 w-8"
                         onClick={() => onEditFloor(f)}
                       >
@@ -99,6 +100,7 @@ export function FloorsTable({
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={ar ? "حذف" : "Delete"}
                         className="h-8 w-8 text-destructive hover:text-destructive"
                         onClick={() => onDeleteFloor(f)}
                       >

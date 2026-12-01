@@ -368,6 +368,7 @@ export function renderPropertiesTable(s: PropertiesState) {
                         <Button
                           variant="ghost"
                           size="icon"
+                          aria-label={ar ? "تعديل" : "Edit"}
                           className="h-8 w-8"
                           onClick={() => openEdit(prop)}
                         >
@@ -378,6 +379,7 @@ export function renderPropertiesTable(s: PropertiesState) {
                         <Button
                           variant="ghost"
                           size="icon"
+                          aria-label={ar ? "حذف" : "Delete"}
                           className="h-8 w-8"
                           onClick={() => {
                             if (confirm(ar ? "هل أنت متأكد؟" : "Are you sure?"))

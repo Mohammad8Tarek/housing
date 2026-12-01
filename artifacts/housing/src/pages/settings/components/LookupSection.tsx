@@ -1011,6 +1011,7 @@ export function LookupSection({
                 type="button"
                 variant="ghost"
                 size="icon"
+                aria-label={ar ? "مسح البحث" : "Clear search"}
                 onClick={() => handleSearchChange("")}
                 className="absolute right-1 top-1 h-7 w-7 text-muted-foreground hover:text-foreground rtl:right-auto rtl:left-1"
               >
@@ -1198,6 +1199,7 @@ export function LookupSection({
                             <Button
                               type="button"
                               size="icon"
+                              aria-label={ar ? "إلغاء التعديل" : "Cancel edit"}
                               variant="ghost"
                               className="h-8 w-8 text-muted-foreground"
                               onClick={cancelEdit}
