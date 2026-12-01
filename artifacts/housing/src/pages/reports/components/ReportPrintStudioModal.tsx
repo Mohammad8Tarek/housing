@@ -260,6 +260,7 @@ export function ReportPrintStudioModal({
                 size="icon"
                 onClick={() => onOpenChange(false)}
                 className="text-slate-400 hover:text-white hover:bg-slate-800 h-9 w-9"
+                aria-label={isAr ? "إغلاق" : "Close"}
               >
                 <X className="w-4 h-4" />
               </Button>
