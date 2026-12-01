@@ -9,8 +9,31 @@ import {
 } from "@/lib/profile-display-utils";
 import { buildProfileObj, type LookupMaps } from "./profile-helpers";
 
+/**
+ * The in-house assignment row shape consumed by the export helpers. Fields
+ * are optional because the row is assembled from loosely-typed API data; the
+ * export reads whatever is present and falls back otherwise.
+ */
+export interface AssignmentRow {
+  id: number;
+  profileId?: string | number;
+  roomId?: number | string;
+  buildingName?: string;
+  floorNumber?: number | string | null;
+  roomNumber?: string | number;
+  bedNumber?: number;
+  isEntireRoom?: boolean;
+  checkInDate?: string | Date | null;
+  expectedCheckOutDate?: string | Date | null;
+  profileCode?: string | number;
+  profileNationality?: string;
+  phone?: string;
+  profileStatus?: string;
+  status?: string;
+}
+
 type ExportContext = LookupMaps & {
-  assignments: any[];
+  assignments: AssignmentRow[];
   selectedRows: Set<number>;
   ar: boolean;
 };
@@ -26,9 +49,9 @@ export function exportSelectedExcel({
 }: ExportContext) {
   const target = assignments.filter((a) => selectedRows.has(a.id));
   if (target.length === 0) return;
-  const rows = target.map((a: any) => {
-    const emp = empMap[a.profileId];
-    const room = roomMap[a.roomId];
+  const rows = target.map((a) => {
+    const emp = empMap[a.profileId ?? ""];
+    const room = roomMap[a.roomId ?? ""];
     const bName = a.buildingName || (room ? buildingMap[room.buildingId] : "");
     const fNum = a.floorNumber ?? (room ? floorMap[room.floorId]?.number : "");
     const rNum = a.roomNumber || room?.roomNumber || a.roomId || "";
@@ -40,10 +63,7 @@ export function exportSelectedExcel({
     const code = a.profileCode || emp?.profileId || a.profileId;
     const dept = getProfileDisplayDepartment(profileObj, ar);
     const job = getProfileDisplayJobTitle(profileObj, ar);
-    const nat = formatNationality(
-      a.profileNationality || (emp as any)?.nationality,
-      ar,
-    );
+    const nat = formatNationality(a.profileNationality || emp?.nationality, ar);
 
     if (ar) {
       return {
@@ -59,13 +79,13 @@ export function exportSelectedExcel({
         "تاريخ التسكين": formatDate(a.checkInDate, ""),
         "تاريخ المغادرة المتوقع": formatDate(a.expectedCheckOutDate, ""),
         الجنسية: nat,
-        الهاتف: emp?.phone || (a as any).phone || "",
+        الهاتف: emp?.phone || a.phone || "",
         الوظيفة: job,
         القسم: dept,
         الحالة:
-          (a as any).profileStatus === "VACATION" || emp?.status === "VACATION"
+          a.profileStatus === "VACATION" || emp?.status === "VACATION"
             ? "في إجازة"
-            : (a as any).profileStatus === "LEFT" || emp?.status === "LEFT"
+            : a.profileStatus === "LEFT" || emp?.status === "LEFT"
               ? "تمت المغادرة"
               : "مقيم بالسكن",
       };
@@ -84,10 +104,10 @@ export function exportSelectedExcel({
       "Check-In Date": formatDate(a.checkInDate, ""),
       "Expected Check-Out": formatDate(a.expectedCheckOutDate, ""),
       Nationality: nat,
-      Phone: emp?.phone || (a as any).phone || "",
+      Phone: emp?.phone || a.phone || "",
       "Job Title": job,
       Department: dept,
-      Status: (a as any).profileStatus || emp?.status || a.status || "",
+      Status: a.profileStatus || emp?.status || a.status || "",
     };
   });
   exportExcel(ar ? "المقيمون_بالسكن" : "InHouse_Selected", rows, {
@@ -114,9 +134,9 @@ export async function exportSelectedPdf({
 }) {
   const target = assignments.filter((a) => selectedRows.has(a.id));
   if (target.length === 0) return;
-  const rows = target.map((a: any) => {
-    const emp = empMap[a.profileId];
-    const room = roomMap[a.roomId];
+  const rows = target.map((a) => {
+    const emp = empMap[a.profileId ?? ""];
+    const room = roomMap[a.roomId ?? ""];
     const bName = a.buildingName || (room ? buildingMap[room.buildingId] : "");
     const fNum = a.floorNumber ?? (room ? floorMap[room.floorId]?.number : "");
     const rNum = a.roomNumber || room?.roomNumber || a.roomId || "";
@@ -128,10 +148,7 @@ export async function exportSelectedPdf({
     const code = a.profileCode || emp?.profileId || a.profileId;
     const dept = getProfileDisplayDepartment(profileObj, ar);
     const job = getProfileDisplayJobTitle(profileObj, ar);
-    const nat = formatNationality(
-      a.profileNationality || (emp as any)?.nationality,
-      ar,
-    );
+    const nat = formatNationality(a.profileNationality || emp?.nationality, ar);
 
     return {
       [ar ? "كود الموظف" : "Code"]: code,
@@ -149,15 +166,15 @@ export async function exportSelectedPdf({
         "",
       ),
       [ar ? "الجنسية" : "Nationality"]: nat,
-      [ar ? "الهاتف" : "Phone"]: emp?.phone || (a as any).phone || "—",
+      [ar ? "الهاتف" : "Phone"]: emp?.phone || a.phone || "—",
       [ar ? "الوظيفة" : "Job Title"]: job,
       [ar ? "القسم" : "Department"]: dept,
       [ar ? "الحالة" : "Status"]:
-        (a as any).profileStatus === "VACATION" || emp?.status === "VACATION"
+        a.profileStatus === "VACATION" || emp?.status === "VACATION"
           ? ar
             ? "في إجازة"
             : "Vacation"
-          : (a as any).profileStatus === "LEFT" || emp?.status === "LEFT"
+          : a.profileStatus === "LEFT" || emp?.status === "LEFT"
             ? ar
               ? "تمت المغادرة"
               : "Checked Out"
