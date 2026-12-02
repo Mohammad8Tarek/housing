@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DebouncedSearchInput } from "@/components/ui/debounced-search-input";
 import { Printer, BedDouble, Building2, Users, Loader2 } from "lucide-react";
 import { buildRoomRosterHtml } from "../utils/room-roster-report";
-import { AnalyticsPrintModal } from "./AnalyticsPrintModal";
+import { showPrintPreview } from "@/lib/print-preview";
 
 interface RoomRosterTabProps {
   ar: boolean;
@@ -30,8 +30,6 @@ export function RoomRosterTab({
   onRegisterExport,
 }: RoomRosterTabProps) {
   const [includeEmpty, setIncludeEmpty] = useState(true);
-  const [printOpen, setPrintOpen] = useState(false);
-  const [printHtml, setPrintHtml] = useState("");
   const [building, setBuilding] = useState<string>("all");
   const [floor, setFloor] = useState<string>("all");
   const [search, setSearch] = useState("");
@@ -161,8 +159,7 @@ export function RoomRosterTab({
         includeEmpty,
         embed: true,
       });
-      setPrintHtml(html);
-      setPrintOpen(true);
+      showPrintPreview(html);
     } catch {
       toast.error(
         ar ? "تعذّر تجهيز الكشف للطباعة" : "Failed to prepare roster",
@@ -364,13 +361,6 @@ export function RoomRosterTab({
           </div>
         )}
       </div>
-
-      <AnalyticsPrintModal
-        open={printOpen}
-        onOpenChange={setPrintOpen}
-        html={printHtml}
-        ar={ar}
-      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
+import { PrintPreviewHost } from "@/components/PrintPreviewHost";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "next-themes";
@@ -412,6 +413,7 @@ function App() {
                     </WouterRouter>
                     <Toaster />
                     <SonnerToaster />
+                    <PrintPreviewHost />
                   </TooltipProvider>
                 </WebSocketProvider>
               </PropertyProvider>
