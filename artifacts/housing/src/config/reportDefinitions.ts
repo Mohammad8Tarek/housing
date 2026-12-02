@@ -1549,6 +1549,12 @@ export const SMART_REPORT_TABS: Record<
     title: "Housing Map & Structure",
     titleAr: "خريطة وتفصيل السكن والمباني",
   },
+  // Custom print-only report (rendered by RoomRosterTab); no server data table.
+  room_roster: {
+    columns: [],
+    title: "Room Occupancy Roster",
+    titleAr: "كشف سكان الغرف",
+  },
   water_distribution: {
     columns: WATER_DISTRIBUTION_COLUMNS,
     title: "Water Distribution Sheet",

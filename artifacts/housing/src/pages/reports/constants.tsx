@@ -168,6 +168,12 @@ export const TABS: TabConfig[] = [
     icon: <Building2 className="w-4 h-4 text-indigo-500" />,
   },
   {
+    id: "room_roster",
+    label: "Room Occupancy Roster",
+    labelAr: "كشف سكان الغرف",
+    icon: <BedDouble className="w-4 h-4 text-teal-600" />,
+  },
+  {
     id: "water_distribution",
     label: "Water Distribution Sheet",
     labelAr: "كشف صرف مياه الشرب الشهري",
@@ -233,6 +239,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
       "occupancy_forecast",
       "department_occupancy",
       "housing_map",
+      "room_roster",
     ],
   },
   {

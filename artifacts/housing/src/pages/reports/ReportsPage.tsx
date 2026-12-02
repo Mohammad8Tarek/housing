@@ -40,6 +40,7 @@ import { VacantRoomsOperationalMatrix } from "./components/VacantRoomsOperationa
 import { InHouseGroupedRoomsView } from "./components/InHouseGroupedRoomsView";
 import { ServiceRatingsTab } from "./components/ServiceRatingsTab";
 import { HousingMapReportTab } from "./components/HousingMapReportTab";
+import { RoomRosterTab } from "./components/RoomRosterTab";
 import { MaintenanceDualTrackReportRibbon } from "./components/MaintenanceDualTrackReportRibbon";
 import { HousingRatingsTab } from "./components/HousingRatingsTab";
 import { RoomMovesTab } from "./components/RoomMovesTab";
@@ -505,6 +506,17 @@ export default function Reports() {
         />
       )}
 
+      {/* Room Occupancy Roster (residents grouped by room) */}
+      {filters.activeTab === "room_roster" && (
+        <RoomRosterTab
+          ar={ar}
+          activePropertyId={activePropertyId}
+          properties={data.properties}
+          settings={data.settings}
+          onRegisterExport={handleRegisterExport}
+        />
+      )}
+
       {/* Weekly Housing Pulse Ratings Report */}
       {filters.activeTab === "housing_ratings" && (
         <HousingRatingsTab
@@ -532,6 +544,7 @@ export default function Reports() {
         filters.activeTab !== "occupancy_forecast" &&
         filters.activeTab !== "service_ratings" &&
         filters.activeTab !== "housing_map" &&
+        filters.activeTab !== "room_roster" &&
         filters.activeTab !== "housing_ratings" &&
         filters.activeTab !== "room_moves" && (
           <>
