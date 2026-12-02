@@ -1100,23 +1100,3 @@ export const buildAnalyticsReportHtml = async (
 
   return html;
 };
-
-export const printArabicAnalyticsReport = async (
-  opts: AnalyticsReportOptions,
-) => {
-  const html = await buildAnalyticsReportHtml(opts);
-
-  const printWindow = window.open("", "_blank", "width=1050,height=850");
-  if (!printWindow) {
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Analytics_Report_${Date.now()}.html`;
-    a.click();
-    return;
-  }
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
-};
