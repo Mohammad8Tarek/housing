@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { exportExcel, buildAnalyticsReportHtml } from "../utils/export";
+import { showPrintPreview } from "@/lib/print-preview";
 import { formatDate } from "@/lib/date-utils";
 import {
   translateReportHeader,
@@ -721,8 +722,6 @@ export function useReportExport({
 
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [studioScope, setStudioScope] = useState<"all" | "page">("all");
-  const [analyticsPrintOpen, setAnalyticsPrintOpen] = useState(false);
-  const [analyticsPrintHtml, setAnalyticsPrintHtml] = useState("");
 
   const printStudioProps = useMemo(() => {
     const allRows = toExcelRows("all");
@@ -917,8 +916,7 @@ export function useReportExport({
         language: ar ? "ar" : "en",
         embed: true, // in-app preview iframe supplies its own print controls
       });
-      setAnalyticsPrintHtml(html);
-      setAnalyticsPrintOpen(true);
+      showPrintPreview(html);
     } catch {
       toast.error(
         ar ? "تعذّر تجهيز التقرير للطباعة" : "Failed to prepare the report",
@@ -934,8 +932,5 @@ export function useReportExport({
     setIsStudioOpen,
     studioScope,
     printStudioProps,
-    analyticsPrintOpen,
-    setAnalyticsPrintOpen,
-    analyticsPrintHtml,
   };
 }
