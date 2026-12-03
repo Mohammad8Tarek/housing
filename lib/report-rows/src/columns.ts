@@ -468,6 +468,74 @@ export const REPORT_COLUMNS: Record<string, ReportColumnDef[]> = {
     },
     { key: "status", label: "Status", labelAr: "الحالة بالسكن" },
   ],
+  company_roster: [
+    { key: "companyName", label: "Company", labelAr: "الشركة", fixed: true },
+    {
+      key: "fullName",
+      label: "Full Name",
+      labelAr: "الاسم بالكامل",
+      fixed: true,
+    },
+    { key: "jobTitle", label: "Job Title", labelAr: "الوظيفة" },
+    { key: "department", label: "Department", labelAr: "القسم" },
+    { key: "location", label: "Building / Room", labelAr: "المبنى / الغرفة" },
+    { key: "nationalId", label: "National ID", labelAr: "رقم البطاقة" },
+    { key: "nationality", label: "Nationality", labelAr: "الجنسية" },
+  ],
+  nationalities_roster: [
+    {
+      key: "nationality",
+      label: "Nationality",
+      labelAr: "الجنسية",
+      fixed: true,
+    },
+    {
+      key: "fullName",
+      label: "Full Name",
+      labelAr: "الاسم بالكامل",
+      fixed: true,
+    },
+    { key: "companyName", label: "Company", labelAr: "الشركة" },
+    { key: "department", label: "Department", labelAr: "القسم" },
+    { key: "location", label: "Building / Room", labelAr: "المبنى / الغرفة" },
+    { key: "nationalId", label: "National ID", labelAr: "رقم البطاقة" },
+  ],
+  overstay: [
+    {
+      key: "fullName",
+      label: "Full Name",
+      labelAr: "الاسم بالكامل",
+      fixed: true,
+    },
+    { key: "location", label: "Building / Room", labelAr: "المبنى / الغرفة" },
+    { key: "department", label: "Department", labelAr: "القسم" },
+    { key: "checkInDate", label: "Check-in", labelAr: "تاريخ التسكين" },
+    {
+      key: "expectedCheckOutDate",
+      label: "Expected Out",
+      labelAr: "المغادرة المتوقعة",
+    },
+    { key: "daysOverdue", label: "Days Overdue", labelAr: "أيام التأخير" },
+    { key: "companyName", label: "Company", labelAr: "الشركة" },
+  ],
+  checkout_log: [
+    {
+      key: "checkOutReason",
+      label: "Reason",
+      labelAr: "سبب المغادرة",
+      fixed: true,
+    },
+    {
+      key: "fullName",
+      label: "Full Name",
+      labelAr: "الاسم بالكامل",
+      fixed: true,
+    },
+    { key: "location", label: "Building / Room", labelAr: "المبنى / الغرفة" },
+    { key: "department", label: "Department", labelAr: "القسم" },
+    { key: "checkInDate", label: "Check-in", labelAr: "تاريخ التسكين" },
+    { key: "checkOutDate", label: "Checkout", labelAr: "تاريخ المغادرة" },
+  ],
   water_distribution: [
     {
       key: "profileCode",
@@ -588,6 +656,22 @@ export const REPORT_COLUMNS: Record<string, ReportColumnDef[]> = {
 
 /** Title of each report (Arabic / English). */
 export const REPORT_TITLES: Record<string, { ar: string; en: string }> = {
+  company_roster: {
+    ar: "كشف إشغال الشركات",
+    en: "Company Occupancy Roster",
+  },
+  nationalities_roster: {
+    ar: "كشف الجنسيات",
+    en: "Nationalities Roster",
+  },
+  overstay: {
+    ar: "تقرير الإقامات المتجاوزة",
+    en: "Overstay Report",
+  },
+  checkout_log: {
+    ar: "سجل المغادرات بالسبب",
+    en: "Checkout Log by Reason",
+  },
   manager_flash: {
     ar: "تقرير المدير الصباحي للعمليات والإشغال",
     en: "Daily Operations Morning Report (Manager Flash)",
