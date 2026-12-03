@@ -993,6 +993,7 @@ export async function printLuxuryReport(
 
   // Complete Opera PMS HTML Document
   const html = buildReportDocumentHtml({
+    embed: true, // rendered inside the shared in-app print preview modal
     allPagesHtml,
     autoPrint,
     baseFontSizePt,
