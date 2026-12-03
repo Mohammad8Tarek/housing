@@ -164,7 +164,7 @@ export const buildGroupedRosterHtml = async (
     </table>
     <div class="foot">
       <span>${isAr ? "تاريخ الطباعة" : "Printed"}: ${escapeHtml(today)}</span>
-      <span>Sunrise Staff Housing Management System</span>
+      <span>${isAr ? "نظام إدارة سكن العاملين – Sunrise" : "Sunrise Staff Housing Management System"}</span>
     </div>
   </div>
   ${embed ? "" : `<script>document.fonts.ready.then(function(){ setTimeout(function(){ window.print(); }, 400); });</script>`}
