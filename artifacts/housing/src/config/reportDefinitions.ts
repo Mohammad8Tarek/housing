@@ -1555,6 +1555,26 @@ export const SMART_REPORT_TABS: Record<
     title: "Room Occupancy Roster",
     titleAr: "كشف سكان الغرف",
   },
+  company_roster: {
+    columns: [],
+    title: "Company Occupancy Roster",
+    titleAr: "كشف إشغال الشركات",
+  },
+  nationalities_roster: {
+    columns: [],
+    title: "Nationalities Roster",
+    titleAr: "كشف الجنسيات",
+  },
+  overstay: {
+    columns: [],
+    title: "Overstay Report",
+    titleAr: "الإقامات المتجاوزة",
+  },
+  checkout_log: {
+    columns: [],
+    title: "Checkout Log by Reason",
+    titleAr: "سجل المغادرات بالسبب",
+  },
   water_distribution: {
     columns: WATER_DISTRIBUTION_COLUMNS,
     title: "Water Distribution Sheet",

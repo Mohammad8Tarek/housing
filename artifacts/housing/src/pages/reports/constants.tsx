@@ -25,6 +25,9 @@ import {
   HeartHandshake,
   Cake,
   Timer,
+  Factory,
+  Globe2,
+  CalendarClock,
 } from "lucide-react";
 import { Tab, TabConfig } from "./types";
 
@@ -174,6 +177,30 @@ export const TABS: TabConfig[] = [
     icon: <BedDouble className="w-4 h-4 text-teal-600" />,
   },
   {
+    id: "company_roster",
+    label: "Company Occupancy Roster",
+    labelAr: "كشف إشغال الشركات",
+    icon: <Factory className="w-4 h-4 text-orange-500" />,
+  },
+  {
+    id: "nationalities_roster",
+    label: "Nationalities Roster",
+    labelAr: "كشف الجنسيات",
+    icon: <Globe2 className="w-4 h-4 text-blue-500" />,
+  },
+  {
+    id: "overstay",
+    label: "Overstay Report",
+    labelAr: "الإقامات المتجاوزة",
+    icon: <CalendarClock className="w-4 h-4 text-red-500" />,
+  },
+  {
+    id: "checkout_log",
+    label: "Checkout Log by Reason",
+    labelAr: "سجل المغادرات بالسبب",
+    icon: <LogOut className="w-4 h-4 text-rose-600" />,
+  },
+  {
     id: "water_distribution",
     label: "Water Distribution Sheet",
     labelAr: "كشف صرف مياه الشرب الشهري",
@@ -226,6 +253,8 @@ export const REPORT_GROUPS: ReportGroup[] = [
       "housekeeping_sheet",
       "room_discrepancy",
       "room_moves",
+      "overstay",
+      "checkout_log",
     ],
   },
   {
@@ -240,6 +269,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
       "department_occupancy",
       "housing_map",
       "room_roster",
+      "company_roster",
     ],
   },
   {
@@ -258,7 +288,12 @@ export const REPORT_GROUPS: ReportGroup[] = [
     id: "compliance",
     label: "Security & Compliance",
     labelAr: "الأمن والامتثال",
-    tabs: ["gate_logs", "police_report", "policy_exceptions"],
+    tabs: [
+      "gate_logs",
+      "police_report",
+      "nationalities_roster",
+      "policy_exceptions",
+    ],
   },
   {
     id: "services",

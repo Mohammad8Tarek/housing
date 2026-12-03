@@ -41,6 +41,7 @@ import { InHouseGroupedRoomsView } from "./components/InHouseGroupedRoomsView";
 import { ServiceRatingsTab } from "./components/ServiceRatingsTab";
 import { HousingMapReportTab } from "./components/HousingMapReportTab";
 import { RoomRosterTab } from "./components/RoomRosterTab";
+import { GroupedReportTab } from "./components/GroupedReportTab";
 import { MaintenanceDualTrackReportRibbon } from "./components/MaintenanceDualTrackReportRibbon";
 import { HousingRatingsTab } from "./components/HousingRatingsTab";
 import { RoomMovesTab } from "./components/RoomMovesTab";
@@ -516,6 +517,48 @@ export default function Reports() {
         />
       )}
 
+      {/* Grouped rosters: company / nationalities / overstay */}
+      {filters.activeTab === "company_roster" && (
+        <GroupedReportTab
+          kind="company"
+          ar={ar}
+          activePropertyId={activePropertyId}
+          properties={data.properties}
+          settings={data.settings}
+          onRegisterExport={handleRegisterExport}
+        />
+      )}
+      {filters.activeTab === "nationalities_roster" && (
+        <GroupedReportTab
+          kind="nationality"
+          ar={ar}
+          activePropertyId={activePropertyId}
+          properties={data.properties}
+          settings={data.settings}
+          onRegisterExport={handleRegisterExport}
+        />
+      )}
+      {filters.activeTab === "overstay" && (
+        <GroupedReportTab
+          kind="overstay"
+          ar={ar}
+          activePropertyId={activePropertyId}
+          properties={data.properties}
+          settings={data.settings}
+          onRegisterExport={handleRegisterExport}
+        />
+      )}
+      {filters.activeTab === "checkout_log" && (
+        <GroupedReportTab
+          kind="checkout"
+          ar={ar}
+          activePropertyId={activePropertyId}
+          properties={data.properties}
+          settings={data.settings}
+          onRegisterExport={handleRegisterExport}
+        />
+      )}
+
       {/* Weekly Housing Pulse Ratings Report */}
       {filters.activeTab === "housing_ratings" && (
         <HousingRatingsTab
@@ -544,6 +587,10 @@ export default function Reports() {
         filters.activeTab !== "service_ratings" &&
         filters.activeTab !== "housing_map" &&
         filters.activeTab !== "room_roster" &&
+        filters.activeTab !== "company_roster" &&
+        filters.activeTab !== "nationalities_roster" &&
+        filters.activeTab !== "overstay" &&
+        filters.activeTab !== "checkout_log" &&
         filters.activeTab !== "housing_ratings" &&
         filters.activeTab !== "room_moves" && (
           <>
