@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect } from "react";
+import { showPrintPreview } from "@/lib/print-preview";
 import { useQuery } from "@tanstack/react-query";
 import { useAuditLog, useListActivityLogs } from "@workspace/api-client-react";
 import { useProperty } from "@/context/PropertyContext";
@@ -492,10 +493,7 @@ export default function ActivityLog() {
       )
       .join("");
 
-    const win = window.open("", "_blank", "width=1100,height=800");
-    if (!win) return;
-
-    win.document.write(`
+    const html = `
       <!doctype html>
       <html dir="${ar ? "rtl" : "ltr"}">
         <head>
@@ -532,11 +530,10 @@ export default function ActivityLog() {
             </thead>
             <tbody>${rows || `<tr><td colspan="7">${ar ? "لا توجد سجلات" : "No records"}</td></tr>`}</tbody>
           </table>
-          <script>window.onload = () => { window.print(); };</script>
         </body>
       </html>
-    `);
-    win.document.close();
+    `;
+    showPrintPreview(html);
   };
 
   const keyStats = [

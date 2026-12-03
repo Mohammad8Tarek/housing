@@ -6,6 +6,9 @@ import type { ReportKpiCard } from "./report-types";
 export interface ReportDocumentParams {
   allPagesHtml: string;
   autoPrint: boolean;
+  /** When true, hide the floating preview toolbar and never auto-print — the
+   *  in-app print preview modal supplies its own Print control. */
+  embed?: boolean;
   baseFontSizePt: number;
   cellPadding: string;
   customSectionsHtml: string | undefined;
@@ -29,9 +32,10 @@ export interface ReportDocumentParams {
 }
 
 export function buildReportDocumentHtml(p: ReportDocumentParams): string {
+  const embed = p.embed ?? false;
   const {
     allPagesHtml,
-    autoPrint,
+    autoPrint: autoPrintParam,
     baseFontSizePt,
     cellPadding,
     customSectionsHtml,
@@ -53,6 +57,9 @@ export function buildReportDocumentHtml(p: ReportDocumentParams): string {
     tableRows,
     totalPages,
   } = p;
+  // In the in-app preview modal the Print button lives in the modal chrome, so
+  // never auto-print and hide the report's own floating toolbar.
+  const autoPrint = autoPrintParam && !embed;
   return `<!DOCTYPE html>
 <html class="notranslate" lang="${lang}" dir="${dir}">
 <head>
@@ -826,6 +833,7 @@ export function buildReportDocumentHtml(p: ReportDocumentParams): string {
   </style>
 </head>
 <body>
+  ${embed ? "<style>.preview-actions-bar{display:none !important;}</style>" : ""}
 
   <!-- Floating Preview Actions Bar -->
   <div class="preview-actions-bar">
