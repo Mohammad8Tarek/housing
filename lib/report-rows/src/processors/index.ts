@@ -32,6 +32,12 @@ import {
 } from "./services";
 import { processGateLogs, processPoliceReport } from "./security";
 import { processPolicyExceptions } from "./policy-exceptions";
+import {
+  processCompanyRoster,
+  processNationalitiesRoster,
+  processOverstay,
+  processCheckoutLog,
+} from "./rosters";
 
 export type { ReportProcessorContext } from "./context";
 export { matchesRoomType, matchesGender } from "./context";
@@ -65,4 +71,8 @@ export const REPORT_PROCESSORS: Partial<
   gate_logs: processGateLogs,
   police_report: processPoliceReport,
   policy_exceptions: processPolicyExceptions,
+  company_roster: processCompanyRoster,
+  nationalities_roster: processNationalitiesRoster,
+  overstay: processOverstay,
+  checkout_log: processCheckoutLog,
 };

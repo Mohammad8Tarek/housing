@@ -455,6 +455,7 @@ router.get(
           checkInDate: assignmentsTable.checkInDate,
           expectedCheckOutDate: assignmentsTable.expectedCheckOutDate,
           checkOutDate: assignmentsTable.checkOutDate,
+          checkOutReason: assignmentsTable.checkOutReason,
           notes: assignmentsTable.notes,
           status: assignmentsTable.status,
           createdAt: assignmentsTable.createdAt,

@@ -33,6 +33,18 @@ import { formatDate } from "@/lib/date-utils";
 import { FILTER_KEYS, SERVER_ROW_TABS } from "../hooks/useServerReportRows";
 import { Skeleton } from "@/components/ui/skeleton";
 
+// Reports the API can build rows for (so they can be emailed/scheduled), even
+// though their on-screen view is a custom component rather than the server
+// table. SERVER_ROW_TABS covers the table-backed reports; these roster reports
+// are built server-side only for the email pipeline.
+const EMAILABLE_TABS = new Set<string>([
+  ...SERVER_ROW_TABS,
+  "company_roster",
+  "nationalities_roster",
+  "overstay",
+  "checkout_log",
+]);
+
 type Schedule = {
   id: number;
   reportKey: string;
@@ -114,7 +126,7 @@ export function ReportSchedulesDialog({
   const title = (k: string) =>
     REPORT_TITLES[k]?.[ar ? "ar" : "en"] ??
     (ar ? "التقرير المفتوح" : "The open report");
-  const schedulable = SERVER_ROW_TABS.has(report);
+  const schedulable = EMAILABLE_TABS.has(report);
 
   const { data, isLoading } = useQuery({
     queryKey: key,

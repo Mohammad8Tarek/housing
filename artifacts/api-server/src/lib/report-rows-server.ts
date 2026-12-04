@@ -53,6 +53,10 @@ export const REPORT_SOURCES: Record<
     "profiles",
     "settings",
   ],
+  company_roster: [...BASE, "assignments", "profiles"],
+  nationalities_roster: [...BASE, "assignments", "profiles"],
+  overstay: [...BASE, "assignments", "profiles"],
+  checkout_log: [...BASE, "assignments", "profiles"],
 };
 
 export function validTimeZone(tz: string | undefined): string | undefined {
