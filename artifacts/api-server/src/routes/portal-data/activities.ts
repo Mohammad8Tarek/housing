@@ -7,7 +7,6 @@ import { validate } from "../../middlewares/validate.js";
 import {
   ActivityRegistrationBody,
   ActivityCancelBody,
-  ActivityAttendanceBody,
 } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
 
@@ -202,48 +201,10 @@ router.delete(
   },
 );
 
-// ─── POST /portal-data/activity-attendance ──────────────────
-// Admin marks attendance for a registration
-router.post(
-  "/activity-attendance",
-  validate({ body: ActivityAttendanceBody }),
-  async (req, res): Promise<void> => {
-    const sess = portalSession(req)!;
-    if (!sess) {
-      res.status(401).json({ success: false, message: "Not authenticated" });
-      return;
-    }
-
-    const { registrationId, attended } = req.body as {
-      registrationId: number;
-      attended: boolean;
-    };
-    if (!registrationId) {
-      res
-        .status(400)
-        .json({ success: false, message: "registrationId required" });
-      return;
-    }
-
-    try {
-      await withTenant(sess.propertyId, async (tenantDb) => {
-        await tenantDb
-          .update(activityRegistrationsTable)
-          .set({
-            attended,
-            attendedAt: attended ? new Date() : null,
-          })
-          .where(sql`id = ${registrationId}`);
-      });
-
-      res.json({ success: true });
-    } catch (err: any) {
-      logger.error({ err }, "Attendance update failed");
-      res
-        .status(500)
-        .json({ success: false, message: "Failed to update attendance" });
-    }
-  },
-);
+// NOTE: Attendance marking is an admin action and lives on the RBAC-gated
+// admin router (POST /activities/:id/attendance in routes/activities.ts). It
+// was removed from this resident-facing portal router, where it had no
+// authorization check and let any authenticated resident alter any
+// registration's attendance by id.
 
 export default router;

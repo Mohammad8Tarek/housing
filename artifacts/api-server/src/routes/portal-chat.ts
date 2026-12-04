@@ -29,6 +29,27 @@ import { logger } from "../lib/logger.js";
 
 const router: Router = Router();
 
+// Returns true only if the given profile is a participant of the conversation.
+// Used to gate per-conversation writes (send / read-receipt / typing) so a
+// resident cannot act on a conversation they are not part of.
+async function isParticipant(
+  tenantDb: any,
+  convId: number,
+  profileDbId: number,
+): Promise<boolean> {
+  const [p] = await tenantDb
+    .select({ id: portalConversationParticipantsTable.id })
+    .from(portalConversationParticipantsTable)
+    .where(
+      and(
+        eq(portalConversationParticipantsTable.conversationId, convId),
+        eq(portalConversationParticipantsTable.profileId, profileDbId),
+      ),
+    )
+    .limit(1);
+  return Boolean(p);
+}
+
 // ─── PRESENCE ───────────────────────────────────────────────────
 
 // GET /portal-chat/presence — قائمة الموظفين المتصلين الآن وأوقات آخر ظهور
@@ -369,6 +390,16 @@ router.post(
           .json({ success: false, message: "Content required" });
       }
 
+      // Object-level authz: only a participant may post into the conversation.
+      const allowed = await withTenant(sess.propertyId, (tenantDb) =>
+        isParticipant(tenantDb, convId, sess.profileDbId),
+      );
+      if (!allowed) {
+        return res
+          .status(403)
+          .json({ success: false, message: "Not a participant" });
+      }
+
       const [message] = await withTenant(sess.propertyId, async (tenantDb) => {
         // Update conversation updatedAt
         await tenantDb
@@ -468,6 +499,16 @@ router.put(
       const sess = portalSession(req)!;
       const convId = Number(req.params.id);
 
+      // Object-level authz: only a participant may mark the conversation read.
+      const allowed = await withTenant(sess.propertyId, (tenantDb) =>
+        isParticipant(tenantDb, convId, sess.profileDbId),
+      );
+      if (!allowed) {
+        return res
+          .status(403)
+          .json({ success: false, message: "Not a participant" });
+      }
+
       await withTenant(sess.propertyId, async (tenantDb) => {
         // Update lastReadAt on participant
         await tenantDb
@@ -531,6 +572,16 @@ router.post(
     try {
       const sess = portalSession(req)!;
       const convId = Number(req.params.id);
+
+      // Object-level authz: only a participant may emit typing indicators.
+      const allowed = await withTenant(sess.propertyId, (tenantDb) =>
+        isParticipant(tenantDb, convId, sess.profileDbId),
+      );
+      if (!allowed) {
+        return res
+          .status(403)
+          .json({ success: false, message: "Not a participant" });
+      }
 
       setTyping(convId, sess.profileDbId);
 
