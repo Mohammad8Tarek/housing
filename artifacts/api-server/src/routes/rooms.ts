@@ -773,6 +773,8 @@ router.patch(
         res.status(404).json({ error: "Room not found" });
         return;
       }
+      // Tenant isolation: block writes to a room resolved in a foreign property.
+      if (!assertPropertyAccess(req, res, propertyId)) return;
 
       const bodyToParse = {
         ...req.body,
@@ -1120,6 +1122,8 @@ router.patch(
         res.status(404).json({ error: "Room not found" });
         return;
       }
+      // Tenant isolation: block writes to a room resolved in a foreign property.
+      if (!assertPropertyAccess(req, res, propertyId)) return;
       const { features, featuresList } = req.body;
       const list = Array.isArray(featuresList)
         ? featuresList
@@ -1218,6 +1222,9 @@ router.patch(
         res.status(404).json({ error: "Room not found" });
         return;
       }
+      // Tenant isolation: the room may have been resolved in a foreign property
+      // via findPropertyByRoomId — ensure the caller actually belongs to it.
+      if (!assertPropertyAccess(req, res, propertyId)) return;
       const { status } = req.body;
       if (!status) {
         res.status(400).json({ error: "Status is required" });

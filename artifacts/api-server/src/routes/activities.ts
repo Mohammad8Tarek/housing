@@ -6,7 +6,7 @@ import {
   profilesTable,
   portalNotificationsTable,
 } from "@workspace/db";
-import { eq, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { broadcastToProperty } from "../lib/websocket.js";
 import { requirePermission } from "../middlewares/permissions.js";
@@ -365,6 +365,67 @@ router.delete(
         type: "data_updated",
         module: "activities",
         action: "deleted",
+      });
+
+      return res.json({ success: true });
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+// POST /activities/:id/attendance — admin marks a registration's attendance.
+// RBAC-gated (activities.edit) + tenant-scoped; the registration must belong
+// to the activity in the path. Replaces the former unauthenticated portal
+// endpoint that let any resident alter any registration by id.
+const AttendanceBody = z.object({
+  registrationId: z.coerce.number().int().positive(),
+  attended: z.boolean(),
+});
+
+router.post(
+  "/activities/:id/attendance",
+  requirePermission("activities", "edit"),
+  validate({ params: IdParams }),
+  async (req, res, next) => {
+    try {
+      const propertyId = getTenantId(req);
+      if (!propertyId)
+        return res
+          .status(400)
+          .json({ success: false, message: "propertyId required" });
+
+      const parsed = AttendanceBody.safeParse(req.body);
+      if (!parsed.success)
+        return res
+          .status(400)
+          .json({ success: false, message: "Invalid input" });
+
+      const activityId = Number(req.params.id);
+      const { registrationId, attended } = parsed.data;
+
+      const [updated] = await withTenant(propertyId, async (tenantDb) => {
+        return await tenantDb
+          .update(activityRegistrationsTable)
+          .set({ attended, attendedAt: attended ? new Date() : null })
+          .where(
+            and(
+              eq(activityRegistrationsTable.id, registrationId),
+              eq(activityRegistrationsTable.activityId, activityId),
+            ),
+          )
+          .returning();
+      });
+
+      if (!updated)
+        return res
+          .status(404)
+          .json({ success: false, message: "Registration not found" });
+
+      broadcastToProperty(propertyId, {
+        type: "data_updated",
+        module: "activities",
+        action: "updated",
       });
 
       return res.json({ success: true });
