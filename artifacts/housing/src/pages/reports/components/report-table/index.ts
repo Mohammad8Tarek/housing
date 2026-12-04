@@ -63,6 +63,14 @@ import {
   PolicyExceptionsHeader,
   PolicyExceptionsCells,
 } from "./policy-exceptions";
+import {
+  OutOfServiceHeader,
+  OutOfServiceCells,
+  ProblemRoomsHeader,
+  ProblemRoomsCells,
+  AwaitingHousingHeader,
+  AwaitingHousingCells,
+} from "./operational";
 
 export type { ReportTableCtx, ReportRowCtx } from "./context";
 
@@ -132,5 +140,11 @@ export const REPORT_TABLE_COLUMNS: Partial<
   policy_exceptions: {
     header: PolicyExceptionsHeader,
     cells: PolicyExceptionsCells,
+  },
+  out_of_service: { header: OutOfServiceHeader, cells: OutOfServiceCells },
+  problem_rooms: { header: ProblemRoomsHeader, cells: ProblemRoomsCells },
+  awaiting_housing: {
+    header: AwaitingHousingHeader,
+    cells: AwaitingHousingCells,
   },
 };

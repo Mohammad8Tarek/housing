@@ -201,6 +201,24 @@ export const TABS: TabConfig[] = [
     icon: <LogOut className="w-4 h-4 text-rose-600" />,
   },
   {
+    id: "out_of_service",
+    label: "Out of Service Rooms",
+    labelAr: "الغرف خارج الخدمة",
+    icon: <AlertOctagon className="w-4 h-4 text-red-600" />,
+  },
+  {
+    id: "problem_rooms",
+    label: "Problem Rooms",
+    labelAr: "الغرف كثيرة الأعطال",
+    icon: <Wrench className="w-4 h-4 text-amber-600" />,
+  },
+  {
+    id: "awaiting_housing",
+    label: "Employees Awaiting Housing",
+    labelAr: "الموظفون بدون سكن",
+    icon: <Briefcase className="w-4 h-4 text-purple-600" />,
+  },
+  {
     id: "water_distribution",
     label: "Water Distribution Sheet",
     labelAr: "كشف صرف مياه الشرب الشهري",
@@ -282,6 +300,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
       "vacations",
       "hostings",
       "birthdays",
+      "awaiting_housing",
     ],
   },
   {
@@ -304,6 +323,8 @@ export const REPORT_GROUPS: ReportGroup[] = [
       "maintenance_sla",
       "equipment_inventory",
       "water_distribution",
+      "out_of_service",
+      "problem_rooms",
     ],
   },
   {

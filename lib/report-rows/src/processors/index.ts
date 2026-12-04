@@ -38,6 +38,11 @@ import {
   processOverstay,
   processCheckoutLog,
 } from "./rosters";
+import {
+  processOutOfServiceRooms,
+  processProblemRooms,
+  processAwaitingHousing,
+} from "./operational";
 
 export type { ReportProcessorContext } from "./context";
 export { matchesRoomType, matchesGender } from "./context";
@@ -75,4 +80,7 @@ export const REPORT_PROCESSORS: Partial<
   nationalities_roster: processNationalitiesRoster,
   overstay: processOverstay,
   checkout_log: processCheckoutLog,
+  out_of_service: processOutOfServiceRooms,
+  problem_rooms: processProblemRooms,
+  awaiting_housing: processAwaitingHousing,
 };

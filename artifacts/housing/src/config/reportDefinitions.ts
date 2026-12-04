@@ -1575,6 +1575,21 @@ export const SMART_REPORT_TABS: Record<
     title: "Checkout Log by Reason",
     titleAr: "سجل المغادرات بالسبب",
   },
+  out_of_service: {
+    columns: [],
+    title: "Out of Service Rooms",
+    titleAr: "الغرف خارج الخدمة",
+  },
+  problem_rooms: {
+    columns: [],
+    title: "Problem Rooms (Recurring Maintenance)",
+    titleAr: "الغرف كثيرة الأعطال",
+  },
+  awaiting_housing: {
+    columns: [],
+    title: "Employees Awaiting Housing",
+    titleAr: "الموظفون بدون سكن",
+  },
   water_distribution: {
     columns: WATER_DISTRIBUTION_COLUMNS,
     title: "Water Distribution Sheet",

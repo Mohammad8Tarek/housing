@@ -536,6 +536,42 @@ export const REPORT_COLUMNS: Record<string, ReportColumnDef[]> = {
     { key: "checkInDate", label: "Check-in", labelAr: "تاريخ التسكين" },
     { key: "checkOutDate", label: "Checkout", labelAr: "تاريخ المغادرة" },
   ],
+  out_of_service: [
+    { key: "roomNumber", label: "Room", labelAr: "الغرفة", fixed: true },
+    { key: "buildingName", label: "Building", labelAr: "المبنى", fixed: true },
+    { key: "floorName", label: "Floor", labelAr: "الطابق" },
+    { key: "roomType", label: "Room Type", labelAr: "نوع الغرفة" },
+    { key: "lostBeds", label: "Lost Beds", labelAr: "أسرّة معطّلة" },
+    { key: "statusLabel", label: "Status", labelAr: "الحالة" },
+    { key: "reason", label: "Reason / Notes", labelAr: "السبب / ملاحظات" },
+    { key: "lastUpdated", label: "Last Updated", labelAr: "آخر تحديث" },
+  ],
+  problem_rooms: [
+    { key: "roomNumber", label: "Room", labelAr: "الغرفة", fixed: true },
+    { key: "buildingName", label: "Building", labelAr: "المبنى", fixed: true },
+    { key: "floorName", label: "Floor", labelAr: "الطابق" },
+    { key: "totalTickets", label: "Total Tickets", labelAr: "إجمالي الأعطال" },
+    { key: "openTickets", label: "Open", labelAr: "مفتوحة" },
+    { key: "topCategory", label: "Top Category", labelAr: "النوع الأكثر" },
+    { key: "lastTicketDate", label: "Last Ticket", labelAr: "آخر عطل" },
+  ],
+  awaiting_housing: [
+    { key: "profileCode", label: "Code", labelAr: "الكود", fixed: true },
+    {
+      key: "fullName",
+      label: "Full Name",
+      labelAr: "الاسم بالكامل",
+      fixed: true,
+    },
+    { key: "department", label: "Department", labelAr: "القسم" },
+    { key: "jobTitle", label: "Job Title", labelAr: "الوظيفة" },
+    { key: "nationality", label: "Nationality", labelAr: "الجنسية" },
+    { key: "gender", label: "Gender", labelAr: "الجنس" },
+    { key: "phone", label: "Phone", labelAr: "الهاتف" },
+    { key: "employmentType", label: "Employment", labelAr: "نوع التوظيف" },
+    { key: "companyName", label: "Company", labelAr: "الشركة" },
+    { key: "hireDate", label: "Hire Date", labelAr: "تاريخ التعيين" },
+  ],
   water_distribution: [
     {
       key: "profileCode",
@@ -671,6 +707,18 @@ export const REPORT_TITLES: Record<string, { ar: string; en: string }> = {
   checkout_log: {
     ar: "سجل المغادرات بالسبب",
     en: "Checkout Log by Reason",
+  },
+  out_of_service: {
+    ar: "الغرف خارج الخدمة",
+    en: "Out of Service Rooms",
+  },
+  problem_rooms: {
+    ar: "الغرف كثيرة الأعطال",
+    en: "Problem Rooms (Recurring Maintenance)",
+  },
+  awaiting_housing: {
+    ar: "الموظفون بدون سكن",
+    en: "Employees Awaiting Housing",
   },
   manager_flash: {
     ar: "تقرير المدير الصباحي للعمليات والإشغال",
