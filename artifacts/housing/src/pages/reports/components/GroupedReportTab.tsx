@@ -372,6 +372,7 @@ export function GroupedReportTab({
         columns,
         groups,
         propertyName: propObj?.name || "",
+        propertyLogoUrl: (propObj as any)?.logo || "",
         settings,
         language: ar ? "ar" : "en",
         embed: true,
