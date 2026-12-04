@@ -33,6 +33,7 @@ import {
   findRoomAcrossAllProperties,
 } from "../lib/cross-property-service.js";
 import { buildRoomSearchConditions } from "../lib/search-helper.js";
+import { safeSchemaName } from "../lib/pg-ident.js";
 import { validate } from "../middlewares/validate.js";
 import {
   IdParams,
@@ -431,6 +432,7 @@ router.get(
         res.status(400).json({ error: "propertyId is required" });
         return;
       }
+      if (!assertPropertyAccess(req, res, propertyId)) return;
 
       const [room] = await withTenant(propertyId, async (tenantDb) => {
         return await tenantDb
@@ -1289,7 +1291,7 @@ async function findPropertyByRoomId(roomId: number): Promise<number | null> {
     for (const p of props.rows) {
       try {
         const check = await pool.query(
-          `SELECT id FROM "${p.schema_name}".rooms WHERE id = $1 LIMIT 1`,
+          `SELECT id FROM "${safeSchemaName(p.schema_name)}".rooms WHERE id = $1 LIMIT 1`,
           [roomId],
         );
         if (check.rows.length > 0) return p.id;
@@ -1330,6 +1332,7 @@ router.post(
         res.status(400).json({ error: "propertyId is required" });
         return;
       }
+      if (!assertPropertyAccess(req, res, propertyId)) return;
 
       const result = await withTenant(propertyId, async (tenantDb) => {
         // Find which rooms have active occupants
@@ -1470,6 +1473,7 @@ router.delete(
         res.status(400).json({ error: "propertyId is required" });
         return;
       }
+      if (!assertPropertyAccess(req, res, propertyId)) return;
 
       const result = await withTenant(propertyId, async (tenantDb) => {
         const [room] = await tenantDb

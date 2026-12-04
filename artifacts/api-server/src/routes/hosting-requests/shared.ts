@@ -1,6 +1,7 @@
 // Helpers shared by the hosting-requests route modules.
 import { pool } from "@workspace/db";
 import { logger } from "../../lib/logger.js";
+import { safeSchemaName } from "../../lib/pg-ident.js";
 import { z } from "zod/v4";
 
 export const APPROVAL_ROLES = [
@@ -381,8 +382,9 @@ export async function getRequestWithSteps(
         "SELECT schema_name FROM public.properties WHERE id = $1",
         [row.property_id],
       );
-      const schemaName =
-        propRes.rows[0]?.schema_name || `prop_${row.property_id}`;
+      const schemaName = safeSchemaName(
+        propRes.rows[0]?.schema_name || `prop_${row.property_id}`,
+      );
       const roomRes = await pool.query(
         `SELECT room_number FROM "${schemaName}".rooms WHERE id = $1`,
         [request.assignedRoomId],
