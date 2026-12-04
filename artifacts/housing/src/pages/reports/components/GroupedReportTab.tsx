@@ -11,6 +11,11 @@ import {
   type RosterColumn,
   type RosterGroup,
 } from "../utils/grouped-roster-report";
+import {
+  getProfileDisplayName,
+  getProfileDisplayJobTitle,
+  getProfileDisplayDepartment,
+} from "@workspace/report-rows/profile-display-utils";
 
 export type GroupedReportKind =
   | "company"
@@ -29,9 +34,6 @@ interface GroupedReportTabProps {
     exportPDF?: () => void;
   }) => void;
 }
-
-const pick = (ar: boolean, arVal: any, enVal: any) =>
-  ar ? arVal || enVal || "" : enVal || arVal || "";
 
 const dayDiff = (iso: any): number | null => {
   if (!iso) return null;
@@ -81,28 +83,32 @@ export function GroupedReportTab({
     staleTime: 15000,
   });
 
-  const buildName = (row: any) => {
-    if (ar) {
-      const parts = [
-        row.profileFirstNameAr,
-        row.profileLastNameAr,
-        row.profileThirdNameAr,
-        row.profileFourthNameAr,
-      ].filter(Boolean);
-      if (parts.length) return parts.join(" ");
-    }
-    return (
-      [row.profileFirstName, row.profileLastName].filter(Boolean).join(" ") ||
-      row.profileCode ||
-      "—"
-    );
-  };
-
-  // Flatten residents with room context (breakdown kinds), or map history rows
+  // Flatten residents with room context (breakdown kinds), or map history rows.
+  // Names/job/department resolve through the shared bilingual helpers so Arabic
+  // mode shows Arabic (transliterating names and dictionary-translating titles
+  // when the stored Arabic fields are empty) — consistent with every other
+  // report in the center.
   const residents = useMemo(() => {
+    const nameOf = (p: any) => {
+      const dn = getProfileDisplayName(p, ar);
+      return dn && dn !== "—" ? dn : p?.profileCode || p?.profileId || "—";
+    };
     if (isCheckout) {
       return (data?.data || []).map((row: any) => ({
-        name: buildName(row),
+        name: nameOf({
+          firstName: row.profileFirstName,
+          lastName: row.profileLastName,
+          thirdName: row.profileThirdName,
+          fourthName: row.profileFourthName,
+          firstNameAr: row.profileFirstNameAr,
+          lastNameAr: row.profileLastNameAr,
+          thirdNameAr: row.profileThirdNameAr,
+          fourthNameAr: row.profileFourthNameAr,
+          fullName: row.profileFullName,
+          fullNameAr: row.profileFullNameAr,
+          name: row.profileName,
+          profileId: row.profileCode,
+        }),
         roomNumber: row.roomNumber,
         buildingName: row.buildingName,
         nationalId: row.profileNationalId,
@@ -123,12 +129,13 @@ export function GroupedReportTab({
           for (const res of r.residents || [])
             out.push({
               ...res,
+              name: nameOf(res),
               buildingName: b.name,
               floorNumber: f.floorNumber,
               roomNumber: r.roomNumber,
             });
     return out;
-  }, [data]);
+  }, [data, ar]);
 
   const titles: Record<
     GroupedReportKind,
@@ -225,7 +232,7 @@ export function GroupedReportTab({
         list.push({
           name: r.name,
           loc: `${r.buildingName || "—"} / ${r.roomNumber || "—"}`,
-          dept: pick(ar, r.departmentAr, r.department),
+          dept: getProfileDisplayDepartment(r, ar),
           checkin: formatDate(r.checkInDate, ""),
           checkout: formatDate(r.checkOutDate, ""),
         });
@@ -334,8 +341,8 @@ export function GroupedReportTab({
         const list = byG.get(key) || [];
         list.push({
           name: r.name,
-          job: pick(ar, r.jobTitleAr, r.jobTitle),
-          dept: pick(ar, r.departmentAr, r.department),
+          job: getProfileDisplayJobTitle(r, ar),
+          dept: getProfileDisplayDepartment(r, ar),
           company: r.companyName,
           nat: r.nationality,
           loc: `${r.buildingName || "—"} / ${r.roomNumber || "—"}`,

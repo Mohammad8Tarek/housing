@@ -7,6 +7,11 @@ import { DebouncedSearchInput } from "@/components/ui/debounced-search-input";
 import { Printer, BedDouble, Building2, Users, Loader2 } from "lucide-react";
 import { buildRoomRosterHtml } from "../utils/room-roster-report";
 import { showPrintPreview } from "@/lib/print-preview";
+import {
+  getProfileDisplayName,
+  getProfileDisplayJobTitle,
+  getProfileDisplayDepartment,
+} from "@workspace/report-rows/profile-display-utils";
 
 interface RoomRosterTabProps {
   ar: boolean;
@@ -18,9 +23,6 @@ interface RoomRosterTabProps {
     exportPDF?: () => void;
   }) => void;
 }
-
-const pickLang = (ar: boolean, arVal: any, enVal: any) =>
-  ar ? arVal || enVal || "" : enVal || arVal || "";
 
 export function RoomRosterTab({
   ar,
@@ -403,13 +405,16 @@ function RoomGroup({
             {res.bedNumber ?? i + 1}
           </td>
           <td className="px-2 py-1.5 font-semibold text-foreground">
-            {res.name || res.fullName || (ar ? "مقيم" : "Resident")}
+            {(() => {
+              const dn = getProfileDisplayName(res, ar);
+              return dn && dn !== "—" ? dn : ar ? "مقيم" : "Resident";
+            })()}
           </td>
           <td className="px-2 py-1.5">
-            {pickLang(ar, res.jobTitleAr, res.jobTitle) || "—"}
+            {getProfileDisplayJobTitle(res, ar) || "—"}
           </td>
           <td className="px-2 py-1.5">
-            {pickLang(ar, res.departmentAr, res.department) || "—"}
+            {getProfileDisplayDepartment(res, ar) || "—"}
           </td>
           <td
             className="px-2 py-1.5 max-w-[180px] truncate"

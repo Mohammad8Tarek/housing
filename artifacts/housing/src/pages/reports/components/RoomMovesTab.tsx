@@ -36,6 +36,11 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { getExportFileName } from "@/lib/date-utils";
 import { DataPagination } from "@/components/DataPagination";
+import {
+  getProfileDisplayName,
+  getProfileDisplayJobTitle,
+  getProfileDisplayDepartment,
+} from "@workspace/report-rows/profile-display-utils";
 
 interface RoomMovesTabProps {
   ar: boolean;
@@ -139,6 +144,22 @@ export function RoomMovesTab({
 
   const movesList: any[] = responseData?.moves || [];
 
+  // Resolve the snapshot name/department/job through the shared bilingual
+  // helpers so Arabic mode shows Arabic even for moves recorded before the
+  // employee had Arabic fields, and so department/job titles are
+  // dictionary-translated — consistent with the rest of the reports.
+  const moveName = (r: any) => {
+    const dn = getProfileDisplayName(
+      { nameAr: r.residentName, fullName: r.residentNameEn || r.residentName },
+      ar,
+    );
+    return dn && dn !== "—" ? dn : r.residentName || r.residentNameEn || "-";
+  };
+  const moveDept = (r: any) =>
+    getProfileDisplayDepartment({ department: r.department }, ar) || "-";
+  const moveJob = (r: any) =>
+    getProfileDisplayJobTitle({ jobTitle: r.jobTitle }, ar) || "-";
+
   // Fetch the full (unpaged) set on demand for exports, so routine paging does
   // not download the entire move history on every request.
   const fetchAllRows = async (): Promise<any[]> => {
@@ -168,11 +189,11 @@ export function RoomMovesTab({
     const excelRows = rowsToExport.map((r: any, idx: number) => ({
       "#": idx + 1,
       [ar ? "السكن / الفندق" : "Property"]: r.propertyName || "-",
-      [ar ? "اسم الموظف" : "Resident Name"]: r.residentName || "-",
+      [ar ? "اسم الموظف" : "Resident Name"]: moveName(r),
       [ar ? "الاسم بالإنجليزية" : "Name (EN)"]: r.residentNameEn || "-",
       [ar ? "كود الموظف" : "Staff ID"]: r.employeeId || "-",
-      [ar ? "القسم" : "Department"]: r.department || "-",
-      [ar ? "الوظيفة" : "Job Title"]: r.jobTitle || "-",
+      [ar ? "القسم" : "Department"]: moveDept(r),
+      [ar ? "الوظيفة" : "Job Title"]: moveJob(r),
       [ar ? "الغرفة السابقة" : "Old Room"]: r.oldRoomNumber || "-",
       [ar ? "سرير قديم" : "Old Bed"]: r.oldBedNumber
         ? `#${r.oldBedNumber}`
@@ -226,7 +247,7 @@ export function RoomMovesTab({
       newRoom: r.newRoomNumber
         ? `Rm ${r.newRoomNumber}${r.newBedNumber ? ` (B#${r.newBedNumber})` : ""}`
         : "-",
-      resident: r.residentName || "-",
+      resident: moveName(r),
       oldRoom: r.oldRoomNumber
         ? `Rm ${r.oldRoomNumber}${r.oldBedNumber ? ` (B#${r.oldBedNumber})` : ""}`
         : "-",
@@ -676,7 +697,7 @@ export function RoomMovesTab({
                       <TableCell>
                         <div className="space-y-0.5">
                           <div className="font-bold text-foreground truncate">
-                            {m.residentName}
+                            {moveName(m)}
                           </div>
                           <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 truncate">
                             {m.employeeId && (
@@ -684,7 +705,9 @@ export function RoomMovesTab({
                                 {m.employeeId}
                               </span>
                             )}
-                            <span>{m.department || m.jobTitle || ""}</span>
+                            <span>
+                              {m.department ? moveDept(m) : moveJob(m)}
+                            </span>
                           </div>
                         </div>
                       </TableCell>

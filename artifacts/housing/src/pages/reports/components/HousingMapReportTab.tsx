@@ -37,6 +37,12 @@ import { cn } from "@/lib/utils";
 import { CardSkeleton } from "@/components/ui/page-states";
 import { ReportPrintStudioModal } from "./ReportPrintStudioModal";
 import type { ReportColumnConfig } from "./PrintableReportDocument";
+import {
+  getProfileDisplayName,
+  getProfileDisplayJobTitle,
+  getProfileDisplayDepartment,
+} from "@workspace/report-rows/profile-display-utils";
+import { formatNationality } from "@workspace/report-rows/countries";
 
 interface HousingMapReportTabProps {
   ar: boolean;
@@ -87,22 +93,33 @@ export function HousingMapReportTab({
   };
 
   const getResidentInfo = (res: any, idx?: number) => {
+    // Merge the resident row with its nested profile (if any) so the shared
+    // bilingual helpers see every available Arabic field, then let them resolve
+    // name/job/department — transliterating/translating to Arabic when the
+    // stored Arabic fields are empty, consistent with the rest of the reports.
+    const p = { ...(res?.profile || {}), ...(res || {}) };
+    const resolvedName = getProfileDisplayName(p, ar);
     const name =
-      res?.name ||
-      res?.fullName ||
-      res?.profile?.fullName ||
-      res?.profile?.name ||
-      (ar ? "مقيم" : "Resident");
+      resolvedName && resolvedName !== "—"
+        ? resolvedName
+        : ar
+          ? "مقيم"
+          : "Resident";
     const code =
       res?.employeeNumber ||
       res?.profileCode ||
       res?.profile?.profileId ||
       res?.profile?.employeeNumber ||
       "-";
-    const dept = res?.department || res?.profile?.department || "-";
-    const job = res?.jobTitle || res?.profile?.jobTitle || "-";
+    const dept = getProfileDisplayDepartment(p, ar) || "-";
+    const job = getProfileDisplayJobTitle(p, ar) || "-";
     const gender = res?.gender || res?.profile?.gender || "-";
-    const nationality = res?.nationality || res?.profile?.nationality || "-";
+    const rawNat = res?.nationality || res?.profile?.nationality || "";
+    const nationality = rawNat
+      ? ar
+        ? formatNationality(rawNat, true, false) || rawNat
+        : rawNat
+      : "-";
     const bedNum = res?.bedNumber
       ? String(res.bedNumber)
       : idx !== undefined
