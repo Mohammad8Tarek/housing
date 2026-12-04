@@ -27,6 +27,8 @@ export interface GroupedRosterOptions {
   columns: RosterColumn[];
   groups: RosterGroup[];
   propertyName?: string;
+  /** the active hotel's own logo (public.properties.logo) */
+  propertyLogoUrl?: string;
   settings?: any;
   language?: "ar" | "en";
   embed?: boolean;
@@ -43,6 +45,7 @@ export const buildGroupedRosterHtml = async (
     columns,
     groups,
     propertyName = "",
+    propertyLogoUrl = "",
     settings,
     language = "ar",
     embed = false,
@@ -52,6 +55,9 @@ export const buildGroupedRosterHtml = async (
 
   const sysLogo = settings?.systemLogo
     ? await loadImgDataUrl(settings.systemLogo)
+    : null;
+  const propLogo = propertyLogoUrl
+    ? await loadImgDataUrl(propertyLogoUrl)
     : null;
 
   const today = new Date().toLocaleDateString(isAr ? "ar-EG" : "en-GB", {
@@ -153,7 +159,10 @@ export const buildGroupedRosterHtml = async (
   <div class="sheet">
     <div class="header">
       ${sysLogo ? `<img src="${escapeHtml(sysLogo.dataUrl)}" alt="Logo" />` : `<div style="font-weight:800;color:#0f2a44;font-size:11pt;">Sunrise Resorts &amp; Cruises</div>`}
-      <div style="text-align:${isAr ? "left" : "right"};font-size:7pt;color:#64748b;">${isAr ? "تاريخ الإصدار" : "Issued"}: ${escapeHtml(today)}</div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="text-align:${isAr ? "left" : "right"};font-size:7pt;color:#64748b;">${isAr ? "تاريخ الإصدار" : "Issued"}: ${escapeHtml(today)}</div>
+        ${propLogo ? `<img src="${escapeHtml(propLogo.dataUrl)}" alt="Property Logo" />` : ""}
+      </div>
     </div>
     <hr class="gold-line" />
     <h1 class="rep-title">${escapeHtml(title)}</h1>

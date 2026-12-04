@@ -154,6 +154,7 @@ export function RoomRosterTab({
         buildings: filteredBuildings,
         propertyName: propObj?.name || "",
         propAddress: propObj?.address || "",
+        propertyLogoUrl: (propObj as any)?.logo || "",
         settings,
         language: ar ? "ar" : "en",
         includeEmpty,
