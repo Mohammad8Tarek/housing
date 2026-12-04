@@ -25,7 +25,11 @@ import {
   hasPermission,
 } from "../../middlewares/permissions.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
-import { getTenantId, su } from "../../lib/request-utils.js";
+import {
+  getTenantId,
+  su,
+  assertPropertyAccess,
+} from "../../lib/request-utils.js";
 import {
   roomStatusAfterDeparture,
   roomStatusAfterCheckIn,
@@ -125,6 +129,11 @@ router.post(
       : null;
 
     if (targetPropertyId && targetPropertyId !== propertyId) {
+      // Tenant isolation: the caller must also belong to the destination hotel
+      // (system admins and multi-property users pass). Without this, a member of
+      // one hotel could push a resident into another hotel's rooms.
+      if (!assertPropertyAccess(req, res, targetPropertyId)) return;
+
       const crossResult = await executeCrossPropertyTransfer({
         sourcePropertyId: propertyId,
         targetPropertyId,

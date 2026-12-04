@@ -1,5 +1,6 @@
 // Helpers shared by the assignments route modules.
 import { pool } from "@workspace/db";
+import { safeSchemaName } from "../../lib/pg-ident.js";
 
 export function fmtAssignment(r: Record<string, any>) {
   const dateFields = [
@@ -30,7 +31,7 @@ export async function findPropertyByAssignmentId(
     for (const p of props.rows) {
       try {
         const check = await pool.query(
-          `SELECT id FROM "${p.schema_name}".assignments WHERE id = $1 LIMIT 1`,
+          `SELECT id FROM "${safeSchemaName(p.schema_name)}".assignments WHERE id = $1 LIMIT 1`,
           [assignmentId],
         );
         if (check.rows.length > 0) return p.id;
