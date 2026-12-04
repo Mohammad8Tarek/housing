@@ -32,6 +32,12 @@ export const SERVER_ROW_TABS = new Set([
   "gate_logs",
   "police_report",
   "policy_exceptions",
+  "out_of_service",
+  "problem_rooms",
+  "awaiting_housing",
+  "available_beds",
+  "monthly_movement",
+  "stay_duration",
 ]);
 
 /** Server-row tabs that render their own view instead of the report table. */
