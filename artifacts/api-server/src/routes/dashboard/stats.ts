@@ -683,11 +683,15 @@ router.get(
             (p as any).fullName ||
             (p as any).name ||
             `Staff #${p.profileId || p.id}`;
+          const fullNameAr =
+            `${(p as any).firstNameAr || ""} ${(p as any).lastNameAr || ""}`.trim();
           profileMap.set(p.id, {
             id: p.id,
             profileId: p.profileId || (p as any).code || String(p.id),
             fullName,
+            fullNameAr,
             name: fullName,
+            nameAr: fullNameAr,
             department: p.department || "General",
             departmentAr: (p as any).departmentAr || "",
             jobTitle: p.jobTitle || (p as any).position || "Staff",
@@ -711,7 +715,9 @@ router.get(
             id: a.profileId,
             profileId: String(a.profileId),
             fullName: "Resident",
+            fullNameAr: "",
             name: "Resident",
+            nameAr: "",
             department: "General",
             departmentAr: "",
             jobTitle: "Staff",
@@ -731,7 +737,9 @@ router.get(
             checkInDate: a.checkInDate,
             expectedCheckOutDate: a.expectedCheckOutDate,
             name: prof.fullName,
+            nameAr: prof.fullNameAr,
             fullName: prof.fullName,
+            fullNameAr: prof.fullNameAr,
             employeeNumber: prof.profileId,
             profileCode: prof.profileId,
             department: prof.department,

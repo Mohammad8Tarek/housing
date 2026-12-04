@@ -86,7 +86,10 @@ export const buildRoomRosterHtml = async (
 
         const occupiedRows = residents.map((res, i) => {
           const name = escapeHtml(
-            res?.name || res?.fullName || (isAr ? "مقيم" : "Resident"),
+            (isAr ? res?.nameAr || res?.fullNameAr : "") ||
+              res?.name ||
+              res?.fullName ||
+              (isAr ? "مقيم" : "Resident"),
           );
           const job = escapeHtml(pick(res?.jobTitleAr, res?.jobTitle));
           const dept = escapeHtml(pick(res?.departmentAr, res?.department));
