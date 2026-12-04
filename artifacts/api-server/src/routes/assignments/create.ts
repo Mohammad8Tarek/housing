@@ -17,7 +17,11 @@ import {
   hasPermission,
 } from "../../middlewares/permissions.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
-import { getTenantId, su } from "../../lib/request-utils.js";
+import {
+  getTenantId,
+  su,
+  assertPropertyAccess,
+} from "../../lib/request-utils.js";
 import { roomStatusAfterCheckIn } from "../../lib/room-status.js";
 import {
   syncProfileAcrossProperties,
@@ -110,6 +114,13 @@ router.post(
     }
 
     if (effectiveSourcePropId && effectiveSourcePropId !== propertyId) {
+      // Tenant isolation: pulling a profile out of another hotel (reading its
+      // PII and, with the default flags, checking out / archiving the resident
+      // there) requires the caller to belong to that source hotel too. System
+      // admins and multi-property users pass; a single-property member cannot
+      // reach into a hotel they don't manage by naming a foreign profileId.
+      if (!assertPropertyAccess(req, res, effectiveSourcePropId)) return;
+
       try {
         const { targetProfile, targetName, srcName } =
           await syncProfileAcrossProperties({

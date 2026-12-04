@@ -4,6 +4,7 @@
  * ./public-migrations.ts and ./tenant-migrations.ts.
  */
 import { pool } from "@workspace/db";
+import { safeSchemaName } from "../pg-ident.js";
 import { MIGRATIONS } from "./public-migrations.js";
 import { TENANT_MIGRATIONS } from "./tenant-migrations.js";
 
@@ -30,7 +31,9 @@ async function runForAllTenants(query: string): Promise<number> {
     let count = 0;
     for (const prop of properties) {
       try {
-        await client.query(`SET search_path TO ${prop.schema_name}, public`);
+        await client.query(
+          `SET search_path TO "${safeSchemaName(prop.schema_name)}", public`,
+        );
         await client.query(query);
         count++;
       } catch (err: any) {
@@ -169,8 +172,9 @@ export async function runMigrations(): Promise<void> {
 }
 
 export async function applyTenantMigrationsToSchema(
-  schemaName: string,
+  rawSchemaName: string,
 ): Promise<number> {
+  const schemaName = safeSchemaName(rawSchemaName);
   const client = await pool.connect();
   let count = 0;
   try {
@@ -201,9 +205,10 @@ export async function applyTenantMigrationsToSchema(
 }
 
 export async function provisionTenantSchema(
-  schemaName: string,
+  rawSchemaName: string,
   propertyId: number,
 ): Promise<boolean> {
+  const schemaName = safeSchemaName(rawSchemaName);
   const TENANT_TABLES = [
     "buildings",
     "floors",

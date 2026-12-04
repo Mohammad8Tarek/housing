@@ -3,7 +3,12 @@ import { pool } from "@workspace/db";
 import { logActivity } from "../../lib/activity-logger.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
 import { requirePermission } from "../../middlewares/permissions.js";
-import { CreateFamilyVisitBody, su, resolveRequestId } from "./shared.js";
+import {
+  CreateFamilyVisitBody,
+  su,
+  resolveRequestId,
+  canAccessProperty,
+} from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
@@ -43,6 +48,24 @@ router.put(
           [requestId],
         );
         if (lockRes.rows.length === 0) {
+          await client.query("ROLLBACK");
+          res.status(404).json({
+            success: false,
+            message: "Request not found or access denied",
+          });
+          return;
+        }
+
+        // Tenant isolation: a user may only edit a request owned by a property
+        // they belong to (system admins excepted). Mirrors the DELETE handler's
+        // SQL filter and the sign/reject/reback workflow guards.
+        if (
+          !canAccessProperty(
+            lockRes.rows[0].property_id,
+            user.propertyIds,
+            user.isSystemAdmin,
+          )
+        ) {
           await client.query("ROLLBACK");
           res.status(404).json({
             success: false,
