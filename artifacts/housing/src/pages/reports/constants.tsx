@@ -219,6 +219,24 @@ export const TABS: TabConfig[] = [
     icon: <Briefcase className="w-4 h-4 text-purple-600" />,
   },
   {
+    id: "available_beds",
+    label: "Available Beds Summary",
+    labelAr: "ملخّص الأسرّة الشاغرة المتاحة",
+    icon: <BedDouble className="w-4 h-4 text-green-600" />,
+  },
+  {
+    id: "monthly_movement",
+    label: "Monthly Movement",
+    labelAr: "حركة الموظفين الشهرية",
+    icon: <CalendarRange className="w-4 h-4 text-sky-600" />,
+  },
+  {
+    id: "stay_duration",
+    label: "Length of Stay Distribution",
+    labelAr: "توزيع مدة الإقامة",
+    icon: <Timer className="w-4 h-4 text-violet-600" />,
+  },
+  {
     id: "water_distribution",
     label: "Water Distribution Sheet",
     labelAr: "كشف صرف مياه الشرب الشهري",
@@ -288,6 +306,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
       "housing_map",
       "room_roster",
       "company_roster",
+      "available_beds",
     ],
   },
   {
@@ -331,7 +350,13 @@ export const REPORT_GROUPS: ReportGroup[] = [
     id: "quality",
     label: "Quality & Analytics",
     labelAr: "الجودة والتحليلات",
-    tabs: ["analytics", "service_ratings", "housing_ratings"],
+    tabs: [
+      "analytics",
+      "service_ratings",
+      "housing_ratings",
+      "monthly_movement",
+      "stay_duration",
+    ],
   },
 ];
 

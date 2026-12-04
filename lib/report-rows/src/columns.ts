@@ -572,6 +572,39 @@ export const REPORT_COLUMNS: Record<string, ReportColumnDef[]> = {
     { key: "companyName", label: "Company", labelAr: "الشركة" },
     { key: "hireDate", label: "Hire Date", labelAr: "تاريخ التعيين" },
   ],
+  available_beds: [
+    { key: "buildingName", label: "Building", labelAr: "المبنى", fixed: true },
+    {
+      key: "genderPolicy",
+      label: "Gender Policy",
+      labelAr: "سياسة الجنس",
+      fixed: true,
+    },
+    { key: "freeRooms", label: "Rooms with Space", labelAr: "غرف بها متاح" },
+    { key: "freeBeds", label: "Free Beds", labelAr: "أسرّة شاغرة" },
+    {
+      key: "fullyVacantRooms",
+      label: "Empty Rooms",
+      labelAr: "غرف فارغة تمامًا",
+    },
+  ],
+  monthly_movement: [
+    { key: "month", label: "Month", labelAr: "الشهر", fixed: true },
+    { key: "checkIns", label: "Check-ins", labelAr: "تسكينات" },
+    { key: "checkOuts", label: "Check-outs", labelAr: "مغادرات" },
+    { key: "net", label: "Net Change", labelAr: "صافي التغيّر" },
+  ],
+  stay_duration: [
+    {
+      key: "bucketLabel",
+      label: "Stay Length",
+      labelAr: "مدة الإقامة",
+      fixed: true,
+    },
+    { key: "count", label: "Residents", labelAr: "عدد المقيمين" },
+    { key: "percentage", label: "Percentage", labelAr: "النسبة %" },
+    { key: "avgDays", label: "Avg Days", labelAr: "متوسط الأيام" },
+  ],
   water_distribution: [
     {
       key: "profileCode",
@@ -719,6 +752,18 @@ export const REPORT_TITLES: Record<string, { ar: string; en: string }> = {
   awaiting_housing: {
     ar: "الموظفون بدون سكن",
     en: "Employees Awaiting Housing",
+  },
+  available_beds: {
+    ar: "ملخّص الأسرّة الشاغرة المتاحة",
+    en: "Available Beds Summary",
+  },
+  monthly_movement: {
+    ar: "حركة الموظفين الشهرية",
+    en: "Monthly Movement (Check-ins / Check-outs)",
+  },
+  stay_duration: {
+    ar: "توزيع مدة الإقامة",
+    en: "Length of Stay Distribution",
   },
   manager_flash: {
     ar: "تقرير المدير الصباحي للعمليات والإشغال",

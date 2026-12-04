@@ -914,6 +914,9 @@ export const SERVER_REPORTS = [
   "out_of_service",
   "problem_rooms",
   "awaiting_housing",
+  "available_beds",
+  "monthly_movement",
+  "stay_duration",
 ] as const;
 export const ReportRowsParams = z.object({ report: z.enum(SERVER_REPORTS) });
 export const ReportFilterOptionsQuery = z

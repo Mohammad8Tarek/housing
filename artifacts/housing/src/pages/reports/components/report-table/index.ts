@@ -71,6 +71,14 @@ import {
   AwaitingHousingHeader,
   AwaitingHousingCells,
 } from "./operational";
+import {
+  AvailableBedsHeader,
+  AvailableBedsCells,
+  MonthlyMovementHeader,
+  MonthlyMovementCells,
+  StayDurationHeader,
+  StayDurationCells,
+} from "./planning";
 
 export type { ReportTableCtx, ReportRowCtx } from "./context";
 
@@ -147,4 +155,10 @@ export const REPORT_TABLE_COLUMNS: Partial<
     header: AwaitingHousingHeader,
     cells: AwaitingHousingCells,
   },
+  available_beds: { header: AvailableBedsHeader, cells: AvailableBedsCells },
+  monthly_movement: {
+    header: MonthlyMovementHeader,
+    cells: MonthlyMovementCells,
+  },
+  stay_duration: { header: StayDurationHeader, cells: StayDurationCells },
 };

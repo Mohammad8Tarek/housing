@@ -60,6 +60,9 @@ export const REPORT_SOURCES: Record<
   out_of_service: [...BASE],
   problem_rooms: [...BASE, "maintenance"],
   awaiting_housing: [...BASE, "assignments", "profiles"],
+  available_beds: [...BASE, "assignments", "profiles"],
+  monthly_movement: [...BASE, "assignments"],
+  stay_duration: [...BASE, "assignments", "profiles"],
 };
 
 export function validTimeZone(tz: string | undefined): string | undefined {

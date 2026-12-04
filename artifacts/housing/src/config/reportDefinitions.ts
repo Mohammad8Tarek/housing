@@ -1590,6 +1590,21 @@ export const SMART_REPORT_TABS: Record<
     title: "Employees Awaiting Housing",
     titleAr: "الموظفون بدون سكن",
   },
+  available_beds: {
+    columns: [],
+    title: "Available Beds Summary",
+    titleAr: "ملخّص الأسرّة الشاغرة المتاحة",
+  },
+  monthly_movement: {
+    columns: [],
+    title: "Monthly Movement (Check-ins / Check-outs)",
+    titleAr: "حركة الموظفين الشهرية",
+  },
+  stay_duration: {
+    columns: [],
+    title: "Length of Stay Distribution",
+    titleAr: "توزيع مدة الإقامة",
+  },
   water_distribution: {
     columns: WATER_DISTRIBUTION_COLUMNS,
     title: "Water Distribution Sheet",
