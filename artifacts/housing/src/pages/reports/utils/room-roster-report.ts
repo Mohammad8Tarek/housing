@@ -1,4 +1,9 @@
 import { escapeHtml } from "@/lib/html-escape";
+import {
+  getProfileDisplayName,
+  getProfileDisplayJobTitle,
+  getProfileDisplayDepartment,
+} from "@workspace/report-rows/profile-display-utils";
 import { loadImgDataUrl } from "./export";
 
 /**
@@ -54,7 +59,6 @@ export const buildRoomRosterHtml = async (
   });
 
   const COLS = 7;
-  const pick = (ar: any, en: any) => (isAr ? ar || en || "" : en || ar || "");
 
   let totalResidents = 0;
   let totalBeds = 0;
@@ -85,14 +89,16 @@ export const buildRoomRosterHtml = async (
         </td></tr>`;
 
         const occupiedRows = residents.map((res, i) => {
+          const displayName = getProfileDisplayName(res, isAr);
           const name = escapeHtml(
-            (isAr ? res?.nameAr || res?.fullNameAr : "") ||
-              res?.name ||
-              res?.fullName ||
-              (isAr ? "مقيم" : "Resident"),
+            displayName && displayName !== "—"
+              ? displayName
+              : isAr
+                ? "مقيم"
+                : "Resident",
           );
-          const job = escapeHtml(pick(res?.jobTitleAr, res?.jobTitle));
-          const dept = escapeHtml(pick(res?.departmentAr, res?.department));
+          const job = escapeHtml(getProfileDisplayJobTitle(res, isAr));
+          const dept = escapeHtml(getProfileDisplayDepartment(res, isAr));
           const address = escapeHtml(res?.address || "");
           const nid = escapeHtml(res?.nationalId || "");
           const company = escapeHtml(res?.companyName || "");
