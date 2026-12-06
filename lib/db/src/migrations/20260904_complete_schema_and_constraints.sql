@@ -191,6 +191,7 @@ BEGIN
     -- Ensure all columns exist
     ALTER TABLE "buildings" ADD COLUMN IF NOT EXISTS "property_id" INTEGER;
     ALTER TABLE "buildings" ADD COLUMN IF NOT EXISTS "name" TEXT;
+    ALTER TABLE "buildings" ADD COLUMN IF NOT EXISTS "name_ar" TEXT NOT NULL DEFAULT ''::text;
     ALTER TABLE "buildings" ADD COLUMN IF NOT EXISTS "location" TEXT DEFAULT ''::text;
     ALTER TABLE "buildings" ADD COLUMN IF NOT EXISTS "capacity" INTEGER DEFAULT 0;
     ALTER TABLE "buildings" ADD COLUMN IF NOT EXISTS "status" TEXT DEFAULT 'active'::text;
