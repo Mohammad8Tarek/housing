@@ -1440,6 +1440,7 @@ BEGIN
     ALTER TABLE "property_hotek_servers" ADD COLUMN IF NOT EXISTS "host" TEXT;
     ALTER TABLE "property_hotek_servers" ADD COLUMN IF NOT EXISTS "port" INTEGER;
     ALTER TABLE "property_hotek_servers" ADD COLUMN IF NOT EXISTS "protocol" TEXT DEFAULT 'fidelio'::text;
+    ALTER TABLE "property_hotek_servers" ADD COLUMN IF NOT EXISTS "config" JSONB NOT NULL DEFAULT '{}'::jsonb;
     ALTER TABLE "property_hotek_servers" ADD COLUMN IF NOT EXISTS "workstation" TEXT DEFAULT 'WS1'::text;
     ALTER TABLE "property_hotek_servers" ADD COLUMN IF NOT EXISTS "server_code" TEXT;
     ALTER TABLE "property_hotek_servers" ADD COLUMN IF NOT EXISTS "is_active" BOOLEAN DEFAULT true;
