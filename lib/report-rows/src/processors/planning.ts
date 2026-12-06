@@ -71,6 +71,7 @@ export function processAvailableBeds(ctx: ReportProcessorContext): any[] {
   } = ctx;
 
   const bedsByRoom = new Map<number, Set<number>>();
+  const occupantsByRoom = new Map<number, number>();
   const fullLockRooms = new Set<number>();
   const occGendersByRoom = new Map<number, Set<string>>();
 
@@ -78,6 +79,7 @@ export function processAvailableBeds(ctx: ReportProcessorContext): any[] {
     .filter((a: any) => String(a.status || "").toLowerCase() === "active")
     .forEach((a: any) => {
       if (!bedsByRoom.has(a.roomId)) bedsByRoom.set(a.roomId, new Set());
+      occupantsByRoom.set(a.roomId, (occupantsByRoom.get(a.roomId) ?? 0) + 1);
       if (isFullLock(a)) fullLockRooms.add(a.roomId);
       if (a.bedNumber != null) bedsByRoom.get(a.roomId)!.add(a.bedNumber);
       const emp = empMap[a.profileId] || {};
@@ -111,8 +113,17 @@ export function processAvailableBeds(ctx: ReportProcessorContext): any[] {
     if (OUT_OF_SERVICE.has(status)) continue;
     if (fullLockRooms.has(r.id)) continue;
     const cap = r.capacity || 1;
-    const assigned = bedsByRoom.get(r.id)?.size ?? 0;
-    const occ = Math.min(cap, Math.max(r.currentOccupancy || 0, assigned));
+    // Occupancy from the ACTUAL active assignments (distinct beds, or the raw
+    // occupant count when beds carry no number). The stored currentOccupancy
+    // counter is only a fallback for rooms that have no assignment rows at all,
+    // so a stale/inflated counter can never hide genuinely free beds.
+    const beds = bedsByRoom.get(r.id)?.size ?? 0;
+    const occupants = occupantsByRoom.get(r.id) ?? 0;
+    const activeOcc = Math.max(beds, occupants);
+    const occ = Math.min(
+      cap,
+      activeOcc > 0 ? activeOcc : r.currentOccupancy || 0,
+    );
     const freeBeds = Math.max(0, cap - occ);
     if (freeBeds <= 0) continue;
 

@@ -80,10 +80,17 @@ async function fetchAll(
     });
     return `${base}${src.path}?${qs}`;
   };
-  // A failing list counts as empty, as it did in the browser.
+  // A failing list counts as empty, as it did in the browser. This must also
+  // swallow a thrown fetch (connection reset, DNS, timeout) or a bad-JSON body:
+  // otherwise one hiccuping list rejects Promise.all in loadReportDatasets and
+  // turns the whole report into a 500 (blank table + "could not load" export).
   const get = async (page: number): Promise<any> => {
-    const r = await fetch(url(page), { headers });
-    return r.ok ? r.json() : [];
+    try {
+      const r = await fetch(url(page), { headers });
+      return r.ok ? await r.json() : [];
+    } catch {
+      return [];
+    }
   };
 
   const first = await get(1);
@@ -116,11 +123,15 @@ async function fetchSettings(req: Request, propertyId: number): Promise<any> {
     const v = req.headers[name];
     if (typeof v === "string") headers[name] = v;
   }
-  const r = await fetch(
-    `http://127.0.0.1:${process.env.PORT || 4000}/api/settings?propertyId=${propertyId}`,
-    { headers },
-  );
-  return r.ok ? r.json() : {};
+  try {
+    const r = await fetch(
+      `http://127.0.0.1:${process.env.PORT || 4000}/api/settings?propertyId=${propertyId}`,
+      { headers },
+    );
+    return r.ok ? await r.json() : {};
+  } catch {
+    return {};
+  }
 }
 
 export type ReportDatasetKey = DatasetKey | "settings";
