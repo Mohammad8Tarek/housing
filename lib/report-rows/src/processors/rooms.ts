@@ -72,12 +72,13 @@ export function processHousing(ctx: ReportProcessorContext): any[] {
 
       const cap = r.capacity || 1;
       const isFullLock = !!roomHasFullLock.get(r.id);
+      // Actual active-assignment count is the source of truth; the stored
+      // currentOccupancy counter is only a fallback for rooms with no
+      // assignment rows, so a stale/inflated counter can't hide free beds.
+      const occupants = activeAssByRoom.get(r.id) || 0;
       const occ = isFullLock
         ? cap
-        : Math.min(
-            cap,
-            Math.max(r.currentOccupancy || 0, activeAssByRoom.get(r.id) || 0),
-          );
+        : Math.min(cap, occupants > 0 ? occupants : r.currentOccupancy || 0);
       const vacantBeds = Math.max(0, cap - occ);
       const rawStatus = String(r.status || "")
         .toLowerCase()
@@ -174,12 +175,10 @@ export function processHousing(ctx: ReportProcessorContext): any[] {
     .map((r: any) => {
       const cap = r.capacity || 1;
       const isFullLock = !!roomHasFullLock.get(r.id);
+      const occupants = activeAssByRoom.get(r.id) || 0;
       const occ = isFullLock
         ? cap
-        : Math.min(
-            cap,
-            Math.max(r.currentOccupancy || 0, activeAssByRoom.get(r.id) || 0),
-          );
+        : Math.min(cap, occupants > 0 ? occupants : r.currentOccupancy || 0);
       const vacantBeds = Math.max(0, cap - occ);
       const rate = cap > 0 ? Math.round((occ / cap) * 100) : 0;
 

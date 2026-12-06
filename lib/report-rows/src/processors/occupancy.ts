@@ -319,6 +319,7 @@ export function processVacantRooms(ctx: ReportProcessorContext): any[] {
     applySearchAndDate,
   } = ctx;
   const activeAssByRoom = new Map<number, Set<number>>();
+  const occupantCountByRoom = new Map<number, number>();
   const roomHasFullLock = new Map<number, boolean>();
   const occupantGendersByRoom = new Map<number, Set<string>>();
 
@@ -327,6 +328,10 @@ export function processVacantRooms(ctx: ReportProcessorContext): any[] {
     .forEach((a: any) => {
       if (!activeAssByRoom.has(a.roomId))
         activeAssByRoom.set(a.roomId, new Set());
+      occupantCountByRoom.set(
+        a.roomId,
+        (occupantCountByRoom.get(a.roomId) ?? 0) + 1,
+      );
       const isFullLock = Boolean(
         a.isEntireRoom ||
         a.is_entire_room ||
@@ -362,8 +367,17 @@ export function processVacantRooms(ctx: ReportProcessorContext): any[] {
       if (isOutOfOrder) return false;
       if (roomHasFullLock.get(r.id)) return false; // Full Lock: no vacant beds
       const cap = r.capacity || 1;
-      const assignedCount = activeAssByRoom.get(r.id)?.size ?? 0;
-      const occ = Math.max(r.currentOccupancy || 0, assignedCount);
+      // Occupancy from ACTUAL active assignments (distinct beds, or the raw
+      // occupant count when beds carry no number). The stored currentOccupancy
+      // counter is only a fallback for rooms with no assignment rows at all,
+      // so a stale/inflated counter can never hide genuinely free beds.
+      const assignedBeds = activeAssByRoom.get(r.id)?.size ?? 0;
+      const occupants = occupantCountByRoom.get(r.id) ?? 0;
+      const activeOcc = Math.max(assignedBeds, occupants);
+      const occ = Math.min(
+        cap,
+        activeOcc > 0 ? activeOcc : r.currentOccupancy || 0,
+      );
       const vacantBeds = Math.max(0, cap - occ);
       if (vacantBeds <= 0) return false; // Only rooms with available space
 
@@ -433,9 +447,11 @@ export function processVacantRooms(ctx: ReportProcessorContext): any[] {
     .map((r: any) => {
       const cap = r.capacity || 1;
       const occupiedBeds = activeAssByRoom.get(r.id) || new Set();
+      const occupants = occupantCountByRoom.get(r.id) ?? 0;
+      const activeOcc = Math.max(occupiedBeds.size, occupants);
       const occ = Math.min(
         cap,
-        Math.max(r.currentOccupancy || 0, occupiedBeds.size),
+        activeOcc > 0 ? activeOcc : r.currentOccupancy || 0,
       );
       const vacantBedsCount = Math.max(0, cap - occ);
       const availableBedNumbers: number[] = [];
