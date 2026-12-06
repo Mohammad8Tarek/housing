@@ -32,15 +32,33 @@ import { PermissionGate } from "@/components/ui/permission-gate";
 
 type PropertyId = number | "all" | null | undefined;
 
+type LockProtocol = "fidelio" | "onity";
+
+type OnityConfig = {
+  mode?: "fias-connect" | "http";
+  encoder?: string;
+  timeoutMs?: number;
+  keyTypeCheckin?: string;
+  keyTypeDuplicate?: string;
+  issueUrl?: string;
+  checkoutUrl?: string;
+  statusUrl?: string;
+  apiKeyHeader?: string;
+  apiKeyPrefix?: string;
+  apiKeyEnv?: string;
+  [key: string]: unknown;
+};
+
 type HotekServer = {
   id: number;
   propertyId: number;
   name: string;
   host: string;
   port: number;
-  protocol: "fidelio";
+  protocol: LockProtocol;
   workstation: string;
   serverCode?: string | null;
+  config?: OnityConfig | null;
   isActive: boolean;
   isDefault: boolean;
   lastSeenAt?: string | null;
@@ -52,9 +70,22 @@ type ServerForm = {
   name: string;
   host: string;
   port: string;
+  protocol: LockProtocol;
   workstation: string;
   serverCode: string;
   isActive: boolean;
+  // Onity (config-driven) fields
+  onityMode: "fias-connect" | "http";
+  onityEncoder: string;
+  onityTimeoutMs: string;
+  onityKeyTypeCheckin: string;
+  onityKeyTypeDuplicate: string;
+  onityIssueUrl: string;
+  onityCheckoutUrl: string;
+  onityStatusUrl: string;
+  onityApiKeyHeader: string;
+  onityApiKeyPrefix: string;
+  onityApiKeyEnv: string;
 };
 
 interface DoorLocksSectionProps {
@@ -66,9 +97,21 @@ const defaultServerForm: ServerForm = {
   name: "Hotek Smart Server",
   host: "127.0.0.1",
   port: "10003",
+  protocol: "fidelio",
   workstation: "WS1",
   serverCode: "99",
   isActive: true,
+  onityMode: "fias-connect",
+  onityEncoder: "",
+  onityTimeoutMs: "",
+  onityKeyTypeCheckin: "",
+  onityKeyTypeDuplicate: "",
+  onityIssueUrl: "",
+  onityCheckoutUrl: "",
+  onityStatusUrl: "",
+  onityApiKeyHeader: "",
+  onityApiKeyPrefix: "",
+  onityApiKeyEnv: "",
 };
 
 async function readApiResponse(resp: Response) {
@@ -162,13 +205,29 @@ export function DoorLocksSection({
       setServerForm(defaultServerForm);
       return;
     }
+    const cfg = selectedServer.config || {};
     setServerForm({
       name: selectedServer.name || defaultServerForm.name,
       host: selectedServer.host || defaultServerForm.host,
       port: String(selectedServer.port || defaultServerForm.port),
+      protocol: selectedServer.protocol === "onity" ? "onity" : "fidelio",
       workstation: selectedServer.workstation || defaultServerForm.workstation,
       serverCode: selectedServer.serverCode || "",
       isActive: selectedServer.isActive,
+      onityMode: cfg.mode === "http" ? "http" : "fias-connect",
+      onityEncoder: cfg.encoder ?? "",
+      onityTimeoutMs:
+        cfg.timeoutMs != null && Number.isFinite(cfg.timeoutMs)
+          ? String(cfg.timeoutMs)
+          : "",
+      onityKeyTypeCheckin: cfg.keyTypeCheckin ?? "",
+      onityKeyTypeDuplicate: cfg.keyTypeDuplicate ?? "",
+      onityIssueUrl: cfg.issueUrl ?? "",
+      onityCheckoutUrl: cfg.checkoutUrl ?? "",
+      onityStatusUrl: cfg.statusUrl ?? "",
+      onityApiKeyHeader: cfg.apiKeyHeader ?? "",
+      onityApiKeyPrefix: cfg.apiKeyPrefix ?? "",
+      onityApiKeyEnv: cfg.apiKeyEnv ?? "",
     });
   }, [selectedServer]);
 
@@ -178,6 +237,46 @@ export function DoorLocksSection({
     if (!Number.isInteger(port) || port <= 0 || port > 65535) {
       toast.error(ar ? "رقم المنفذ غير صحيح" : "Invalid port");
       return;
+    }
+    const isOnity = serverForm.protocol === "onity";
+    let config: OnityConfig = {};
+    if (isOnity) {
+      const timeoutMs = Number(serverForm.onityTimeoutMs);
+      config = {
+        mode: serverForm.onityMode,
+        ...(serverForm.onityEncoder.trim()
+          ? { encoder: serverForm.onityEncoder.trim() }
+          : {}),
+        ...(serverForm.onityTimeoutMs.trim() &&
+        Number.isInteger(timeoutMs) &&
+        timeoutMs > 0
+          ? { timeoutMs }
+          : {}),
+        ...(serverForm.onityKeyTypeCheckin.trim()
+          ? { keyTypeCheckin: serverForm.onityKeyTypeCheckin.trim() }
+          : {}),
+        ...(serverForm.onityKeyTypeDuplicate.trim()
+          ? { keyTypeDuplicate: serverForm.onityKeyTypeDuplicate.trim() }
+          : {}),
+        ...(serverForm.onityIssueUrl.trim()
+          ? { issueUrl: serverForm.onityIssueUrl.trim() }
+          : {}),
+        ...(serverForm.onityCheckoutUrl.trim()
+          ? { checkoutUrl: serverForm.onityCheckoutUrl.trim() }
+          : {}),
+        ...(serverForm.onityStatusUrl.trim()
+          ? { statusUrl: serverForm.onityStatusUrl.trim() }
+          : {}),
+        ...(serverForm.onityApiKeyHeader.trim()
+          ? { apiKeyHeader: serverForm.onityApiKeyHeader.trim() }
+          : {}),
+        ...(serverForm.onityApiKeyPrefix.trim()
+          ? { apiKeyPrefix: serverForm.onityApiKeyPrefix.trim() }
+          : {}),
+        ...(serverForm.onityApiKeyEnv.trim()
+          ? { apiKeyEnv: serverForm.onityApiKeyEnv.trim() }
+          : {}),
+      };
     }
     setSavingServer(true);
     try {
@@ -194,10 +293,11 @@ export function DoorLocksSection({
             name: serverForm.name.trim() || defaultServerForm.name,
             host: serverForm.host.trim() || defaultServerForm.host,
             port,
-            protocol: "fidelio",
+            protocol: serverForm.protocol,
             workstation:
               serverForm.workstation.trim() || defaultServerForm.workstation,
             serverCode: serverForm.serverCode.trim() || null,
+            config,
             isActive: serverForm.isActive,
             isDefault: true,
           }),
@@ -354,6 +454,25 @@ export function DoorLocksSection({
           </div>
 
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+            <Field label={ar ? "المزود" : "Provider"}>
+              <Select
+                value={serverForm.protocol}
+                onValueChange={(value) =>
+                  setServerForm((prev) => ({
+                    ...prev,
+                    protocol: value === "onity" ? "onity" : "fidelio",
+                  }))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="fidelio">Hotek (Fidelio FIAS)</SelectItem>
+                  <SelectItem value="onity">Onity</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
             <Field label={ar ? "الاسم" : "Name"}>
               <Input
                 value={serverForm.name}
@@ -403,8 +522,187 @@ export function DoorLocksSection({
             </Field>
           </div>
 
+          {serverForm.protocol === "onity" && (
+            <div className="rounded-md border border-dashed bg-background/60 p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold">
+                  {ar ? "إعدادات Onity" : "Onity Configuration"}
+                </h4>
+                <Badge variant="secondary">Onity</Badge>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <Field label={ar ? "طريقة الاتصال" : "Connection Mode"}>
+                  <Select
+                    value={serverForm.onityMode}
+                    onValueChange={(value) =>
+                      setServerForm((prev) => ({
+                        ...prev,
+                        onityMode: value === "http" ? "http" : "fias-connect",
+                      }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="fias-connect">
+                        {ar ? "FIAS (TCP)" : "FIAS (TCP connect)"}
+                      </SelectItem>
+                      <SelectItem value="http">
+                        {ar ? "HTTP / REST" : "HTTP / REST"}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+                <Field label={ar ? "مهلة (مللي ثانية)" : "Timeout (ms)"}>
+                  <Input
+                    inputMode="numeric"
+                    placeholder="8000"
+                    value={serverForm.onityTimeoutMs}
+                    onChange={(e) =>
+                      setServerForm((prev) => ({
+                        ...prev,
+                        onityTimeoutMs: e.target.value,
+                      }))
+                    }
+                  />
+                </Field>
+                {serverForm.onityMode === "fias-connect" && (
+                  <>
+                    <Field label="Encoder">
+                      <Input
+                        value={serverForm.onityEncoder}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityEncoder: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label={ar ? "نوع مفتاح الدخول" : "Key Type (check-in)"}
+                    >
+                      <Input
+                        value={serverForm.onityKeyTypeCheckin}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityKeyTypeCheckin: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label={ar ? "نوع المفتاح المكرر" : "Key Type (duplicate)"}
+                    >
+                      <Input
+                        value={serverForm.onityKeyTypeDuplicate}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityKeyTypeDuplicate: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                  </>
+                )}
+                {serverForm.onityMode === "http" && (
+                  <>
+                    <Field label={ar ? "رابط الإصدار" : "Issue URL"}>
+                      <Input
+                        placeholder="https://.../keys/issue"
+                        value={serverForm.onityIssueUrl}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityIssueUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field label={ar ? "رابط الخروج" : "Checkout URL"}>
+                      <Input
+                        placeholder="https://.../keys/checkout"
+                        value={serverForm.onityCheckoutUrl}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityCheckoutUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field label={ar ? "رابط الحالة" : "Status URL"}>
+                      <Input
+                        placeholder="https://.../status"
+                        value={serverForm.onityStatusUrl}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityStatusUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field label={ar ? "ترويسة المفتاح" : "API Key Header"}>
+                      <Input
+                        placeholder="Authorization"
+                        value={serverForm.onityApiKeyHeader}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityApiKeyHeader: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field label={ar ? "بادئة المفتاح" : "API Key Prefix"}>
+                      <Input
+                        placeholder="Bearer"
+                        value={serverForm.onityApiKeyPrefix}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityApiKeyPrefix: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label={ar ? "اسم متغير مفتاح الـ API" : "API Key Env Var"}
+                    >
+                      <Input
+                        placeholder="ONITY_API_KEY"
+                        value={serverForm.onityApiKeyEnv}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityApiKeyEnv: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                  </>
+                )}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {ar
+                  ? "لا يتم تخزين مفتاح الـ API في قاعدة البيانات؛ يُقرأ من متغير البيئة المذكور على الخادم فقط."
+                  : "The API key itself is never stored in the database; it is read from the named server environment variable only."}
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
-            <Badge variant="outline">Fidelio FIAS</Badge>
+            <Badge variant="outline">
+              {serverForm.protocol === "onity"
+                ? serverForm.onityMode === "http"
+                  ? "Onity · HTTP"
+                  : "Onity · FIAS"
+                : "Fidelio FIAS"}
+            </Badge>
             <div className="flex items-center gap-2">
               <Switch
                 checked={serverForm.isActive}

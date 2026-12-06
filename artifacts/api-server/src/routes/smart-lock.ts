@@ -14,10 +14,10 @@ import { requirePermission } from "../middlewares/permissions.js";
 import { getTenantId } from "../lib/request-utils.js";
 
 import {
-  issueCardViaHotek,
-  checkoutViaHotek,
-  getHotekStatus,
-} from "../lib/pms-server.js";
+  issueCardForProperty,
+  checkoutForProperty,
+  getLockStatus,
+} from "../lib/lock-provider.js";
 import { validate } from "../middlewares/validate.js";
 import {
   CommonListQuery,
@@ -46,26 +46,26 @@ function getEncoder(
   _type?: string,
 ) {
   return {
-    isConnected: () => getHotekStatus(propertyId).connected,
+    isConnected: async () => (await getLockStatus(propertyId)).connected,
     issueCard: async (cardData: HotekCardData) => {
-      const result = await issueCardViaHotek(
-        propertyId,
-        cardData.roomNumber,
-        cardData.guestName || cardData.user || "GUEST",
-        false,
+      const result = await issueCardForProperty(propertyId, {
+        roomNumber: cardData.roomNumber,
+        guestName: cardData.guestName || cardData.user || "GUEST",
+        isDuplicate: false,
         workstationId,
-        60000,
-        cardData.checkOut?.toISOString() ?? null,
-      );
+        checkOut: cardData.checkOut?.toISOString() ?? null,
+      });
       return {
         success: result.success,
         cardNumber: result.cardNumber,
         errorMessage: result.error,
-        errorCode: result.success ? undefined : "HOTEK_SMART_ERROR",
+        errorCode: result.success
+          ? undefined
+          : result.errorCode || "LOCK_ERROR",
       };
     },
     checkout: async (roomNumber: string) => {
-      const result = await checkoutViaHotek(propertyId, roomNumber);
+      const result = await checkoutForProperty(propertyId, roomNumber);
       return result;
     },
   };
@@ -82,7 +82,7 @@ router.get(
   async (req: Request, res: Response) => {
     try {
       const propertyId = getTenantId(req);
-      const status = getHotekStatus(propertyId);
+      const status = await getLockStatus(propertyId);
       res.json({
         connected: status.connected,
         remoteAddress: status.remoteAddress,
@@ -101,11 +101,11 @@ router.post(
   async (req: Request, res: Response) => {
     try {
       const propertyId = getTenantId(req);
-      const status = getHotekStatus(propertyId);
+      const status = await getLockStatus(propertyId);
       if (!status.connected) {
         res
           .status(503)
-          .json({ error: "Hotek PMSServer not connected.", type: "smart" });
+          .json({ error: "Lock encoder not connected.", type: "smart" });
         return;
       }
       res.json({
@@ -196,15 +196,13 @@ router.post(
       }
 
       try {
-        const result = await issueCardViaHotek(
-          propertyId,
-          parsed.data.roomNumber,
-          parsed.data.user || "GUEST",
-          false,
-          parsed.data.workstation || "WS1",
-          60000,
-          parsed.data.checkOut || null,
-        );
+        const result = await issueCardForProperty(propertyId, {
+          roomNumber: parsed.data.roomNumber,
+          guestName: parsed.data.user || "GUEST",
+          isDuplicate: false,
+          workstationId: parsed.data.workstation || "WS1",
+          checkOut: parsed.data.checkOut || null,
+        });
         if (!result.success) {
           res
             .status(500)
@@ -258,14 +256,12 @@ router.post(
 
       const data = parsed.data;
       const propertyId = data.propertyId ?? getTenantId(req);
-      const result = await issueCardViaHotek(
-        propertyId,
-        data.roomNumber,
-        data.guestName || "GUEST",
-        false,
-        data.workstation || "WS1",
-        60000,
-      );
+      const result = await issueCardForProperty(propertyId, {
+        roomNumber: data.roomNumber,
+        guestName: data.guestName || "GUEST",
+        isDuplicate: false,
+        workstationId: data.workstation || "WS1",
+      });
       if (!result.success) {
         res.status(500).json({ error: result.error || "Key issuance failed" });
         return;
@@ -643,16 +639,14 @@ router.post(
       if (parsed.data.encodeCard && !cardNumber) {
         if (parsed.data.encoderType === "smart") {
           try {
-            const result = await issueCardViaHotek(
-              propertyId,
-              realRoomNumber,
-              profileName || "GUEST",
-              parsed.data.isDuplicate || false,
-              parsed.data.workstationId,
-              60000,
-              checkOut ? String(checkOut) : null,
-              profileJobNumber,
-            );
+            const result = await issueCardForProperty(propertyId, {
+              roomNumber: realRoomNumber,
+              guestName: profileName || "GUEST",
+              isDuplicate: parsed.data.isDuplicate || false,
+              workstationId: parsed.data.workstationId,
+              checkOut: checkOut ? String(checkOut) : null,
+              jobNumber: profileJobNumber,
+            });
             if (!result.success || !result.cardNumber) {
               res.status(500).json({
                 error: "Smart server failed to issue key",
@@ -675,7 +669,7 @@ router.post(
             parsed.data.workstationId,
             parsed.data.encoderType,
           );
-          if (!encoder.isConnected()) {
+          if (!(await encoder.isConnected())) {
             res.status(400).json({
               error: `${String(parsed.data.encoderType).toUpperCase()} encoder not connected`,
             });
@@ -823,7 +817,7 @@ router.post(
       if (key.roomId) {
         try {
           const encoder = getEncoder(propertyId, encoderType);
-          if (encoder.isConnected()) {
+          if (await encoder.isConnected()) {
             await encoder.checkout(realRoomNumber);
           }
         } catch (encErr) {

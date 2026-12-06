@@ -554,8 +554,10 @@ export async function startAllPmsServers(app?: any): Promise<void> {
 
   try {
     const { pool } = await import("@workspace/db");
+    // Only Hotek (Fidelio) uses this inbound FIAS listen bridge. Onity dials
+    // out or uses HTTP, so it never needs a listener started here.
     const result = await pool.query(
-      `SELECT property_id, port FROM public.property_hotek_servers WHERE is_active = true`,
+      `SELECT property_id, port FROM public.property_hotek_servers WHERE is_active = true AND protocol = 'fidelio'`,
     );
     logger.warn(
       {
