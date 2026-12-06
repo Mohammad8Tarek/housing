@@ -55,9 +55,12 @@ export interface ReportFilters {
 
 export function buildReportMaps(
   d: Pick<ReportDatasets, "buildings" | "floors" | "rooms" | "profiles">,
+  ar = false,
 ): ReportMaps {
   const buildingMap: Record<number, string> = {};
-  d.buildings.forEach((b: any) => (buildingMap[b.id] = b.name));
+  d.buildings.forEach(
+    (b: any) => (buildingMap[b.id] = ar && b.nameAr ? b.nameAr : b.name),
+  );
   const floorMap: Record<number, string> = {};
   d.floors.forEach(
     (f: any) =>

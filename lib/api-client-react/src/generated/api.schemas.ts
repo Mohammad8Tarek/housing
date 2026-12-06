@@ -100,6 +100,7 @@ export interface Building {
   id: number;
   propertyId: number;
   name: string;
+  nameAr?: string;
   location: string;
   capacity: number;
   status: string;
@@ -108,6 +109,7 @@ export interface Building {
 export interface CreateBuildingBody {
   propertyId: number;
   name: string;
+  nameAr?: string;
   location: string;
   capacity: number;
   status?: string;
@@ -115,6 +117,7 @@ export interface CreateBuildingBody {
 
 export interface UpdateBuildingBody {
   name?: string;
+  nameAr?: string;
   location?: string;
   capacity?: number;
   status?: string;

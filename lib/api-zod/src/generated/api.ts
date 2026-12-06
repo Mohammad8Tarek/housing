@@ -258,6 +258,7 @@ export const ListBuildingsResponse = zod.array(ListBuildingsResponseItem);
 export const CreateBuildingBody = zod.object({
   propertyId: zod.number(),
   name: zod.string(),
+  nameAr: zod.string().optional(),
   location: zod.string(),
   capacity: zod.number(),
   status: zod.string().optional(),
@@ -272,6 +273,7 @@ export const UpdateBuildingParams = zod.object({
 
 export const UpdateBuildingBody = zod.object({
   name: zod.string().optional(),
+  nameAr: zod.string().optional(),
   location: zod.string().optional(),
   capacity: zod.number().optional(),
   status: zod.string().optional(),
@@ -281,6 +283,7 @@ export const UpdateBuildingResponse = zod.object({
   id: zod.number(),
   propertyId: zod.number(),
   name: zod.string(),
+  nameAr: zod.string().optional(),
   location: zod.string(),
   capacity: zod.number(),
   status: zod.string(),
