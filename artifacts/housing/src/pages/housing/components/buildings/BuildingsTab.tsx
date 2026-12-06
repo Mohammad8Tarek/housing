@@ -141,6 +141,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
   const [deleteBuilding, setDeleteBuilding] = useState<any>(null);
   const [bForm, setBForm] = useState({
     name: "",
+    nameAr: "",
     location: "",
     status: "active",
     capacity: 0,
@@ -190,7 +191,13 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
 
   const openCreateBuilding = () => {
     setEditBuilding(null);
-    setBForm({ name: "", location: "", status: "active", capacity: 0 });
+    setBForm({
+      name: "",
+      nameAr: "",
+      location: "",
+      status: "active",
+      capacity: 0,
+    });
     setSmartMode(false);
     setFloorConfigs([makeDefaultFloor(0)]);
     setExpandedFloorConfigs(new Set([0]));
@@ -201,6 +208,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
     setEditBuilding(b);
     setBForm({
       name: b.name,
+      nameAr: b.nameAr || "",
       location: b.location || "",
       status: b.status || "active",
       capacity: b.capacity || 0,
@@ -477,7 +485,9 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                         <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
                           <Building2 className="w-4 h-4 text-primary" />
                         </div>
-                        <span className="font-semibold">{b.name}</span>
+                        <span className="font-semibold">
+                          {ar && b.nameAr ? b.nameAr : b.name}
+                        </span>
                       </div>
                     </td>
                     <td className="p-3">
@@ -633,6 +643,21 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                     setBForm((p) => ({ ...p, name: e.target.value }))
                   }
                   placeholder={ar ? "اسم المبنى" : "Building name"}
+                />
+              </div>
+              <div className="col-span-2 space-y-1.5">
+                <Label>{ar ? "الاسم بالعربية" : "Arabic Name"}</Label>
+                <Input
+                  dir="rtl"
+                  value={bForm.nameAr}
+                  onChange={(e) =>
+                    setBForm((p) => ({ ...p, nameAr: e.target.value }))
+                  }
+                  placeholder={
+                    ar
+                      ? "اسم المبنى بالعربية (اختياري)"
+                      : "Building name in Arabic (optional)"
+                  }
                 />
               </div>
               <div className="space-y-1.5">

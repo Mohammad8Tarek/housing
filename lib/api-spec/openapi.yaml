@@ -1582,6 +1582,8 @@ components:
           type: integer
         name:
           type: string
+        nameAr:
+          type: string
         location:
           type: string
         capacity:
@@ -1603,6 +1605,8 @@ components:
           type: integer
         name:
           type: string
+        nameAr:
+          type: string
         location:
           type: string
         capacity:
@@ -1619,6 +1623,8 @@ components:
       type: object
       properties:
         name:
+          type: string
+        nameAr:
           type: string
         location:
           type: string

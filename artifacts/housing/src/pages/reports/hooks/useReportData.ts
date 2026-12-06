@@ -11,6 +11,7 @@ import {
 import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { buildReportMaps } from "@workspace/report-rows";
 import { useLookupValues, LOOKUP_CATEGORIES } from "@/hooks/use-lookup-values";
+import { useLanguage } from "@/context/LanguageContext";
 
 // Large lists the page itself still needs, per tab. Every other report table
 // is built and paged by the API (SERVER_ROW_TABS), so these load on demand.
@@ -45,6 +46,9 @@ export function useReportData(
   _filterBuilding: string = "all",
   activeTab: string = "analytics",
 ) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
+
   // Same cache entry as PropertyContext, so the (logo-heavy) list loads once.
   const { data: properties = [] } = useListProperties({
     query: { queryKey: getListPropertiesQueryKey(), enabled: true },
@@ -225,8 +229,8 @@ export function useReportData(
     vacLoad;
 
   const { buildingMap, floorMap, roomMap, empMap } = useMemo(
-    () => buildReportMaps({ buildings, floors, rooms, profiles }),
-    [buildings, floors, rooms, profiles],
+    () => buildReportMaps({ buildings, floors, rooms, profiles }, ar),
+    [buildings, floors, rooms, profiles, ar],
   );
 
   // Filter choices come from the API so table tabs need no profile list.

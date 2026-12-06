@@ -87,7 +87,7 @@ export async function buildServerReportRows(
     propertyId,
     REPORT_SOURCES[report],
   );
-  const maps = buildReportMaps(datasets);
+  const maps = buildReportMaps(datasets, q.lang !== "en");
   const filters: ReportFilters = {
     ar: q.lang !== "en",
     activeTab: report,

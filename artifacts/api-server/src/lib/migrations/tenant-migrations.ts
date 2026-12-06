@@ -14,6 +14,10 @@ export const TENANT_MIGRATIONS: Migration[] = [
     name: "tenant.profiles.previous_profile_id",
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS previous_profile_id TEXT DEFAULT '';",
   },
+  {
+    name: "tenant.buildings.name_ar",
+    q: "ALTER TABLE buildings ADD COLUMN IF NOT EXISTS name_ar TEXT NOT NULL DEFAULT '';",
+  },
 
   // === Settings: Policies, Rules & Contacts ===
   {

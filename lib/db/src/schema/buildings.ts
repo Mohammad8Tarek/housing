@@ -14,6 +14,7 @@ export const buildingsTable = pgTable(
   {
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
+    nameAr: text("name_ar").notNull().default(""),
     location: text("location").notNull().default(""),
     capacity: integer("capacity").notNull().default(0),
     status: text("status").notNull().default("active"),

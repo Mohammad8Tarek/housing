@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { withTenant, buildingsTable } from "@workspace/db";
-import { eq, and, ilike, sql, SQL, asc } from "drizzle-orm";
+import { eq, and, or, ilike, sql, SQL, asc } from "drizzle-orm";
 import {
   CreateBuildingBody,
   UpdateBuildingBody,
@@ -48,7 +48,12 @@ router.get(
       const search = req.query.search as string;
 
       if (search) {
-        conditions.push(ilike(buildingsTable.name, `%${search}%`));
+        conditions.push(
+          or(
+            ilike(buildingsTable.name, `%${search}%`),
+            ilike(buildingsTable.nameAr, `%${search}%`),
+          ) as SQL,
+        );
       }
 
       const offset = (page - 1) * limit;
@@ -66,6 +71,7 @@ router.get(
           .select({
             id: buildingsTable.id,
             name: buildingsTable.name,
+            nameAr: buildingsTable.nameAr,
             location: buildingsTable.location,
             status: buildingsTable.status,
             capacity: buildingsTable.capacity,
