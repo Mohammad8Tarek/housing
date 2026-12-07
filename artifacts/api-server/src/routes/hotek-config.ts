@@ -4,7 +4,7 @@ import { pool } from "@workspace/db";
 import { logActivity } from "../lib/activity-logger.js";
 import { getTenantId, su } from "../lib/request-utils.js";
 import { requireAnyPermission } from "../middlewares/permissions.js";
-import { getHotekStatus } from "../lib/pms-server.js";
+import { getLockStatus, clearLockProviderCache } from "../lib/lock-provider.js";
 import { validate } from "../middlewares/validate.js";
 import {
   IdParams,
@@ -15,14 +15,36 @@ import { logger } from "../lib/logger.js";
 
 const router: Router = Router();
 
+// Per-vendor connection settings. Kept permissive (passthrough) so the Onity
+// transport can evolve without a schema change; no secrets live here (an Onity
+// API key is referenced by env-var name via apiKeyEnv, never by value).
+const LockConfig = z
+  .object({
+    mode: z.enum(["fias-connect", "http"]).optional(),
+    encoder: z.string().trim().optional(),
+    timeoutMs: z.coerce.number().int().positive().max(120000).optional(),
+    keyTypeNew: z.string().trim().optional(),
+    keyTypeDuplicate: z.string().trim().optional(),
+    keyTypeDelete: z.string().trim().optional(),
+    issueUrl: z.string().trim().url().optional(),
+    checkoutUrl: z.string().trim().url().optional(),
+    statusUrl: z.string().trim().url().optional(),
+    apiKeyHeader: z.string().trim().optional(),
+    apiKeyPrefix: z.string().trim().optional(),
+    apiKeyEnv: z.string().trim().optional(),
+  })
+  .passthrough();
+
 const HotekServerBody = z.object({
   propertyId: z.coerce.number().int().positive(),
   name: z.string().trim().min(1).default("Hotek Smart Server"),
   host: z.string().trim().min(1).default("127.0.0.1"),
   port: z.coerce.number().int().min(1).max(65535).default(10003),
-  protocol: z.enum(["fidelio"]).default("fidelio"),
+  // "fidelio" = Hotek (default, unchanged), "onity" = Onity.
+  protocol: z.enum(["fidelio", "onity"]).default("fidelio"),
   workstation: z.string().trim().min(1).default("WS1"),
   serverCode: z.string().trim().optional().nullable(),
+  config: LockConfig.default({}),
   isActive: z.boolean().default(true),
   isDefault: z.boolean().default(false),
 });
@@ -30,6 +52,15 @@ const HotekServerBody = z.object({
 const HotekServerPatchBody = HotekServerBody.partial().extend({
   propertyId: z.coerce.number().int().positive(),
 });
+
+function safeParseConfig(raw: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
 
 function toIso(value: unknown): string | null {
   return value instanceof Date
@@ -49,6 +80,12 @@ function toServer(row: Record<string, any>) {
     protocol: row.protocol,
     workstation: row.workstation,
     serverCode: row.server_code,
+    config:
+      row.config && typeof row.config === "object"
+        ? row.config
+        : typeof row.config === "string"
+          ? safeParseConfig(row.config)
+          : {},
     isActive: Boolean(row.is_active),
     isDefault: Boolean(row.is_default),
     lastSeenAt: toIso(row.last_seen_at),
@@ -116,8 +153,8 @@ router.post(
 
       const result = await client.query(
         `INSERT INTO public.property_hotek_servers
-        (property_id, name, host, port, protocol, workstation, server_code, is_active, is_default, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+        (property_id, name, host, port, protocol, workstation, server_code, config, is_active, is_default, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
        RETURNING *`,
         [
           data.propertyId,
@@ -127,11 +164,13 @@ router.post(
           data.protocol,
           data.workstation,
           data.serverCode || null,
+          JSON.stringify(data.config ?? {}),
           data.isActive,
           data.isDefault,
         ],
       );
       await client.query("COMMIT");
+      clearLockProviderCache(data.propertyId);
 
       const s = su(req);
       await logActivity({
@@ -181,6 +220,8 @@ router.patch(
     if (data.workstation !== undefined) fields.workstation = data.workstation;
     if (data.serverCode !== undefined)
       fields.server_code = data.serverCode || null;
+    if (data.config !== undefined)
+      fields.config = JSON.stringify(data.config ?? {});
     if (data.isActive !== undefined) fields.is_active = data.isActive;
     if (data.isDefault !== undefined) fields.is_default = data.isDefault;
 
@@ -216,13 +257,21 @@ router.patch(
         res.status(404).json({ error: "Hotek server not found" });
         return;
       }
-      // Restart TCP Server if port or active status changed
-      if (data.port !== undefined || data.isActive !== undefined) {
+      clearLockProviderCache(data.propertyId);
+
+      // Restart the FIAS listen bridge if port/active/protocol changed. The
+      // bridge is only for Hotek (Fidelio) — Onity dials out or uses HTTP, so
+      // no listener is started for it (and any prior one is stopped).
+      if (
+        data.port !== undefined ||
+        data.isActive !== undefined ||
+        data.protocol !== undefined
+      ) {
         const { stopPmsServerForProperty, startPmsServerForProperty } =
           await import("../lib/pms-server.js");
         stopPmsServerForProperty(data.propertyId);
         const serverRow = result.rows[0];
-        if (serverRow.is_active) {
+        if (serverRow.is_active && serverRow.protocol === "fidelio") {
           startPmsServerForProperty(data.propertyId, serverRow.port);
         }
       }
@@ -261,12 +310,15 @@ router.post(
         return;
       }
 
-      const status = getHotekStatus(propertyId);
+      const status = await getLockStatus(propertyId);
+      const vendor = row.protocol === "onity" ? "Onity" : "Hotek";
       const test = {
         ok: status.connected,
         message: status.connected
-          ? `Hotek connected from ${status.remoteAddress ?? "remote endpoint"}`
-          : "PMS Bridge is online and waiting for Hotek PMSServer",
+          ? `${vendor} connected (${status.remoteAddress ?? "remote endpoint"})`
+          : row.protocol === "onity"
+            ? "Onity endpoint not reachable — check host/port or API settings"
+            : "PMS Bridge is online and waiting for Hotek PMSServer",
       };
       await pool.query(
         `UPDATE public.property_hotek_servers

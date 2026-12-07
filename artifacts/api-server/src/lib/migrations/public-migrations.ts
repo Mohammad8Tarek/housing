@@ -463,6 +463,14 @@ export const MIGRATIONS: Migration[] = [
   )`,
   },
   {
+    // Vendor-specific connection settings (e.g. Onity transport mode, HTTP
+    // endpoints, FIAS key-type overrides). The protocol column already selects
+    // the vendor ('fidelio' = Hotek, 'onity' = Onity). No secrets are stored
+    // here — an Onity API key is referenced by env-var name, not by value.
+    name: "public.property_hotek_servers.config",
+    q: "ALTER TABLE public.property_hotek_servers ADD COLUMN IF NOT EXISTS config JSONB NOT NULL DEFAULT '{}'::jsonb",
+  },
+  {
     name: "idx_property_hotek_servers_property",
     q: "CREATE INDEX IF NOT EXISTS idx_property_hotek_servers_property ON public.property_hotek_servers(property_id)",
   },
