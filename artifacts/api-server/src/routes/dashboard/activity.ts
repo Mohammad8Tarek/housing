@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  db,
   withTenant,
   assignmentsTable,
   roomsTable,
@@ -164,15 +165,16 @@ router.get(
       parseInt((req.query.limit as string) ?? "20", 10),
     );
 
-    const logs = await withTenant(propertyId, async (tenantDb) => {
-      return await safeSelect(() =>
-        tenantDb
-          .select()
-          .from(activityLogsTable)
-          .orderBy(desc(activityLogsTable.timestamp))
-          .limit(limit),
-      );
-    });
+    // Read the master activity log scoped to this property (single source of
+    // truth; activity logs are no longer mirrored into tenant schemas).
+    const logs = await safeSelect(() =>
+      db
+        .select()
+        .from(activityLogsTable)
+        .where(eq(activityLogsTable.propertyId, propertyId))
+        .orderBy(desc(activityLogsTable.timestamp))
+        .limit(limit),
+    );
 
     res.json(
       logs.map((l) => ({
