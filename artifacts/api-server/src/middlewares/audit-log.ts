@@ -9,6 +9,11 @@ const SKIP_PATTERNS = [
   /^\/api\/health/,
   /^\/api\/portal-reports/,
   /^\/api\/portal-categories/,
+  // auth routes log their own rich, security-focused events (LOGIN, LOGOUT,
+  // LOGIN_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGED, 2FA…) in routes/auth.ts.
+  // Without this, every successful auth POST was ALSO auto-logged here as a
+  // generic "إضافة عنصر جديد في auth", so each login produced two rows.
+  /^\/api\/auth(\/|$)/,
 ];
 
 function sanitize(obj: any, depth = 0): any {
@@ -255,7 +260,11 @@ export function auditLogMiddleware(
     next();
     return;
   }
-  if (SKIP_PATTERNS.some((p) => p.test(req.path))) {
+  // This middleware is mounted at app.use("/api", …), so req.path is relative
+  // to that mount (e.g. "/auth/login"). Test the full originalUrl so the
+  // "/api/…" skip patterns actually match.
+  const skipPath = req.originalUrl || req.path;
+  if (SKIP_PATTERNS.some((p) => p.test(skipPath))) {
     next();
     return;
   }
