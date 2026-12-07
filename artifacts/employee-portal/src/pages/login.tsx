@@ -395,11 +395,20 @@ export default function Login() {
             onClick={toggleTheme}
             className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/15 active:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-all backdrop-blur-md shadow-xs cursor-pointer"
             title={t("theme.theme")}
+            aria-label={
+              theme === "dark"
+                ? isRtl
+                  ? "تفعيل الوضع الفاتح"
+                  : "Switch to light mode"
+                : isRtl
+                  ? "تفعيل الوضع الداكن"
+                  : "Switch to dark mode"
+            }
           >
             {theme === "dark" ? (
-              <Sun className="w-4 h-4 text-amber-300" />
+              <Sun aria-hidden="true" className="w-4 h-4 text-amber-300" />
             ) : (
-              <Moon className="w-4 h-4 text-slate-200" />
+              <Moon aria-hidden="true" className="w-4 h-4 text-slate-200" />
             )}
           </button>
         </div>
@@ -564,8 +573,11 @@ export default function Login() {
                       onClick={() => setEmployeeId("")}
                       className="absolute end-3 text-white/40 hover:text-white transition-colors p-1"
                       title={isRtl ? "مسح" : "Clear"}
+                      aria-label={
+                        isRtl ? "مسح رقم الموظف" : "Clear employee ID"
+                      }
                     >
-                      <X className="w-4 h-4" />
+                      <X aria-hidden="true" className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -611,6 +623,16 @@ export default function Login() {
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute end-3 text-white/50 hover:text-white transition-colors p-1.5 flex items-center justify-center rounded-lg cursor-pointer"
+                    aria-pressed={showPassword}
+                    aria-label={
+                      showPassword
+                        ? isRtl
+                          ? "إخفاء كلمة المرور"
+                          : "Hide password"
+                        : isRtl
+                          ? "إظهار كلمة المرور"
+                          : "Show password"
+                    }
                     title={
                       showPassword
                         ? isRtl
@@ -622,9 +644,15 @@ export default function Login() {
                     }
                   >
                     {showPassword ? (
-                      <EyeOff className="w-4 h-4 text-[#2AA8AB]" />
+                      <EyeOff
+                        aria-hidden="true"
+                        className="w-4 h-4 text-[#2AA8AB]"
+                      />
                     ) : (
-                      <Eye className="w-4 h-4 text-white/60" />
+                      <Eye
+                        aria-hidden="true"
+                        className="w-4 h-4 text-white/60"
+                      />
                     )}
                   </button>
                 </div>

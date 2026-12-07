@@ -16,6 +16,11 @@ export default function MaterialIcon({
   return (
     <span
       className={`material-symbols-outlined ${className}`}
+      // Material Symbols render as a text ligature (e.g. "campaign"); these are
+      // decorative, so hide the raw glyph text from assistive tech. Callers
+      // convey meaning through an aria-label on the surrounding control.
+      aria-hidden="true"
+      translate="no"
       style={{
         fontSize: size,
         fontVariationSettings: `'FILL' ${fill ? 1 : 0}, 'wght' 400, 'GRAD' 0`,

@@ -13,6 +13,7 @@ import {
   UtensilsCrossed,
   Bus,
   MessageCircle,
+  Megaphone,
   Menu,
   ChevronRight,
   ChevronLeft,
@@ -45,6 +46,16 @@ interface Props {
 }
 
 const MORE_ITEMS: NavItem[] = [
+  {
+    id: "announcements",
+    icon: Megaphone,
+    labelAr: "إعلانات الإدارة",
+    labelEn: "Announcements",
+    descAr: "التعميمات والإعلانات الرسمية",
+    descEn: "Official notices & bulletins",
+    color: "text-rose-500",
+    bgColor: "bg-rose-500/10",
+  },
   {
     id: "my-room",
     icon: BedDouble,
@@ -207,15 +218,24 @@ export default function MobileNav({
           const Icon = item.icon;
           const isActive = active === item.id;
           const label = isRtl ? item.labelAr : item.labelEn;
+          const isMore = item.id === "portal-settings";
+          const count = item.badge && item.badge > 0 ? item.badge : 0;
+          const ariaLabel = count
+            ? isRtl
+              ? `${label}، ${count} جديد`
+              : `${label}, ${count} new`
+            : label;
 
           return (
             <button
               key={item.id}
               role="tab"
               aria-selected={isActive}
-              aria-label={label}
+              aria-label={ariaLabel}
+              aria-haspopup={isMore ? "dialog" : undefined}
+              aria-expanded={isMore ? showMore : undefined}
               onClick={() => {
-                if (item.id === "portal-settings") {
+                if (isMore) {
                   setShowMore(true);
                 } else {
                   handleTap(item.id);
@@ -247,6 +267,7 @@ export default function MobileNav({
                 }}
               >
                 <Icon
+                  aria-hidden="true"
                   style={{
                     width: "22px",
                     height: "22px",
@@ -259,6 +280,7 @@ export default function MobileNav({
                 />
                 {!!item.badge && item.badge > 0 && (
                   <span
+                    aria-hidden="true"
                     style={{
                       position: "absolute",
                       top: "-4px",
@@ -322,6 +344,8 @@ export default function MobileNav({
               <button
                 key={item.id}
                 type="button"
+                aria-label={desc ? `${label} — ${desc}` : label}
+                aria-current={isItemActive ? "page" : undefined}
                 onClick={() => handleTap(item.id)}
                 className={cn(
                   "p-3.5 rounded-2xl border transition-all duration-200 flex flex-col justify-between gap-3 text-start cursor-pointer select-none",
@@ -338,12 +362,18 @@ export default function MobileNav({
                       item.color || "text-accent2",
                     )}
                   >
-                    <Icon className="w-4.5 h-4.5" />
+                    <Icon aria-hidden="true" className="w-4.5 h-4.5" />
                   </div>
                   {isRtl ? (
-                    <ChevronLeft className="w-4 h-4 text-muted-foreground/40" />
+                    <ChevronLeft
+                      aria-hidden="true"
+                      className="w-4 h-4 text-muted-foreground/40"
+                    />
                   ) : (
-                    <ChevronRight className="w-4 h-4 text-muted-foreground/40" />
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="w-4 h-4 text-muted-foreground/40"
+                    />
                   )}
                 </div>
 

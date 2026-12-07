@@ -5,6 +5,7 @@ export type PortalTab =
   | "activities"
   | "evaluations"
   | "notifications"
+  | "announcements"
   | "portal-settings"
   | "profile"
   | "my-room"
@@ -20,6 +21,7 @@ const supportedTabs: PortalTab[] = [
   "activities",
   "evaluations",
   "notifications",
+  "announcements",
   "profile",
   "portal-settings",
   "my-room",

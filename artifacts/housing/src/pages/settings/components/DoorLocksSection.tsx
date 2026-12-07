@@ -38,8 +38,9 @@ type OnityConfig = {
   mode?: "fias-connect" | "http";
   encoder?: string;
   timeoutMs?: number;
-  keyTypeCheckin?: string;
+  keyTypeNew?: string;
   keyTypeDuplicate?: string;
+  keyTypeDelete?: string;
   issueUrl?: string;
   checkoutUrl?: string;
   statusUrl?: string;
@@ -78,8 +79,9 @@ type ServerForm = {
   onityMode: "fias-connect" | "http";
   onityEncoder: string;
   onityTimeoutMs: string;
-  onityKeyTypeCheckin: string;
+  onityKeyTypeNew: string;
   onityKeyTypeDuplicate: string;
+  onityKeyTypeDelete: string;
   onityIssueUrl: string;
   onityCheckoutUrl: string;
   onityStatusUrl: string;
@@ -104,8 +106,9 @@ const defaultServerForm: ServerForm = {
   onityMode: "fias-connect",
   onityEncoder: "",
   onityTimeoutMs: "",
-  onityKeyTypeCheckin: "",
+  onityKeyTypeNew: "",
   onityKeyTypeDuplicate: "",
+  onityKeyTypeDelete: "",
   onityIssueUrl: "",
   onityCheckoutUrl: "",
   onityStatusUrl: "",
@@ -220,8 +223,9 @@ export function DoorLocksSection({
         cfg.timeoutMs != null && Number.isFinite(cfg.timeoutMs)
           ? String(cfg.timeoutMs)
           : "",
-      onityKeyTypeCheckin: cfg.keyTypeCheckin ?? "",
+      onityKeyTypeNew: cfg.keyTypeNew ?? "",
       onityKeyTypeDuplicate: cfg.keyTypeDuplicate ?? "",
+      onityKeyTypeDelete: cfg.keyTypeDelete ?? "",
       onityIssueUrl: cfg.issueUrl ?? "",
       onityCheckoutUrl: cfg.checkoutUrl ?? "",
       onityStatusUrl: cfg.statusUrl ?? "",
@@ -252,11 +256,14 @@ export function DoorLocksSection({
         timeoutMs > 0
           ? { timeoutMs }
           : {}),
-        ...(serverForm.onityKeyTypeCheckin.trim()
-          ? { keyTypeCheckin: serverForm.onityKeyTypeCheckin.trim() }
+        ...(serverForm.onityKeyTypeNew.trim()
+          ? { keyTypeNew: serverForm.onityKeyTypeNew.trim() }
           : {}),
         ...(serverForm.onityKeyTypeDuplicate.trim()
           ? { keyTypeDuplicate: serverForm.onityKeyTypeDuplicate.trim() }
+          : {}),
+        ...(serverForm.onityKeyTypeDelete.trim()
+          ? { keyTypeDelete: serverForm.onityKeyTypeDelete.trim() }
           : {}),
         ...(serverForm.onityIssueUrl.trim()
           ? { issueUrl: serverForm.onityIssueUrl.trim() }
@@ -581,27 +588,51 @@ export function DoorLocksSection({
                       />
                     </Field>
                     <Field
-                      label={ar ? "نوع مفتاح الدخول" : "Key Type (check-in)"}
+                      label={
+                        ar ? "نوع مفتاح الدخول (KTN)" : "Key Type — New (KTN)"
+                      }
                     >
                       <Input
-                        value={serverForm.onityKeyTypeCheckin}
+                        placeholder="KTN"
+                        value={serverForm.onityKeyTypeNew}
                         onChange={(e) =>
                           setServerForm((prev) => ({
                             ...prev,
-                            onityKeyTypeCheckin: e.target.value,
+                            onityKeyTypeNew: e.target.value,
                           }))
                         }
                       />
                     </Field>
                     <Field
-                      label={ar ? "نوع المفتاح المكرر" : "Key Type (duplicate)"}
+                      label={
+                        ar ? "نوع المفتاح المكرر (KTD)" : "Key Type — Dup (KTD)"
+                      }
                     >
                       <Input
+                        placeholder="KTD"
                         value={serverForm.onityKeyTypeDuplicate}
                         onChange={(e) =>
                           setServerForm((prev) => ({
                             ...prev,
                             onityKeyTypeDuplicate: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label={
+                        ar
+                          ? "نوع مفتاح الإلغاء (KTS)"
+                          : "Key Type — Delete (KTS)"
+                      }
+                    >
+                      <Input
+                        placeholder="KTS"
+                        value={serverForm.onityKeyTypeDelete}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityKeyTypeDelete: e.target.value,
                           }))
                         }
                       />
