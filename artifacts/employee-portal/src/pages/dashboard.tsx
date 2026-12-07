@@ -42,6 +42,7 @@ const TabProfile = lazy(() => import("../components/TabProfile"));
 const TabRoommates = lazy(() => import("../components/TabRoommates"));
 const TabMyRoom = lazy(() => import("../components/TabMyRoom"));
 const TabNotifications = lazy(() => import("../components/TabNotifications"));
+const TabAnnouncements = lazy(() => import("../components/TabAnnouncements"));
 const TabFood = lazy(() => import("../components/TabFood"));
 const TabTransport = lazy(() => import("../components/TabTransport"));
 const TabChat = lazy(() =>
@@ -105,6 +106,7 @@ const TAB_ORDER: Tab[] = [
   "activities",
   "evaluations",
   "notifications",
+  "announcements",
   "profile",
   "portal-settings",
 ];
@@ -860,6 +862,7 @@ export default function Dashboard() {
                 }
               />
             )}
+            {activeTab === "announcements" && <TabAnnouncements />}
             {activeTab === "food" && <TabFood />}
             {activeTab === "transport" && <TabTransport />}
             <div
