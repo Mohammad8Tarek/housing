@@ -35,7 +35,12 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { formatDate, formatDateTime } from "@/lib/date-utils";
+import {
+  formatDate,
+  formatDateTime,
+  getExportFileName,
+} from "@/lib/date-utils";
+import { loadStyledXlsx, writeSunriseWorkbook } from "@/lib/xlsx-brand";
 import {
   Activity,
   Download,
@@ -53,6 +58,10 @@ import {
   ColumnChooser,
   useColumnVisibility,
 } from "@/components/ui/column-chooser";
+
+// How often the audit views refresh in the background (live tail). No manual
+// refresh button — new events surface on their own.
+const LIVE_REFRESH_MS = 20000;
 
 const MODULES = [
   "all",
@@ -101,7 +110,15 @@ const ACTION_TYPES = [
   "AUTH",
   "SECURITY",
 ];
-const KEY_ACTIONS = ["all", "issue", "revoke", "extend"];
+const KEY_ACTIONS = [
+  "all",
+  "issue",
+  "revoke",
+  "extend",
+  "reissue",
+  "mobile_issue",
+  "mobile_unlock",
+];
 
 const actionColor = (action: string) => {
   const a = (action ?? "").toUpperCase();
@@ -130,14 +147,23 @@ const keyActionColor = (action: string) => {
     return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300";
   if (a === "extend")
     return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300";
+  if (a === "reissue")
+    return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300";
+  if (a === "mobile_issue")
+    return "bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300";
+  if (a === "mobile_unlock")
+    return "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300";
   return "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400";
 };
 
 const prettyKeyAction = (action: string, ar: boolean) => {
   const a = (action ?? "").toLowerCase();
-  if (ar && a === "issue") return "إصدار";
-  if (ar && a === "revoke") return "إلغاء";
-  if (ar && a === "extend") return "تمديد";
+  if (a === "issue") return ar ? "إصدار" : "Issue";
+  if (a === "revoke") return ar ? "إلغاء" : "Revoke";
+  if (a === "extend") return ar ? "تمديد" : "Extend";
+  if (a === "reissue") return ar ? "إعادة إصدار" : "Reissue";
+  if (a === "mobile_issue") return ar ? "مفتاح موبايل" : "Mobile key";
+  if (a === "mobile_unlock") return ar ? "فتح من الموبايل" : "Mobile unlock";
   return a ? a.charAt(0).toUpperCase() + a.slice(1) : "-";
 };
 
@@ -241,22 +267,6 @@ export default function ActivityLog() {
   const keyAuditPropertyId =
     typeof activePropertyId === "number" ? activePropertyId : 0;
 
-  if (!canViewActivityLog) {
-    return (
-      <div className="min-h-[320px] flex flex-col items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-8 text-center">
-        <ShieldAlert className="w-10 h-10 text-red-600" />
-        <h2 className="mt-4 text-xl font-semibold">
-          {ar ? "غير مسموح" : "Access denied"}
-        </h2>
-        <p className="mt-2 text-sm text-muted-foreground max-w-md">
-          {ar
-            ? "ليس لديك صلاحية عرض سجل النشاط. يرجى التواصل مع مشرف النظام."
-            : "You do not have permission to view activity logs. Contact your administrator if you believe this is an error."}
-        </p>
-      </div>
-    );
-  }
-
   const [activeView, setActiveView] = useState<"activity" | "keys">("activity");
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
   const [moduleFilter, setModuleFilter] = useState("all");
@@ -278,7 +288,6 @@ export default function ActivityLog() {
   const [keyPageSize, setKeyPageSize] = useState(20);
   const [keyCurrentPage, setKeyCurrentPage] = useState(1);
 
-  const [keyLogsLoading, setKeyLogsLoading] = useState(false); // mock or replace if needed
   const { data: keyLogsRaw = [], isLoading: isKeyLogsLoading } =
     useAuditLog(keyAuditPropertyId);
   const keyLogs: any[] = Array.isArray(keyLogsRaw)
@@ -304,7 +313,15 @@ export default function ActivityLog() {
       dateFrom: activityDateFrom || undefined,
       dateTo: activityDateTo || undefined,
     } as any,
-    { query: { enabled: true } as any },
+    // Live tail: refresh quietly in the background so new events appear without
+    // a manual refresh button. keepPreviousData avoids a flash while refetching.
+    {
+      query: {
+        enabled: true,
+        refetchInterval: LIVE_REFRESH_MS,
+        placeholderData: (prev: any) => prev,
+      } as any,
+    },
   );
 
   // Distinct filter values present in the current scope (for precise dropdowns).
@@ -328,6 +345,44 @@ export default function ActivityLog() {
         };
       return res.json();
     },
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+
+  // Compact aggregates for the header summary strip. Scoped to the active
+  // property + current date range so the numbers match the table below.
+  const { data: summary } = useQuery<{
+    total: number;
+    today: number;
+    securityToday: number;
+    topUsers: { name: string; count: number }[];
+    topModules: { name: string; count: number }[];
+  }>({
+    queryKey: [
+      "activity-log-summary",
+      activePropertyId,
+      activityDateFrom,
+      activityDateTo,
+    ],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        propertyId: String(activePropertyId ?? "all"),
+      });
+      if (activityDateFrom) params.set("dateFrom", activityDateFrom);
+      if (activityDateTo) params.set("dateTo", activityDateTo);
+      const res = await fetch(
+        `/api/activity-logs/summary?${params.toString()}`,
+      );
+      if (!res.ok)
+        return {
+          total: 0,
+          today: 0,
+          securityToday: 0,
+          topUsers: [],
+          topModules: [],
+        };
+      return res.json();
+    },
+    refetchInterval: LIVE_REFRESH_MS,
   });
 
   const paginated: any[] = Array.isArray(logsResponse)
@@ -405,6 +460,25 @@ export default function ActivityLog() {
   const { visible, toggle, showAll, hideAll, isVisible } =
     useColumnVisibility(COLS);
 
+  // Permission gate must come AFTER every hook above so the hook order stays
+  // stable across renders (an early return before the hooks violated the rules
+  // of hooks and could crash when a user lacked activity_log.view).
+  if (!canViewActivityLog) {
+    return (
+      <div className="min-h-[320px] flex flex-col items-center justify-center rounded-lg border border-red-200 bg-red-50/80 p-8 text-center">
+        <ShieldAlert className="w-10 h-10 text-red-600" />
+        <h2 className="mt-4 text-xl font-semibold">
+          {ar ? "غير مسموح" : "Access denied"}
+        </h2>
+        <p className="mt-2 text-sm text-muted-foreground max-w-md">
+          {ar
+            ? "ليس لديك صلاحية عرض سجل النشاط. يرجى التواصل مع مشرف النظام."
+            : "You do not have permission to view activity logs. Contact your administrator if you believe this is an error."}
+        </p>
+      </div>
+    );
+  }
+
   const exportActivityCsv = () => {
     const header = [
       "ID",
@@ -441,6 +515,88 @@ export default function ActivityLog() {
       header,
       ...rows,
     ]);
+  };
+
+  // Branded Excel export (Sunrise styling), mirroring the CSV columns.
+  const exportActivityXlsx = async () => {
+    try {
+      const XLSX = await loadStyledXlsx();
+      const header = [
+        "ID",
+        ar ? "التاريخ والوقت" : "Timestamp",
+        ar ? "المنشأة" : "Property",
+        ar ? "المستخدم" : "User",
+        ar ? "الدور" : "Role",
+        ar ? "الإجراء" : "Action",
+        ar ? "الوحدة" : "Module",
+        ar ? "الخطورة" : "Severity",
+        "IP",
+        ar ? "التفاصيل" : "Details",
+      ];
+      const rows = paginated.map((l: any) => [
+        l.id,
+        formatDateTime(l.timestamp, "-"),
+        (l as any).propertyName ||
+          (l.propertyId ? `#${l.propertyId}` : ar ? "عام" : "Global"),
+        l.username,
+        l.userRole ?? "",
+        l.action,
+        l.module,
+        (l as any).severity ?? "info",
+        (l as any).ipAddress ?? "",
+        formatDetails((l as any).details),
+      ]);
+      const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+      ws["!cols"] = [
+        { wch: 8 },
+        { wch: 20 },
+        { wch: 16 },
+        { wch: 18 },
+        { wch: 12 },
+        { wch: 20 },
+        { wch: 16 },
+        { wch: 10 },
+        { wch: 16 },
+        { wch: 40 },
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        wb,
+        ws,
+        (ar ? "سجل النشاط" : "Activity Log").slice(0, 31),
+      );
+      await writeSunriseWorkbook(
+        wb,
+        getExportFileName("activity-log", "xlsx"),
+        {
+          rtl: ar,
+        },
+      );
+    } catch (err) {
+      console.error("Activity XLSX export failed:", err);
+      toast.error(ar ? "تعذّر تصدير Excel" : "Excel export failed");
+    }
+  };
+
+  // Quick date ranges for the activity filter (today / last N days).
+  const applyQuickRange = (days: number) => {
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - (days - 1));
+    const fmt = (d: Date) => format(d, "yyyy-MM-dd");
+    setActivityDateFrom(fmt(from));
+    setActivityDateTo(fmt(to));
+    setCurrentPage(1);
+  };
+  const isQuickRangeActive = (days: number) => {
+    if (!activityDateFrom || !activityDateTo) return false;
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - (days - 1));
+    return (
+      activityDateFrom === format(from, "yyyy-MM-dd") &&
+      activityDateTo === format(to, "yyyy-MM-dd")
+    );
   };
 
   const exportKeyCsv = () => {
@@ -590,6 +746,17 @@ export default function ActivityLog() {
                 >
                   <Download className="w-3.5 h-3.5" />
                   {ar ? "تصدير CSV" : "Export CSV"}
+                </Button>
+              )}
+              {canExportActivityLog && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={exportActivityXlsx}
+                  className="gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {ar ? "تصدير Excel" : "Export Excel"}
                 </Button>
               )}
             </>
@@ -826,6 +993,40 @@ export default function ActivityLog() {
             )}
           </div>
 
+          {/* Quick date ranges + live auto-refresh indicator */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs text-muted-foreground">
+                {ar ? "فترة سريعة:" : "Quick range:"}
+              </span>
+              {[
+                { d: 1, label: ar ? "اليوم" : "Today" },
+                { d: 7, label: ar ? "آخر 7 أيام" : "Last 7 days" },
+                { d: 30, label: ar ? "آخر 30 يوم" : "Last 30 days" },
+              ].map((q) => (
+                <Button
+                  key={q.d}
+                  variant={isQuickRangeActive(q.d) ? "default" : "outline"}
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => applyQuickRange(q.d)}
+                >
+                  {q.label}
+                </Button>
+              ))}
+            </div>
+            <span
+              className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400"
+              title={ar ? "تحديث تلقائي مباشر" : "Auto-refreshing"}
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+              {ar ? "مباشر" : "Live"}
+            </span>
+          </div>
+
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
               {
@@ -868,6 +1069,79 @@ export default function ActivityLog() {
               </div>
             ))}
           </div>
+
+          {/* Top statistical summary (server-aggregated, scoped to filters) */}
+          {summary &&
+            (summary.topUsers.length > 0 || summary.topModules.length > 0) && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="border rounded-lg p-3 bg-card">
+                  <p className="text-xs font-semibold text-muted-foreground mb-2">
+                    {ar ? "الأكثر نشاطًا" : "Most active users"}
+                  </p>
+                  <div className="space-y-1">
+                    {summary.topUsers.slice(0, 5).map((u) => (
+                      <div
+                        key={u.name}
+                        className="flex items-center justify-between text-xs"
+                      >
+                        <span className="truncate">{u.name}</span>
+                        <Badge variant="secondary" className="ms-2 shrink-0">
+                          {u.count}
+                        </Badge>
+                      </div>
+                    ))}
+                    {summary.topUsers.length === 0 && (
+                      <p className="text-xs text-muted-foreground">—</p>
+                    )}
+                  </div>
+                </div>
+                <div className="border rounded-lg p-3 bg-card">
+                  <p className="text-xs font-semibold text-muted-foreground mb-2">
+                    {ar ? "أكثر الوحدات نشاطًا" : "Top modules"}
+                  </p>
+                  <div className="space-y-1">
+                    {summary.topModules.slice(0, 5).map((m) => (
+                      <div
+                        key={m.name}
+                        className="flex items-center justify-between text-xs"
+                      >
+                        <span className="truncate">{m.name}</span>
+                        <Badge variant="secondary" className="ms-2 shrink-0">
+                          {m.count}
+                        </Badge>
+                      </div>
+                    ))}
+                    {summary.topModules.length === 0 && (
+                      <p className="text-xs text-muted-foreground">—</p>
+                    )}
+                  </div>
+                </div>
+                <div className="border rounded-lg p-3 bg-card flex flex-col justify-center gap-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">
+                      {ar ? "نشاط اليوم" : "Today's activity"}
+                    </span>
+                    <span className="font-bold text-sky-600">
+                      {summary.today}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">
+                      {ar ? "تنبيهات أمان اليوم" : "Security alerts today"}
+                    </span>
+                    <span className="font-bold text-amber-600">
+                      {summary.securityToday}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">
+                      {ar ? "الإجمالي (حسب الفلاتر)" : "Total (scoped)"}
+                    </span>
+                    <span className="font-bold">{summary.total}</span>
+                  </div>
+                </div>
+              </div>
+            )}
 
           {isLoading ? (
             <TableSkeleton rows={6} columns={6} />
@@ -1531,7 +1805,7 @@ export default function ActivityLog() {
             ))}
           </div>
 
-          {keyLogsLoading ? (
+          {isKeyLogsLoading ? (
             <TableSkeleton rows={6} columns={6} />
           ) : (
             <div className="border rounded-lg bg-card overflow-hidden">

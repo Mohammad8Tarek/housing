@@ -86,6 +86,7 @@ import {
 } from "@workspace/db";
 import { startAllPmsServers } from "./lib/pms-server.js";
 import { startAllWorkers, shutdownQueue } from "@workspace/queue";
+import { processAuditJob } from "./lib/activity-logger.js";
 
 // ==========================================
 // ✅ SERVER INIT (Plain HTTP on PORT)
@@ -357,9 +358,11 @@ async function start(): Promise<void> {
   server.listen(httpPort, "0.0.0.0", async () => {
     logger.info(`🚀 Main API HTTP listening on ${httpPort}`);
 
-    // Start Queue workers
+    // Start Queue workers. Pass the audit handler so queued activity-log jobs
+    // are actually persisted when Redis is present (without it the audit worker
+    // had no handler and silently dropped every queued log).
     try {
-      startAllWorkers();
+      startAllWorkers({ auditHandler: processAuditJob });
     } catch (err) {
       logger.error({ err }, "Failed to start queue workers");
     }
