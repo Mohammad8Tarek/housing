@@ -47,6 +47,10 @@ type OnityConfig = {
   apiKeyHeader?: string;
   apiKeyPrefix?: string;
   apiKeyEnv?: string;
+  mobileKeyEnabled?: boolean;
+  mobileKeyUrl?: string;
+  onlineUnlockEnabled?: boolean;
+  unlockUrl?: string;
   [key: string]: unknown;
 };
 
@@ -88,6 +92,10 @@ type ServerForm = {
   onityApiKeyHeader: string;
   onityApiKeyPrefix: string;
   onityApiKeyEnv: string;
+  onityMobileKeyEnabled: boolean;
+  onityMobileKeyUrl: string;
+  onityOnlineUnlockEnabled: boolean;
+  onityUnlockUrl: string;
 };
 
 interface DoorLocksSectionProps {
@@ -115,6 +123,10 @@ const defaultServerForm: ServerForm = {
   onityApiKeyHeader: "",
   onityApiKeyPrefix: "",
   onityApiKeyEnv: "",
+  onityMobileKeyEnabled: false,
+  onityMobileKeyUrl: "",
+  onityOnlineUnlockEnabled: false,
+  onityUnlockUrl: "",
 };
 
 async function readApiResponse(resp: Response) {
@@ -232,6 +244,10 @@ export function DoorLocksSection({
       onityApiKeyHeader: cfg.apiKeyHeader ?? "",
       onityApiKeyPrefix: cfg.apiKeyPrefix ?? "",
       onityApiKeyEnv: cfg.apiKeyEnv ?? "",
+      onityMobileKeyEnabled: Boolean(cfg.mobileKeyEnabled),
+      onityMobileKeyUrl: cfg.mobileKeyUrl ?? "",
+      onityOnlineUnlockEnabled: Boolean(cfg.onlineUnlockEnabled),
+      onityUnlockUrl: cfg.unlockUrl ?? "",
     });
   }, [selectedServer]);
 
@@ -282,6 +298,16 @@ export function DoorLocksSection({
           : {}),
         ...(serverForm.onityApiKeyEnv.trim()
           ? { apiKeyEnv: serverForm.onityApiKeyEnv.trim() }
+          : {}),
+        ...(serverForm.onityMobileKeyEnabled ? { mobileKeyEnabled: true } : {}),
+        ...(serverForm.onityMobileKeyUrl.trim()
+          ? { mobileKeyUrl: serverForm.onityMobileKeyUrl.trim() }
+          : {}),
+        ...(serverForm.onityOnlineUnlockEnabled
+          ? { onlineUnlockEnabled: true }
+          : {}),
+        ...(serverForm.onityUnlockUrl.trim()
+          ? { unlockUrl: serverForm.onityUnlockUrl.trim() }
           : {}),
       };
     }
@@ -715,6 +741,66 @@ export function DoorLocksSection({
                         }
                       />
                     </Field>
+                    <Field
+                      label={ar ? "رابط مفتاح الموبايل" : "Mobile Key URL"}
+                    >
+                      <Input
+                        placeholder="https://.../keys/mobile"
+                        value={serverForm.onityMobileKeyUrl}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityMobileKeyUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <Field
+                      label={ar ? "رابط الفتح الأونلاين" : "Online Unlock URL"}
+                    >
+                      <Input
+                        placeholder="https://.../unlock"
+                        value={serverForm.onityUnlockUrl}
+                        onChange={(e) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityUnlockUrl: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+                    <div className="flex items-center gap-2 pt-1">
+                      <Switch
+                        checked={serverForm.onityMobileKeyEnabled}
+                        onCheckedChange={(checked) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityMobileKeyEnabled: checked,
+                          }))
+                        }
+                      />
+                      <span className="text-xs">
+                        {ar
+                          ? "تفعيل مفتاح الموبايل للموظفين"
+                          : "Enable resident mobile key"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <Switch
+                        checked={serverForm.onityOnlineUnlockEnabled}
+                        onCheckedChange={(checked) =>
+                          setServerForm((prev) => ({
+                            ...prev,
+                            onityOnlineUnlockEnabled: checked,
+                          }))
+                        }
+                      />
+                      <span className="text-xs">
+                        {ar
+                          ? "تفعيل الفتح الأونلاين من الموبايل"
+                          : "Enable online unlock"}
+                      </span>
+                    </div>
                   </>
                 )}
               </div>
