@@ -13,6 +13,7 @@ import {
   UtensilsCrossed,
   Bus,
   MessageCircle,
+  Megaphone,
   Menu,
   ChevronRight,
   ChevronLeft,
@@ -45,6 +46,16 @@ interface Props {
 }
 
 const MORE_ITEMS: NavItem[] = [
+  {
+    id: "announcements",
+    icon: Megaphone,
+    labelAr: "إعلانات الإدارة",
+    labelEn: "Announcements",
+    descAr: "التعميمات والإعلانات الرسمية",
+    descEn: "Official notices & bulletins",
+    color: "text-rose-500",
+    bgColor: "bg-rose-500/10",
+  },
   {
     id: "my-room",
     icon: BedDouble,
