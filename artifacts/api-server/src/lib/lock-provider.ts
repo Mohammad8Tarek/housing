@@ -82,6 +82,37 @@ export interface OnityConfig {
    * never stored in the database — only this variable name is.
    */
   apiKeyEnv?: string;
+  // ── Mobile key / online unlock (HTTP) ──
+  /** Enable issuing a mobile (digital) key to a resident's phone. */
+  mobileKeyEnabled?: boolean;
+  /** Endpoint that issues a mobile key and returns a credential / pass. */
+  mobileKeyUrl?: string;
+  /** Enable the resident "open door now" online unlock. */
+  onlineUnlockEnabled?: boolean;
+  /** Endpoint that remotely unlocks an online lock. */
+  unlockUrl?: string;
+}
+
+export interface MobileKeyResult {
+  success: boolean;
+  /** Vendor key/credential identifier (safe to store — not a secret). */
+  credentialRef?: string;
+  /** Deep link / wallet-pass URL the phone opens to install the key. */
+  passUrl?: string;
+  /** Short-lived activation token the device redeems with the vendor SDK. */
+  token?: string;
+  /** ISO expiry for the issued key. */
+  validTo?: string | null;
+  error?: string;
+  errorCode?: string;
+}
+
+export interface LockCapabilities {
+  protocol: LockProtocol;
+  /** The server can remotely open the lock (online unlock). */
+  onlineUnlock: boolean;
+  /** A mobile (digital) key can be issued to the resident's phone. */
+  mobileKey: boolean;
 }
 
 export interface ResolvedLock {
@@ -466,4 +497,112 @@ export async function getLockProtocol(
 ): Promise<LockProtocol> {
   const lock = await resolveLock(propertyId);
   return lock?.protocol ?? "fidelio";
+}
+
+// ─── Mobile key + online unlock (config-driven, vendor-agnostic) ─────────────
+// These power the resident portal: a resident can request a mobile key for
+// their own room and, where the lock is online, open the door from the phone.
+// Both are gated behind per-property config so they stay dark until a vendor
+// endpoint is wired — the actual BLE "tap to open" step is performed on the
+// device by the vendor SDK using the credential/token issued here.
+
+/** What the resident portal may offer for a property's current lock vendor. */
+export async function getLockCapabilities(
+  propertyId: number,
+): Promise<LockCapabilities> {
+  const lock = await resolveLock(propertyId);
+  const protocol = lock?.protocol ?? "fidelio";
+  const cfg = lock?.config ?? {};
+  // Online/remote paths exist only for the HTTP transport today; a config flag
+  // plus a configured URL must both be present. Hotek (fidelio) and the Onity
+  // FIAS-connect transport have no resident-facing remote path yet.
+  const http = protocol === "onity" && (cfg.mode || "fias-connect") === "http";
+  return {
+    protocol,
+    onlineUnlock: Boolean(http && cfg.onlineUnlockEnabled && cfg.unlockUrl),
+    mobileKey: Boolean(http && cfg.mobileKeyEnabled && cfg.mobileKeyUrl),
+  };
+}
+
+export async function issueMobileKeyForProperty(
+  propertyId: number,
+  data: LockCardData,
+): Promise<MobileKeyResult> {
+  const lock = await resolveLock(propertyId);
+  const cfg = lock?.config ?? {};
+  const http =
+    lock?.protocol === "onity" && (cfg.mode || "fias-connect") === "http";
+  if (!http || !cfg.mobileKeyEnabled || !cfg.mobileKeyUrl) {
+    return {
+      success: false,
+      error: "Mobile key issuance is not configured for this property.",
+      errorCode: "MOBILE_KEY_UNSUPPORTED",
+    };
+  }
+  try {
+    const r = await fetch(cfg.mobileKeyUrl, {
+      method: "POST",
+      headers: onityHttpHeaders(cfg),
+      body: JSON.stringify({
+        action: "mobile-key",
+        roomNumber: data.roomNumber,
+        guestName: data.guestName || "GUEST",
+        checkOut: data.checkOut || null,
+        jobNumber: data.jobNumber || null,
+        workstation: data.workstationId || lock?.workstation,
+      }),
+    });
+    const text = await r.text();
+    let json: any = {};
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      json = { raw: text };
+    }
+    if (!r.ok) {
+      return {
+        success: false,
+        error: json?.error || json?.message || `Onity API HTTP ${r.status}`,
+        errorCode: `ONITY_HTTP_${r.status}`,
+      };
+    }
+    return {
+      success: json?.success !== false,
+      credentialRef:
+        json?.credentialRef || json?.keyId || json?.cardNumber || undefined,
+      passUrl: json?.passUrl || json?.installUrl || json?.deepLink || undefined,
+      token: json?.token || json?.activationToken || undefined,
+      validTo: json?.validTo || json?.expiresAt || data.checkOut || null,
+      error: json?.success === false ? json?.error || json?.message : undefined,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: `Onity mobile-key request failed: ${err?.message || String(err)}`,
+      errorCode: "ONITY_HTTP_FAILED",
+    };
+  }
+}
+
+export async function remoteUnlockForProperty(
+  propertyId: number,
+  roomNumber: string,
+  guestId: string = "1",
+): Promise<LockResult> {
+  const lock = await resolveLock(propertyId);
+  const cfg = lock?.config ?? {};
+  const http =
+    lock?.protocol === "onity" && (cfg.mode || "fias-connect") === "http";
+  if (!http || !cfg.onlineUnlockEnabled || !cfg.unlockUrl) {
+    return {
+      success: false,
+      error: "Online unlock is not configured for this property.",
+      errorCode: "ONLINE_UNLOCK_UNSUPPORTED",
+    };
+  }
+  return onityHttp(
+    cfg.unlockUrl,
+    { action: "unlock", roomNumber, guestId },
+    cfg,
+  );
 }

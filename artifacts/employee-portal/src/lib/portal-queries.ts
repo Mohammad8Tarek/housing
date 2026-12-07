@@ -37,6 +37,7 @@ export const portalKeys = {
   transportSchedules: ["portal", "transport-schedules"] as const,
   myBookings: ["portal", "my-bookings"] as const,
   conversations: ["portal", "conversations"] as const,
+  mobileKey: ["portal", "my-mobile-key"] as const,
 };
 
 // ─── Fetch helper ────────────────────────────────────────────────────────────
@@ -224,6 +225,36 @@ export function isRequestDone(r: MaintenanceRequest): boolean {
 }
 export function isRequestOpen(r: MaintenanceRequest): boolean {
   return OPEN_STATUSES.includes(String(r.status || "").toLowerCase());
+}
+
+export interface MobileKeyCapabilities {
+  protocol: string;
+  onlineUnlock: boolean;
+  mobileKey: boolean;
+}
+export interface MobileKeyInfo {
+  id: number;
+  roomId: number;
+  cardNumber: string | null;
+  channel: "online" | "ble";
+  passUrl: string | null;
+  status: string;
+  issuedAt: string | null;
+  expiresAt: string | null;
+}
+export interface MobileKeyPayload {
+  success: boolean;
+  capabilities: MobileKeyCapabilities;
+  room: { roomId: number; roomNumber: string } | null;
+  key: MobileKeyInfo | null;
+}
+
+export function useMobileKey(enabled = true) {
+  return usePortalQuery<MobileKeyPayload>(
+    portalKeys.mobileKey,
+    () => portalGet("/api/portal-data/my-mobile-key"),
+    { enabled },
+  );
 }
 
 export function useNotifications(enabled = true) {
