@@ -7,6 +7,28 @@ export function getClientIp(req: Request): string {
   return req.ip ?? req.socket?.remoteAddress ?? "unknown";
 }
 
+/**
+ * Marker placed on the Express request the first time any caller logs an
+ * activity for it explicitly (a route self-log). The generic
+ * auditLogMiddleware checks this flag and, when set, skips its own catch-all
+ * auto-log so a single action is never written twice — once by the route with
+ * a rich, accurate message and once by the generic middleware with a terse
+ * "إضافة عنصر جديد في <module>". Routes consistently call logActivity BEFORE
+ * sending their success response, and prepareLogRecord runs synchronously, so
+ * the flag is always set before the middleware's res.json wrapper reads it.
+ * See middlewares/audit-log.ts.
+ */
+export const AUDIT_SELF_LOGGED = "__sunriseAuditSelfLogged";
+
+function markRequestSelfLogged(req?: Request): void {
+  if (!req) return;
+  try {
+    (req as any)[AUDIT_SELF_LOGGED] = true;
+  } catch {
+    /* non-fatal: logging must never break the request */
+  }
+}
+
 export interface ActivityLogOptions {
   req?: Request;
   propertyId?: number | null;
@@ -182,6 +204,7 @@ function dispatchLogAsync(
  */
 export function queueActivity(opts: ActivityLogOptions): void {
   try {
+    markRequestSelfLogged(opts.req);
     const { logRecord, targetPropertyId } = prepareLogRecord(opts);
     dispatchLogAsync(logRecord, targetPropertyId);
   } catch (err) {
@@ -197,6 +220,7 @@ export function queueActivity(opts: ActivityLogOptions): void {
  */
 export async function logActivity(opts: ActivityLogOptions): Promise<void> {
   try {
+    markRequestSelfLogged(opts.req);
     const { logRecord, targetPropertyId } = prepareLogRecord(opts);
 
     if (opts.sync) {

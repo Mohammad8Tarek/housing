@@ -354,14 +354,26 @@ export default function ActivityLog() {
     total: number;
     today: number;
     securityToday: number;
+    logins: number;
+    deletions: number;
+    securityAlerts: number;
     topUsers: { name: string; count: number }[];
     topModules: { name: string; count: number }[];
   }>({
+    // Scoped exactly like the table so the header cards and the rows always
+    // agree: same property, date range, and every active filter.
     queryKey: [
       "activity-log-summary",
       activePropertyId,
       activityDateFrom,
       activityDateTo,
+      moduleFilter,
+      actionFilter,
+      actionTypeFilter,
+      entityTypeFilter,
+      entityIdFilter,
+      severityFilter,
+      search,
     ],
     queryFn: async () => {
       const params = new URLSearchParams({
@@ -369,6 +381,16 @@ export default function ActivityLog() {
       });
       if (activityDateFrom) params.set("dateFrom", activityDateFrom);
       if (activityDateTo) params.set("dateTo", activityDateTo);
+      if (moduleFilter !== "all") params.set("module", moduleFilter);
+      if (actionFilter !== "all") params.set("action", actionFilter);
+      if (actionTypeFilter !== "all")
+        params.set("actionType", actionTypeFilter);
+      if (entityTypeFilter !== "all")
+        params.set("entityType", entityTypeFilter);
+      if (entityIdFilter != null)
+        params.set("entityId", String(entityIdFilter));
+      if (severityFilter !== "all") params.set("severity", severityFilter);
+      if (search) params.set("search", search);
       const res = await fetch(
         `/api/activity-logs/summary?${params.toString()}`,
       );
@@ -377,6 +399,9 @@ export default function ActivityLog() {
           total: 0,
           today: 0,
           securityToday: 0,
+          logins: 0,
+          deletions: 0,
+          securityAlerts: 0,
           topUsers: [],
           topModules: [],
         };
@@ -787,7 +812,32 @@ export default function ActivityLog() {
         </div>
       </div>
 
-      <div className="inline-flex rounded-lg border bg-muted/30 p-1"></div>
+      <div className="inline-flex rounded-lg border bg-muted/30 p-1">
+        <button
+          type="button"
+          onClick={() => setActiveView("activity")}
+          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            activeView === "activity"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Activity className="w-4 h-4" />
+          {ar ? "سجل النشاط" : "Activity"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveView("keys")}
+          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+            activeView === "keys"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <KeyRound className="w-4 h-4" />
+          {ar ? "سجل المفاتيح" : "Keys"}
+        </button>
+      </div>
 
       {activeView === "activity" ? (
         <>
@@ -1029,30 +1079,26 @@ export default function ActivityLog() {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
+              // Counts come from the server summary (whole filtered result set),
+              // not the current page, so they reflect real totals.
               {
                 label: ar ? "إجمالي السجلات" : "Total Records",
-                value: totalLogs,
+                value: summary?.total ?? totalLogs,
                 color: "text-foreground",
               },
               {
                 label: ar ? "تسجيلات دخول" : "Logins",
-                value: paginated.filter((l: any) => l.action === "LOGIN")
-                  .length,
+                value: summary?.logins ?? 0,
                 color: "text-purple-600",
               },
               {
                 label: ar ? "تحذيرات أمان" : "Security Alerts",
-                value: paginated.filter(
-                  (l: any) =>
-                    l.severity === "warning" || l.action === "LOGIN_FAILED",
-                ).length,
+                value: summary?.securityAlerts ?? 0,
                 color: "text-amber-600",
               },
               {
                 label: ar ? "إجراءات حذف" : "Deletions",
-                value: paginated.filter((l: any) =>
-                  (l.action ?? "").includes("DELETE"),
-                ).length,
+                value: summary?.deletions ?? 0,
                 color: "text-red-600",
               },
             ].map((stat) => (

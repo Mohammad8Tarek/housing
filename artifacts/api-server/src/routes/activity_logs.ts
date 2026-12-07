@@ -381,6 +381,15 @@ router.get(
       const numericPropertyId = isAll ? null : Number(rawPropertyId);
       const dateFrom = req.query.dateFrom as string | undefined;
       const dateTo = req.query.dateTo as string | undefined;
+      // Mirror the list's filters so the header cards always match the table
+      // scope (same property + date range + module/action/severity/search).
+      const moduleFilter = req.query.module as string | undefined;
+      const actionFilter = req.query.action as string | undefined;
+      const actionTypeFilter = req.query.actionType as string | undefined;
+      const severityFilter = req.query.severity as string | undefined;
+      const entityTypeFilter = req.query.entityType as string | undefined;
+      const entityIdFilter = Number(req.query.entityId) || undefined;
+      const searchFilter = req.query.search as string | undefined;
 
       const base: SQL[] = [];
       const propertyScope = reportPropertyCondition(
@@ -390,6 +399,37 @@ router.get(
       if (propertyScope) base.push(propertyScope);
       if (numericPropertyId && numericPropertyId > 0) {
         base.push(eq(activityLogsTable.propertyId, numericPropertyId));
+      }
+      if (moduleFilter && moduleFilter !== "all") {
+        base.push(eq(activityLogsTable.module, moduleFilter));
+      }
+      if (actionFilter && actionFilter !== "all") {
+        base.push(
+          or(
+            eq(activityLogsTable.action, actionFilter),
+            eq(activityLogsTable.actionType, actionFilter),
+          )!,
+        );
+      }
+      if (actionTypeFilter && actionTypeFilter !== "all") {
+        base.push(
+          sql`UPPER(${activityLogsTable.actionType}) = ${actionTypeFilter.toUpperCase()}`,
+        );
+      }
+      if (severityFilter && severityFilter !== "all") {
+        base.push(eq(activityLogsTable.severity, severityFilter.toLowerCase()));
+      }
+      if (entityTypeFilter && entityTypeFilter !== "all") {
+        base.push(eq(activityLogsTable.entityType, entityTypeFilter));
+      }
+      if (entityIdFilter && entityIdFilter > 0) {
+        base.push(eq(activityLogsTable.entityId, entityIdFilter));
+      }
+      if (searchFilter && searchFilter.trim()) {
+        const searchPattern = `%${searchFilter.trim()}%`;
+        base.push(
+          sql`${activityLogsTable.username} ILIKE ${searchPattern} OR ${activityLogsTable.action} ILIKE ${searchPattern} OR ${activityLogsTable.details}::text ILIKE ${searchPattern} OR ${activityLogsTable.ipAddress} ILIKE ${searchPattern} OR ${activityLogsTable.entityType} ILIKE ${searchPattern} OR ${activityLogsTable.userRole} ILIKE ${searchPattern}`,
+        );
       }
       if (dateFrom) {
         const fromDate = new Date(`${dateFrom}T00:00:00`);
@@ -403,6 +443,21 @@ router.get(
       }
       const baseWhere = base.length > 0 ? and(...base) : undefined;
 
+      // Type-specific counts across the whole scoped set (not just one page) so
+      // the page's stat cards show real totals.
+      const loginsWhere = and(
+        ...base,
+        sql`UPPER(${activityLogsTable.actionType}) = 'LOGIN' OR UPPER(${activityLogsTable.action}) = 'LOGIN'`,
+      );
+      const deletionsWhere = and(
+        ...base,
+        sql`UPPER(${activityLogsTable.actionType}) = 'DELETE' OR UPPER(${activityLogsTable.action}) LIKE '%DELETE%'`,
+      );
+      const securityWhere = and(
+        ...base,
+        sql`LOWER(${activityLogsTable.severity}) IN ('warning','high','critical','error') OR UPPER(${activityLogsTable.actionType}) IN ('LOGIN_FAILED','SECURITY','ACCOUNT_LOCKED','LOGIN_BLOCKED_LOCKED')`,
+      );
+
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
       const todayWhere = and(
@@ -415,46 +470,69 @@ router.get(
         sql`LOWER(${activityLogsTable.severity}) IN ('warning','high','critical')`,
       );
 
-      const [[totalRow], [todayRow], [secRow], topUsers, topModules] =
-        await Promise.all([
-          db
-            .select({ c: sql`count(*)`.mapWith(Number) })
-            .from(activityLogsTable)
-            .where(baseWhere),
-          db
-            .select({ c: sql`count(*)`.mapWith(Number) })
-            .from(activityLogsTable)
-            .where(todayWhere),
-          db
-            .select({ c: sql`count(*)`.mapWith(Number) })
-            .from(activityLogsTable)
-            .where(securityTodayWhere),
-          db
-            .select({
-              name: activityLogsTable.username,
-              c: sql`count(*)`.mapWith(Number),
-            })
-            .from(activityLogsTable)
-            .where(baseWhere)
-            .groupBy(activityLogsTable.username)
-            .orderBy(sql`count(*) DESC`)
-            .limit(5),
-          db
-            .select({
-              name: activityLogsTable.module,
-              c: sql`count(*)`.mapWith(Number),
-            })
-            .from(activityLogsTable)
-            .where(baseWhere)
-            .groupBy(activityLogsTable.module)
-            .orderBy(sql`count(*) DESC`)
-            .limit(5),
-        ]);
+      const [
+        [totalRow],
+        [todayRow],
+        [secRow],
+        [loginsRow],
+        [deletionsRow],
+        [secTotalRow],
+        topUsers,
+        topModules,
+      ] = await Promise.all([
+        db
+          .select({ c: sql`count(*)`.mapWith(Number) })
+          .from(activityLogsTable)
+          .where(baseWhere),
+        db
+          .select({ c: sql`count(*)`.mapWith(Number) })
+          .from(activityLogsTable)
+          .where(todayWhere),
+        db
+          .select({ c: sql`count(*)`.mapWith(Number) })
+          .from(activityLogsTable)
+          .where(securityTodayWhere),
+        db
+          .select({ c: sql`count(*)`.mapWith(Number) })
+          .from(activityLogsTable)
+          .where(loginsWhere),
+        db
+          .select({ c: sql`count(*)`.mapWith(Number) })
+          .from(activityLogsTable)
+          .where(deletionsWhere),
+        db
+          .select({ c: sql`count(*)`.mapWith(Number) })
+          .from(activityLogsTable)
+          .where(securityWhere),
+        db
+          .select({
+            name: activityLogsTable.username,
+            c: sql`count(*)`.mapWith(Number),
+          })
+          .from(activityLogsTable)
+          .where(baseWhere)
+          .groupBy(activityLogsTable.username)
+          .orderBy(sql`count(*) DESC`)
+          .limit(5),
+        db
+          .select({
+            name: activityLogsTable.module,
+            c: sql`count(*)`.mapWith(Number),
+          })
+          .from(activityLogsTable)
+          .where(baseWhere)
+          .groupBy(activityLogsTable.module)
+          .orderBy(sql`count(*) DESC`)
+          .limit(5),
+      ]);
 
       res.json({
         total: totalRow?.c || 0,
         today: todayRow?.c || 0,
         securityToday: secRow?.c || 0,
+        logins: loginsRow?.c || 0,
+        deletions: deletionsRow?.c || 0,
+        securityAlerts: secTotalRow?.c || 0,
         topUsers: (topUsers as any[])
           .filter((r) => r.name)
           .map((r) => ({ name: String(r.name), count: r.c })),

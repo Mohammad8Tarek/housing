@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { logActivity } from "../lib/activity-logger.js";
+import { logActivity, AUDIT_SELF_LOGGED } from "../lib/activity-logger.js";
 
 const MUTATING = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 
@@ -273,6 +273,15 @@ export function auditLogMiddleware(
 
   res.json = (body: any) => {
     if (res.statusCode >= 200 && res.statusCode < 300) {
+      // If the route already logged this action itself (a self-log), skip the
+      // generic auto-log entirely so the event is recorded exactly once. Routes
+      // call logActivity before sending their success response, so by the time
+      // this wrapper runs the flag is reliably set. This is what stops the
+      // systemic duplicate pairs (route's rich log + this terse generic log)
+      // across every self-logging module, not just auth.
+      if ((req as any)[AUDIT_SELF_LOGGED]) {
+        return originalJson(body);
+      }
       try {
         const authUser = (req as any).authUser;
         const session = req.session as any;
