@@ -1,5 +1,5 @@
 import { logger } from "./logger.js";
-import { db, withTenant, activityLogsTable } from "@workspace/db";
+import { db, activityLogsTable } from "@workspace/db";
 import { auditQueue } from "@workspace/queue";
 import type { Request } from "express";
 
@@ -41,36 +41,42 @@ interface PreparedLogRecord {
 }
 
 /**
- * Low-level worker that writes the prepared log record to both public.activity_logs
- * and the specific property tenant schema.
+ * Low-level worker that writes the prepared log record to the single master
+ * audit trail: public.activity_logs. Each record carries its own property_id,
+ * so every reader (the audit page, the dashboard, per-user permission history)
+ * filters the one table by property_id instead of keeping a second copy in each
+ * tenant schema. Writing once is what keeps a single event from appearing twice
+ * — the old dual-write (public + tenant) stored and could surface every
+ * property-scoped event twice.
+ *
+ * `_targetPropertyId` is retained for signature/queue compatibility; the
+ * property is already embedded in logRecord.propertyId.
  */
 async function writeLogToDb(
   logRecord: PreparedLogRecord,
-  targetPropertyId: number | null,
+  _targetPropertyId: number | null,
 ): Promise<void> {
-  // 1. Always record in master central audit trail (public.activity_logs)
   try {
     await db.insert(activityLogsTable).values(logRecord);
   } catch (pubErr) {
     logger.error(
       { err: pubErr },
-      "[ActivityLogger] Failed to write to public master log",
+      "[ActivityLogger] Failed to write to master activity log",
     );
   }
+}
 
-  // 2. If propertyId is a valid tenant property, also record in property tenant schema
-  if (targetPropertyId && targetPropertyId > 0) {
-    try {
-      await withTenant(targetPropertyId, async (tenantDb) => {
-        await tenantDb.insert(activityLogsTable).values(logRecord);
-      });
-    } catch (tenantErr) {
-      logger.error(
-        { err: tenantErr },
-        `[ActivityLogger] Failed to write to tenant ${targetPropertyId} log`,
-      );
-    }
-  }
+/**
+ * Queue handler for the BullMQ auditQueue. Wired in the api-server bootstrap so
+ * that when Redis is present, jobs enqueued by dispatchLogAsync are actually
+ * persisted (without a handler the worker silently dropped every queued log).
+ * Writes exactly once, same as the in-memory path.
+ */
+export async function processAuditJob(data: {
+  logRecord: PreparedLogRecord;
+  targetPropertyId: number | null;
+}): Promise<void> {
+  await writeLogToDb(data.logRecord, data.targetPropertyId);
 }
 
 /**

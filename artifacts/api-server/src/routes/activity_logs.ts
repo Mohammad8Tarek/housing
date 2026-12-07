@@ -1,11 +1,6 @@
 import { reportPropertyCondition } from "../lib/report-property-scope.js";
 import { Router } from "express";
-import {
-  db,
-  withTenant,
-  activityLogsTable,
-  propertiesTable,
-} from "@workspace/db";
+import { db, activityLogsTable, propertiesTable } from "@workspace/db";
 import { eq, desc, or, and, SQL, sql } from "drizzle-orm";
 import { requirePermission } from "../middlewares/permissions.js";
 import { getTenantId } from "../lib/request-utils.js";
@@ -128,65 +123,24 @@ router.get(
       let result: any[] = [];
       let total = 0;
 
-      // If viewing a specific tenant property, query that tenant database schema
-      if (numericPropertyId && numericPropertyId > 0) {
-        const tenantRes = await withTenant(
-          numericPropertyId,
-          async (tenantDb) => {
-            const conditions = buildConditions();
-            const whereClause =
-              conditions.length > 0 ? and(...conditions) : undefined;
-
-            const [countResult] = await tenantDb
-              .select({ count: sql`count(*)`.mapWith(Number) })
-              .from(activityLogsTable)
-              .where(whereClause);
-
-            const count = countResult?.count || 0;
-
-            const queryBuilder = tenantDb
-              .select({
-                id: activityLogsTable.id,
-                propertyId: activityLogsTable.propertyId,
-                username: activityLogsTable.username,
-                userId: activityLogsTable.userId,
-                userRole: activityLogsTable.userRole,
-                action: activityLogsTable.action,
-                actionType: activityLogsTable.actionType,
-                module: activityLogsTable.module,
-                severity: activityLogsTable.severity,
-                entityType: activityLogsTable.entityType,
-                entityId: activityLogsTable.entityId,
-                ipAddress: activityLogsTable.ipAddress,
-                userAgent: activityLogsTable.userAgent,
-                details: activityLogsTable.details,
-                timestamp: activityLogsTable.timestamp,
-              })
-              .from(activityLogsTable)
-              .orderBy(desc(activityLogsTable.timestamp))
-              .limit(limit)
-              .offset(offset);
-
-            if (whereClause) {
-              queryBuilder.where(whereClause);
-            }
-
-            const data = await queryBuilder;
-            return { data, total: count };
-          },
-        );
-
-        result = tenantRes.data;
-        total = tenantRes.total;
-      } else {
-        // Query master public audit log (for "all" properties and global system events).
-        // Non system admins only see the properties they have access to.
+      // Single source of truth: the master public.activity_logs. Every record
+      // carries its own property_id, so a specific-property view is just a
+      // property_id filter on the same table — no second tenant-schema copy to
+      // read (and no event showing up twice). Non–system-admins are still
+      // scoped to the properties they may access via reportPropertyCondition.
+      {
         const conditions = buildConditions();
+
         const propertyScope = reportPropertyCondition(
           req,
           activityLogsTable.propertyId,
         );
         if (propertyScope) conditions.push(propertyScope);
+
+        if (numericPropertyId && numericPropertyId > 0) {
+          conditions.push(eq(activityLogsTable.propertyId, numericPropertyId));
+        }
+
         const whereClause =
           conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -295,40 +249,47 @@ router.get(
         rawPropertyId === "0";
       const numericPropertyId = isAll ? null : Number(rawPropertyId);
 
-      const collect = async (dbx: any) => {
-        const rows = await dbx
-          .select({
-            module: activityLogsTable.module,
-            actionType: activityLogsTable.actionType,
-            entityType: activityLogsTable.entityType,
-            severity: activityLogsTable.severity,
-          })
-          .from(activityLogsTable)
-          .limit(5000);
-        const modules = new Set<string>();
-        const actionTypes = new Set<string>();
-        const entityTypes = new Set<string>();
-        const severities = new Set<string>();
-        for (const r of rows as any[]) {
-          if (r.module) modules.add(String(r.module));
-          if (r.actionType) actionTypes.add(String(r.actionType).toUpperCase());
-          if (r.entityType) entityTypes.add(String(r.entityType));
-          if (r.severity) severities.add(String(r.severity).toLowerCase());
-        }
-        return {
-          modules: [...modules].sort(),
-          actionTypes: [...actionTypes].sort(),
-          entityTypes: [...entityTypes].sort(),
-          severities: [...severities].sort(),
-        };
-      };
+      // Facets come from the same master table the list reads, scoped to the
+      // caller's accessible properties and (optionally) the selected property.
+      const conditions: SQL[] = [];
+      const propertyScope = reportPropertyCondition(
+        req,
+        activityLogsTable.propertyId,
+      );
+      if (propertyScope) conditions.push(propertyScope);
+      if (numericPropertyId && numericPropertyId > 0) {
+        conditions.push(eq(activityLogsTable.propertyId, numericPropertyId));
+      }
+      const whereClause =
+        conditions.length > 0 ? and(...conditions) : undefined;
 
-      const facets =
-        numericPropertyId && numericPropertyId > 0
-          ? await withTenant(numericPropertyId, (tenantDb) => collect(tenantDb))
-          : await collect(db);
+      const rows = await db
+        .select({
+          module: activityLogsTable.module,
+          actionType: activityLogsTable.actionType,
+          entityType: activityLogsTable.entityType,
+          severity: activityLogsTable.severity,
+        })
+        .from(activityLogsTable)
+        .where(whereClause)
+        .limit(5000);
+      const modules = new Set<string>();
+      const actionTypes = new Set<string>();
+      const entityTypes = new Set<string>();
+      const severities = new Set<string>();
+      for (const r of rows as any[]) {
+        if (r.module) modules.add(String(r.module));
+        if (r.actionType) actionTypes.add(String(r.actionType).toUpperCase());
+        if (r.entityType) entityTypes.add(String(r.entityType));
+        if (r.severity) severities.add(String(r.severity).toLowerCase());
+      }
 
-      res.json(facets);
+      res.json({
+        modules: [...modules].sort(),
+        actionTypes: [...actionTypes].sort(),
+        entityTypes: [...entityTypes].sort(),
+        severities: [...severities].sort(),
+      });
     } catch (err: any) {
       logger.error({ err }, "[ActivityLogs] facets error");
       res.status(500).json({ error: "Failed to load facets" });
@@ -351,31 +312,31 @@ router.get(
 
     const limit = Math.min(Number(req.query.limit) || 200, 1000);
 
-    const result = await withTenant(propertyId, async (tenantDb) => {
-      return await tenantDb
-        .select({
-          id: activityLogsTable.id,
-          username: activityLogsTable.username,
-          userId: activityLogsTable.userId,
-          userRole: activityLogsTable.userRole,
-          action: activityLogsTable.action,
-          actionType: activityLogsTable.actionType,
-          module: activityLogsTable.module,
-          severity: activityLogsTable.severity,
-          ipAddress: activityLogsTable.ipAddress,
-          details: activityLogsTable.details,
-          timestamp: activityLogsTable.timestamp,
-        })
-        .from(activityLogsTable)
-        .where(
-          and(
-            eq(activityLogsTable.module, "auth"),
-            eq(activityLogsTable.severity, "warning"),
-          ),
-        )
-        .orderBy(desc(activityLogsTable.timestamp))
-        .limit(limit);
-    });
+    // Read the master table scoped to this property (single source of truth).
+    const result = await db
+      .select({
+        id: activityLogsTable.id,
+        username: activityLogsTable.username,
+        userId: activityLogsTable.userId,
+        userRole: activityLogsTable.userRole,
+        action: activityLogsTable.action,
+        actionType: activityLogsTable.actionType,
+        module: activityLogsTable.module,
+        severity: activityLogsTable.severity,
+        ipAddress: activityLogsTable.ipAddress,
+        details: activityLogsTable.details,
+        timestamp: activityLogsTable.timestamp,
+      })
+      .from(activityLogsTable)
+      .where(
+        and(
+          eq(activityLogsTable.propertyId, propertyId),
+          eq(activityLogsTable.module, "auth"),
+          eq(activityLogsTable.severity, "warning"),
+        ),
+      )
+      .orderBy(desc(activityLogsTable.timestamp))
+      .limit(limit);
 
     const formatted = (result as any[]).map((l: any) => ({
       id: Number(l.id),
@@ -397,6 +358,114 @@ router.get(
     }));
 
     res.json(formatted);
+  },
+);
+
+// ─── GET /activity-logs/summary ───────────────────────────────────────────
+// Compact aggregates for the audit page's header: totals, today's counts,
+// today's security alerts, and the most active users / modules. Scoped exactly
+// like the list (accessible properties + optional selected property + optional
+// date range) so the numbers always match what the table can show.
+router.get(
+  "/activity-logs/summary",
+  requirePermission("activity_log", "view"),
+  validate({ query: CommonListQuery }),
+  async (req, res): Promise<void> => {
+    try {
+      const rawPropertyId = req.query.propertyId as string | undefined;
+      const isAll =
+        !rawPropertyId ||
+        rawPropertyId === "all" ||
+        rawPropertyId === "-1" ||
+        rawPropertyId === "0";
+      const numericPropertyId = isAll ? null : Number(rawPropertyId);
+      const dateFrom = req.query.dateFrom as string | undefined;
+      const dateTo = req.query.dateTo as string | undefined;
+
+      const base: SQL[] = [];
+      const propertyScope = reportPropertyCondition(
+        req,
+        activityLogsTable.propertyId,
+      );
+      if (propertyScope) base.push(propertyScope);
+      if (numericPropertyId && numericPropertyId > 0) {
+        base.push(eq(activityLogsTable.propertyId, numericPropertyId));
+      }
+      if (dateFrom) {
+        const fromDate = new Date(`${dateFrom}T00:00:00`);
+        if (!isNaN(fromDate.getTime()))
+          base.push(sql`${activityLogsTable.timestamp} >= ${fromDate}`);
+      }
+      if (dateTo) {
+        const toDate = new Date(`${dateTo}T23:59:59.999`);
+        if (!isNaN(toDate.getTime()))
+          base.push(sql`${activityLogsTable.timestamp} <= ${toDate}`);
+      }
+      const baseWhere = base.length > 0 ? and(...base) : undefined;
+
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const todayWhere = and(
+        ...base,
+        sql`${activityLogsTable.timestamp} >= ${todayStart}`,
+      );
+      const securityTodayWhere = and(
+        ...base,
+        sql`${activityLogsTable.timestamp} >= ${todayStart}`,
+        sql`LOWER(${activityLogsTable.severity}) IN ('warning','high','critical')`,
+      );
+
+      const [[totalRow], [todayRow], [secRow], topUsers, topModules] =
+        await Promise.all([
+          db
+            .select({ c: sql`count(*)`.mapWith(Number) })
+            .from(activityLogsTable)
+            .where(baseWhere),
+          db
+            .select({ c: sql`count(*)`.mapWith(Number) })
+            .from(activityLogsTable)
+            .where(todayWhere),
+          db
+            .select({ c: sql`count(*)`.mapWith(Number) })
+            .from(activityLogsTable)
+            .where(securityTodayWhere),
+          db
+            .select({
+              name: activityLogsTable.username,
+              c: sql`count(*)`.mapWith(Number),
+            })
+            .from(activityLogsTable)
+            .where(baseWhere)
+            .groupBy(activityLogsTable.username)
+            .orderBy(sql`count(*) DESC`)
+            .limit(5),
+          db
+            .select({
+              name: activityLogsTable.module,
+              c: sql`count(*)`.mapWith(Number),
+            })
+            .from(activityLogsTable)
+            .where(baseWhere)
+            .groupBy(activityLogsTable.module)
+            .orderBy(sql`count(*) DESC`)
+            .limit(5),
+        ]);
+
+      res.json({
+        total: totalRow?.c || 0,
+        today: todayRow?.c || 0,
+        securityToday: secRow?.c || 0,
+        topUsers: (topUsers as any[])
+          .filter((r) => r.name)
+          .map((r) => ({ name: String(r.name), count: r.c })),
+        topModules: (topModules as any[])
+          .filter((r) => r.name)
+          .map((r) => ({ name: String(r.name), count: r.c })),
+      });
+    } catch (err: any) {
+      logger.error({ err }, "[ActivityLogs] summary error");
+      res.status(500).json({ error: "Failed to load summary" });
+    }
   },
 );
 
