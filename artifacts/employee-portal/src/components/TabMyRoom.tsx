@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { formatDMY } from "@workspace/dates";
 import { useTheme } from "../lib/theme";
+import MobileKeyCard from "./MobileKeyCard";
 import { useMyRoom, useRoommates } from "../lib/portal-queries";
 import { SkeletonCard } from "./SkeletonLoader";
 
@@ -223,6 +224,9 @@ export default function TabMyRoom({ onRequestTab, onRoommatesTab }: Props) {
           </div>
         )}
       </div>
+
+      {/* Mobile key (shows only where the lock vendor supports it) */}
+      <MobileKeyCard />
 
       {/* Facts */}
       <div className="grid grid-cols-2 gap-3">

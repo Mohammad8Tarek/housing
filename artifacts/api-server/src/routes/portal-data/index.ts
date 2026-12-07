@@ -5,6 +5,7 @@ import feedRouter from "./feed.js";
 import maintenanceRouter from "./maintenance.js";
 import activitiesRouter from "./activities.js";
 import evaluationsRouter from "./evaluations.js";
+import mobileKeyRouter from "./mobile-key.js";
 
 // Mounted in the original registration order of the routes.
 const router: Router = Router();
@@ -15,5 +16,6 @@ router.use(feedRouter);
 router.use(maintenanceRouter);
 router.use(activitiesRouter);
 router.use(evaluationsRouter);
+router.use(mobileKeyRouter);
 
 export default router;

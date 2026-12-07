@@ -32,6 +32,10 @@ const LockConfig = z
     apiKeyHeader: z.string().trim().optional(),
     apiKeyPrefix: z.string().trim().optional(),
     apiKeyEnv: z.string().trim().optional(),
+    mobileKeyEnabled: z.boolean().optional(),
+    mobileKeyUrl: z.string().trim().url().optional(),
+    onlineUnlockEnabled: z.boolean().optional(),
+    unlockUrl: z.string().trim().url().optional(),
   })
   .passthrough();
 
