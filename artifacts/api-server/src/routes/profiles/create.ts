@@ -11,7 +11,10 @@ import { requirePermission } from "../../middlewares/permissions.js";
 import { ensureProfilePortalAccount } from "../../lib/portal-accounts.js";
 import { getTenantId, su } from "../../lib/request-utils.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
-import { enrichProfileBilingual } from "../../lib/bilingual-translator.js";
+import {
+  enrichProfileBilingual,
+  transliterateName,
+} from "../../lib/bilingual-translator.js";
 
 const router: Router = Router();
 
@@ -55,14 +58,38 @@ router.post(
         req.body.hireDate = new Date().toISOString().split("T")[0];
       if (req.body.contractEndDate === "") req.body.contractEndDate = null;
       if (req.body.dateOfBirth === "") delete req.body.dateOfBirth;
+      // Arabic-primary input: fill any missing English name part by
+      // transliterating the Arabic (never copy raw Arabic into the English
+      // field — that leaves English unreadable and breaks later enrichment).
       if (!req.body.firstName && req.body.firstNameAr)
-        req.body.firstName = req.body.firstNameAr;
+        req.body.firstName = transliterateName(req.body.firstNameAr, "en");
       if (!req.body.lastName && req.body.lastNameAr)
-        req.body.lastName = req.body.lastNameAr;
+        req.body.lastName = transliterateName(req.body.lastNameAr, "en");
+      if (!req.body.thirdName && req.body.thirdNameAr)
+        req.body.thirdName = transliterateName(req.body.thirdNameAr, "en");
+      if (!req.body.fourthName && req.body.fourthNameAr)
+        req.body.fourthName = transliterateName(req.body.fourthNameAr, "en");
       if (req.body.employmentType === "THIRD_PARTY") {
         if (!req.body.department) req.body.department = "Third Party";
         if (!req.body.level) req.body.level = "طرف ثالث";
       }
+    }
+
+    // CreateProfileBody has no Arabic/bilingual fields and is not
+    // passthrough, so safeParse strips them. Preserve the user-entered
+    // Arabic (and bilingual lookup) values so they are not silently lost
+    // and re-derived from the English by enrichProfileBilingual.
+    const preservedBilingual: Record<string, unknown> = {};
+    for (const key of [
+      "firstNameAr",
+      "lastNameAr",
+      "thirdNameAr",
+      "fourthNameAr",
+      "departmentAr",
+      "jobTitleAr",
+    ] as const) {
+      const val = (req.body as Record<string, unknown>)?.[key];
+      if (typeof val === "string" && val.trim()) preservedBilingual[key] = val;
     }
 
     const parsed = CreateProfileBody.safeParse(req.body);
@@ -110,6 +137,9 @@ router.post(
 
     // ✅ الإضافة في الـ Schema الصحيح (الحالة تبدأ بـ UNASSIGNED وتتحدد بناءً على عمليات التسكين)
     const { idDocuments, status, ...profileData } = parsed.data as any;
+    // Re-attach the bilingual fields stripped by CreateProfileBody so the
+    // user's Arabic is persisted; enrichProfileBilingual only fills gaps.
+    Object.assign(profileData, preservedBilingual);
     const enrichedData = enrichProfileBilingual(profileData);
     const [profile] = await withTenant(propertyId, async (tenantDb) => {
       return await tenantDb
