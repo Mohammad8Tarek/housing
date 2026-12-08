@@ -109,6 +109,8 @@ export function EditProfileDialog({
     status: profile.status ?? "ACTIVE",
     employmentType: profile.employmentType ?? "INTERNAL",
     companyName: profile.companyName ?? "",
+    email: profile.email ?? "",
+    emergencyContact: profile.emergencyContact ?? "",
     contractEndDate: profile.contractEndDate ?? "",
     openContract: profile.openContract ?? false,
     idDocuments: profile.idDocuments || [],
@@ -768,6 +770,25 @@ export function EditProfileDialog({
                   <DateInput
                     value={form.dateOfBirth}
                     onChange={(iso) => set("dateOfBirth", iso)}
+                    className="h-9"
+                  />
+                </FormRow>
+                <FormRow label={ar ? "البريد الإلكتروني" : "Email"}>
+                  <Input
+                    value={form.email || ""}
+                    onChange={(e) => set("email", e.target.value)}
+                    placeholder="name@example.com"
+                    type="email"
+                    className="h-9"
+                  />
+                </FormRow>
+                <FormRow
+                  label={ar ? "جهة الاتصال للطوارئ" : "Emergency Contact"}
+                >
+                  <Input
+                    value={form.emergencyContact || ""}
+                    onChange={(e) => set("emergencyContact", e.target.value)}
+                    placeholder={ar ? "اسم / رقم هاتف" : "Name / phone"}
                     className="h-9"
                   />
                 </FormRow>

@@ -474,6 +474,8 @@ export function ProfileDialog({
         dateOfBirth: cleanDob || prev.dateOfBirth,
         contractEndDate: cleanContract || prev.contractEndDate,
         companyName: emp.companyName || emp.hotelName || prev.companyName,
+        email: emp.email || prev.email,
+        emergencyContact: emp.emergencyContact || prev.emergencyContact,
       }));
 
       // Mark names as populated
@@ -960,6 +962,27 @@ export function ProfileDialog({
                   <DateInput
                     value={form.dateOfBirth}
                     onChange={(iso) => set("dateOfBirth", iso)}
+                    className="h-9"
+                  />
+                </FormRow>
+
+                <FormRow label={ar ? "البريد الإلكتروني" : "Email"}>
+                  <Input
+                    value={form.email || ""}
+                    onChange={(e) => set("email", e.target.value)}
+                    placeholder="name@example.com"
+                    type="email"
+                    className="h-9"
+                  />
+                </FormRow>
+
+                <FormRow
+                  label={ar ? "جهة الاتصال للطوارئ" : "Emergency Contact"}
+                >
+                  <Input
+                    value={form.emergencyContact || ""}
+                    onChange={(e) => set("emergencyContact", e.target.value)}
+                    placeholder={ar ? "اسم / رقم هاتف" : "Name / phone"}
                     className="h-9"
                   />
                 </FormRow>
