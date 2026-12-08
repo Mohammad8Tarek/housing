@@ -644,10 +644,6 @@ export function ProfilesPage() {
               [e.firstName, e.lastName, e.thirdName, e.fourthName]
                 .filter(Boolean)
                 .join(" ") || "",
-            "الاسم الأول": e.firstNameAr || e.firstName || "",
-            "اسم الأب": e.lastNameAr || e.lastName || "",
-            "اسم الجد": e.thirdNameAr || e.thirdName || "",
-            "العائلة / اللقب": e.fourthNameAr || e.fourthName || "",
             "الرقم القومي / الهوية": e.nationalId ?? "",
             الجنسية: nat,
             النوع: e.gender === "M" ? "ذكر" : e.gender === "F" ? "أنثى" : "",
@@ -690,10 +686,6 @@ export function ProfilesPage() {
             [e.firstNameAr, e.lastNameAr, e.thirdNameAr, e.fourthNameAr]
               .filter(Boolean)
               .join(" ") || "",
-          "First Name": e.firstName || "",
-          "Second Name": e.lastName || "",
-          "Third Name": e.thirdName || "",
-          "Last / Family Name": e.fourthName || "",
           "National ID": e.nationalId ?? "",
           Nationality: nat,
           Gender: e.gender === "M" ? "Male" : e.gender === "F" ? "Female" : "",

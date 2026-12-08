@@ -240,10 +240,7 @@ export function ExcelImportDialog({
     const ws = XLSX.utils.aoa_to_sheet([
       [
         "Profile_Code",
-        "First_Name",
-        "Second_Name",
-        "Third_Name",
-        "Fourth_Name",
+        "Full_Name",
         "Employment_Type",
         "Company_Name",
         "Department",
@@ -262,10 +259,7 @@ export function ExcelImportDialog({
       ],
       [
         "EMP-001",
-        "Ahmed",
-        "Mohamed",
-        "Ali",
-        "Hassan",
+        "Ahmed Mohamed Ali Hassan",
         "INTERNAL",
         "Sunrise Head Office",
         "IT",
@@ -284,10 +278,7 @@ export function ExcelImportDialog({
       ],
       [
         "EMP-002",
-        "Sara",
-        "Ibrahim",
-        "Khaled",
-        "Mahmoud",
+        "Sara Ibrahim Khaled Mahmoud",
         "EXTERNAL",
         "Al-Binaa Contracting",
         "Engineering",
@@ -306,10 +297,7 @@ export function ExcelImportDialog({
       ],
       [
         "EMP-003",
-        "Tarek",
-        "Mahmoud",
-        "Salem",
-        "Al-Sayed",
+        "Tarek Mahmoud Salem Al-Sayed",
         "THIRD_PARTY",
         "Delta Security Services",
         "Security",
@@ -327,7 +315,9 @@ export function ExcelImportDialog({
         "Giza, Egypt",
       ],
     ]);
-    ws["!cols"] = Array(20).fill({ wch: 22 });
+    ws["!cols"] = Array(17).fill({ wch: 22 });
+    // Full_Name is the second column (index 1) — give it room for a four-part name.
+    ws["!cols"][1] = { wch: 32 };
 
     const wsInstructions = XLSX.utils.aoa_to_sheet([
       [
@@ -342,24 +332,11 @@ export function ExcelImportDialog({
         "Text (e.g. EMP-001, 105)",
         "Unique employee / profile ID (كود الموظف التعريفي الفريد - يمنع التكرار)",
       ],
-      ["First_Name", "Yes (نعم)", "Text", "First name (الاسم الأول)"],
       [
-        "Second_Name",
+        "Full_Name",
         "Yes (نعم)",
         "Text",
-        "Father's name / Second name (الاسم الثاني / اسم الأب)",
-      ],
-      [
-        "Third_Name",
-        "No (اختياري)",
-        "Text",
-        "Grandfather's name (الاسم الثالث / اسم الجد)",
-      ],
-      [
-        "Fourth_Name",
-        "No (اختياري)",
-        "Text",
-        "Family name (الاسم الرابع / اسم العائلة)",
+        "Full name in one cell — first, father's, grandfather's, family (الاسم بالكامل في خانة واحدة: الأول ثم الأب ثم الجد ثم العائلة)",
       ],
       [
         "Employment_Type",
@@ -519,8 +496,34 @@ export function ExcelImportDialog({
         r["رقم الملف"] ||
         "",
     ).trim();
+    // Split a single full name into the 4 stored parts
+    // (first / father / grandfather / family). Any extra words beyond the
+    // fourth are folded into the family name so nothing is dropped.
+    const splitFullName = (full: string): [string, string, string, string] => {
+      const parts = full.trim().split(/\s+/).filter(Boolean);
+      if (parts.length >= 4)
+        return [parts[0], parts[1], parts[2], parts.slice(3).join(" ")];
+      if (parts.length === 3) return [parts[0], parts[1], parts[2], ""];
+      if (parts.length === 2) return [parts[0], parts[1], "", ""];
+      if (parts.length === 1) return [parts[0], "", "", ""];
+      return ["", "", "", ""];
+    };
+
+    const fullNameRaw = String(
+      r.Full_Name ||
+        r.fullName ||
+        r.full_name ||
+        r.Name ||
+        r["الاسم الكامل"] ||
+        r["الاسم بالكامل"] ||
+        r["الاسم رباعي"] ||
+        r["الاسم الرباعي"] ||
+        r["الاسم"] ||
+        "",
+    ).trim();
+
     let fn = String(
-      r.First_Name || r.firstName || r["الاسم الأول"] || r["الاسم"] || "",
+      r.First_Name || r.firstName || r["الاسم الأول"] || "",
     ).trim();
     let ln = String(
       r.Second_Name ||
@@ -538,21 +541,15 @@ export function ExcelImportDialog({
       r.Fourth_Name || r.fourthName || r["الاسم الرابع"] || "",
     ).trim();
 
+    // New template: one Full_Name column. Split it into the 4 stored parts,
+    // only when the legacy per-part columns are absent (backward compatible).
+    if (fullNameRaw && !fn && !ln && !tn && !fourN) {
+      [fn, ln, tn, fourN] = splitFullName(fullNameRaw);
+    }
+
+    // Legacy safety net: a whole name typed into First_Name alone.
     if (fn && !ln && !tn && !fourN) {
-      const parts = fn.split(/\s+/);
-      if (parts.length >= 4) {
-        fn = parts[0];
-        ln = parts[1];
-        tn = parts[2];
-        fourN = parts.slice(3).join(" ");
-      } else if (parts.length === 3) {
-        fn = parts[0];
-        ln = parts[1];
-        tn = parts[2];
-      } else if (parts.length === 2) {
-        fn = parts[0];
-        ln = parts[1];
-      }
+      [fn, ln, tn, fourN] = splitFullName(fn);
     }
 
     let fnAr = String(
@@ -584,6 +581,20 @@ export function ExcelImportDialog({
         r["الاسم الرابع بالعربي"] ||
         "",
     ).trim();
+
+    // Optional single Arabic full-name column, split the same way.
+    const fullNameArRaw = String(
+      r.Full_Name_Ar ||
+        r.fullNameAr ||
+        r.full_name_ar ||
+        r["الاسم الكامل بالعربي"] ||
+        r["الاسم رباعي بالعربي"] ||
+        r["الاسم بالعربي"] ||
+        "",
+    ).trim();
+    if (fullNameArRaw && !fnAr && !lnAr && !tnAr && !fourNAr) {
+      [fnAr, lnAr, tnAr, fourNAr] = splitFullName(fullNameArRaw);
+    }
 
     if (/[\u0600-\u06FF]/.test(fn) && !fnAr) {
       fnAr = fn;
