@@ -93,23 +93,48 @@ const MODULES = [
   "portal_notifications",
 ];
 
-const ACTION_TYPES = [
-  "all",
-  "LOGIN",
-  "LOGOUT",
-  "LOGIN_FAILED",
-  "LOGIN_BLOCKED_LOCKED",
-  "ACCOUNT_LOCKED",
-  "PASSWORD_CHANGED",
-  "PROPERTY_SWITCH",
-  "CREATE",
-  "UPDATE",
-  "DELETE",
-  "CHECKOUT",
-  "CHECKIN",
-  "AUTH",
-  "SECURITY",
-];
+// Two columns describe every event: `actionType` is the CATEGORY (the bucket:
+// CREATE/UPDATE/DELETE/SECURITY/AUTH/…) and `action` is the SPECIFIC event
+// (LOGIN, LOGIN_FAILED, "إضافة غرفة جديدة: رقم 101", …). The page filters on
+// the category only — a single dropdown driven by the real distinct values
+// present (facets), so it can never offer a value that isn't in the data or
+// contradict another filter. A specific event is reached via the search box.
+const ACTION_TYPE_LABELS: Record<string, { ar: string; en: string }> = {
+  CREATE: { ar: "إنشاء", en: "Create" },
+  UPDATE: { ar: "تعديل", en: "Update" },
+  DELETE: { ar: "حذف", en: "Delete" },
+  STATUS_CHANGE: { ar: "تغيير حالة", en: "Status change" },
+  UPDATE_STATUS: { ar: "تغيير حالة", en: "Status change" },
+  PERMISSIONS_CHANGE: { ar: "تغيير صلاحيات", en: "Permissions change" },
+  CHECKIN: { ar: "تسجيل وصول", en: "Check-in" },
+  CHECKOUT: { ar: "مغادرة", en: "Check-out" },
+  TRANSFER: { ar: "نقل", en: "Transfer" },
+  ISSUE_KEY: { ar: "إصدار مفتاح", en: "Issue key" },
+  REVOKE_KEY: { ar: "إلغاء مفتاح", en: "Revoke key" },
+  APPROVE: { ar: "اعتماد", en: "Approve" },
+  AUTH: { ar: "دخول/خروج", en: "Auth" },
+  SECURITY: { ar: "أمان", en: "Security" },
+  INFO: { ar: "معلومات", en: "Info" },
+};
+const prettyActionType = (t: string, ar: boolean) => {
+  const hit = ACTION_TYPE_LABELS[(t ?? "").toUpperCase()];
+  return hit ? (ar ? hit.ar : hit.en) : t;
+};
+
+const SEVERITY_LABELS: Record<string, { ar: string; en: string }> = {
+  info: { ar: "معلومات", en: "Info" },
+  warning: { ar: "تحذير", en: "Warning" },
+  high: { ar: "مرتفع", en: "High" },
+  critical: { ar: "حرج", en: "Critical" },
+  error: { ar: "خطأ", en: "Error" },
+};
+const prettySeverity = (s: string, ar: boolean) => {
+  const hit = SEVERITY_LABELS[(s ?? "").toLowerCase()];
+  return hit ? (ar ? hit.ar : hit.en) : s;
+};
+// Shown only until the live facets arrive, so the severity filter is never
+// empty on first paint. Facets then replace it with the levels actually present.
+const SEVERITY_FALLBACK = ["info", "warning", "high"];
 const KEY_ACTIONS = [
   "all",
   "issue",
@@ -270,7 +295,6 @@ export default function ActivityLog() {
   const [activeView, setActiveView] = useState<"activity" | "keys">("activity");
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
   const [moduleFilter, setModuleFilter] = useState("all");
-  const [actionFilter, setActionFilter] = useState("all");
   const [actionTypeFilter, setActionTypeFilter] = useState("all");
   const [entityTypeFilter, setEntityTypeFilter] = useState("all");
   const [entityIdFilter, setEntityIdFilter] = useState<number | null>(null);
@@ -305,7 +329,6 @@ export default function ActivityLog() {
       limit: pageSize,
       search: search || undefined,
       module: moduleFilter === "all" ? undefined : moduleFilter,
-      action: actionFilter === "all" ? undefined : actionFilter,
       actionType: actionTypeFilter === "all" ? undefined : actionTypeFilter,
       entityType: entityTypeFilter === "all" ? undefined : entityTypeFilter,
       entityId: entityIdFilter ?? undefined,
@@ -368,7 +391,6 @@ export default function ActivityLog() {
       activityDateFrom,
       activityDateTo,
       moduleFilter,
-      actionFilter,
       actionTypeFilter,
       entityTypeFilter,
       entityIdFilter,
@@ -382,7 +404,6 @@ export default function ActivityLog() {
       if (activityDateFrom) params.set("dateFrom", activityDateFrom);
       if (activityDateTo) params.set("dateTo", activityDateTo);
       if (moduleFilter !== "all") params.set("module", moduleFilter);
-      if (actionFilter !== "all") params.set("action", actionFilter);
       if (actionTypeFilter !== "all")
         params.set("actionType", actionTypeFilter);
       if (entityTypeFilter !== "all")
@@ -882,20 +903,25 @@ export default function ActivityLog() {
                 ))}
               </SelectContent>
             </Select>
+            {/* Single category filter (actionType), driven by the real values
+                present so it never overlaps or contradicts another filter. */}
             <Select
-              value={actionFilter}
+              value={actionTypeFilter}
               onValueChange={(v) => {
-                setActionFilter(v);
+                setActionTypeFilter(v);
                 setCurrentPage(1);
               }}
             >
-              <SelectTrigger className="w-36">
-                <SelectValue />
+              <SelectTrigger className="w-40">
+                <SelectValue placeholder={ar ? "نوع العملية" : "Action type"} />
               </SelectTrigger>
               <SelectContent>
-                {ACTION_TYPES.map((a) => (
-                  <SelectItem key={a} value={a}>
-                    {a === "all" ? (ar ? "كل الإجراءات" : "All Actions") : a}
+                <SelectItem value="all">
+                  {ar ? "كل أنواع العمليات" : "All action types"}
+                </SelectItem>
+                {(facets?.actionTypes ?? []).map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {prettyActionType(t, ar)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -908,51 +934,22 @@ export default function ActivityLog() {
               }}
             >
               <SelectTrigger className="w-32">
-                <SelectValue />
+                <SelectValue placeholder={ar ? "الخطورة" : "Severity"} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">
-                  {ar ? "كل المستويات" : "All Severity"}
+                  {ar ? "كل المستويات" : "All severity"}
                 </SelectItem>
-                <SelectItem value="info">
-                  {ar ? "معلومات (Info)" : "Info"}
-                </SelectItem>
-                <SelectItem value="warning">
-                  {ar ? "تحذير (Warning)" : "Warning"}
-                </SelectItem>
-                <SelectItem value="high">
-                  {ar ? "مرتفع (High)" : "High"}
-                </SelectItem>
-                <SelectItem value="error">
-                  {ar ? "خطأ (Error)" : "Error"}
-                </SelectItem>
+                {(facets?.severities?.length
+                  ? facets.severities
+                  : SEVERITY_FALLBACK
+                ).map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {prettySeverity(s, ar)}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
-            {(facets?.actionTypes?.length ?? 0) > 0 && (
-              <Select
-                value={actionTypeFilter}
-                onValueChange={(v) => {
-                  setActionTypeFilter(v);
-                  setCurrentPage(1);
-                }}
-              >
-                <SelectTrigger className="w-40">
-                  <SelectValue
-                    placeholder={ar ? "نوع العملية" : "Action type"}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">
-                    {ar ? "كل أنواع العمليات" : "All action types"}
-                  </SelectItem>
-                  {facets!.actionTypes.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
             {(facets?.entityTypes?.length ?? 0) > 0 && (
               <Select
                 value={entityTypeFilter}
@@ -1014,7 +1011,6 @@ export default function ActivityLog() {
             )}
             {(search ||
               moduleFilter !== "all" ||
-              actionFilter !== "all" ||
               actionTypeFilter !== "all" ||
               entityTypeFilter !== "all" ||
               entityIdFilter != null ||
@@ -1027,7 +1023,6 @@ export default function ActivityLog() {
                 onClick={() => {
                   setSearch("");
                   setModuleFilter("all");
-                  setActionFilter("all");
                   setActionTypeFilter("all");
                   setEntityTypeFilter("all");
                   setEntityIdFilter(null);
