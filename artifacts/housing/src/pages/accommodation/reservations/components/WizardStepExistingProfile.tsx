@@ -159,6 +159,13 @@ export function WizardStepExistingProfile({
                       </span>
                     )}
                     {emp.employmentType !== "THIRD_PARTY" &&
+                      emp.openContract && (
+                        <span className="text-xs bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded-full">
+                          {ar ? "عقد مفتوح" : "Open-ended"}
+                        </span>
+                      )}
+                    {emp.employmentType !== "THIRD_PARTY" &&
+                      !emp.openContract &&
                       emp.contractEndDate && (
                         <span className="text-xs bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded-full">
                           {ar ? "انتهاء العقد:" : "Contract End:"}{" "}
@@ -199,6 +206,15 @@ export function WizardStepExistingProfile({
                 {selectedProfile.jobTitle || "—"}
               </p>
               {selectedProfile.employmentType !== "THIRD_PARTY" &&
+                selectedProfile.openContract && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400 font-medium mt-0.5">
+                    {ar
+                      ? "عقد مفتوح (بدون تاريخ انتهاء)"
+                      : "Open-ended contract"}
+                  </p>
+                )}
+              {selectedProfile.employmentType !== "THIRD_PARTY" &&
+                !selectedProfile.openContract &&
                 selectedProfile.contractEndDate && (
                   <p className="text-xs text-amber-700 dark:text-amber-400 font-medium mt-0.5">
                     {ar ? "تاريخ انتهاء العقد:" : "Contract End Date:"}{" "}

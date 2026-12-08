@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -108,7 +109,10 @@ export function EditProfileDialog({
     status: profile.status ?? "ACTIVE",
     employmentType: profile.employmentType ?? "INTERNAL",
     companyName: profile.companyName ?? "",
+    email: profile.email ?? "",
+    emergencyContact: profile.emergencyContact ?? "",
     contractEndDate: profile.contractEndDate ?? "",
+    openContract: profile.openContract ?? false,
     idDocuments: profile.idDocuments || [],
   });
 
@@ -323,7 +327,7 @@ export function EditProfileDialog({
     },
   });
 
-  const set = (field: keyof EditEmpForm, value: string) => {
+  const set = (field: keyof EditEmpForm, value: string | boolean) => {
     setForm((p) => {
       const n = { ...p, [field]: value };
       if (field === "department") {
@@ -434,8 +438,10 @@ export function EditProfileDialog({
         jobTitle: finalTitle,
         jobTitleAr: finalTitleAr,
         level: form.employmentType === "THIRD_PARTY" ? "" : form.level,
+        openContract:
+          form.employmentType === "THIRD_PARTY" ? false : !!form.openContract,
         contractEndDate:
-          form.employmentType !== "THIRD_PARTY"
+          form.employmentType !== "THIRD_PARTY" && !form.openContract
             ? form.contractEndDate || null
             : null,
       } as any,
@@ -767,6 +773,25 @@ export function EditProfileDialog({
                     className="h-9"
                   />
                 </FormRow>
+                <FormRow label={ar ? "البريد الإلكتروني" : "Email"}>
+                  <Input
+                    value={form.email || ""}
+                    onChange={(e) => set("email", e.target.value)}
+                    placeholder="name@example.com"
+                    type="email"
+                    className="h-9"
+                  />
+                </FormRow>
+                <FormRow
+                  label={ar ? "جهة الاتصال للطوارئ" : "Emergency Contact"}
+                >
+                  <Input
+                    value={form.emergencyContact || ""}
+                    onChange={(e) => set("emergencyContact", e.target.value)}
+                    placeholder={ar ? "اسم / رقم هاتف" : "Name / phone"}
+                    className="h-9"
+                  />
+                </FormRow>
               </div>
 
               {/* Address */}
@@ -862,15 +887,35 @@ export function EditProfileDialog({
                       <DateInput
                         value={form.contractEndDate || ""}
                         onChange={(iso) => set("contractEndDate", iso)}
-                        className="bg-background border-amber-300 dark:border-amber-700 h-9"
+                        disabled={!!form.openContract}
+                        className="bg-background border-amber-300 dark:border-amber-700 h-9 disabled:opacity-60"
                       />
+                      <label className="flex items-center gap-2 cursor-pointer pt-1">
+                        <Checkbox
+                          checked={!!form.openContract}
+                          onCheckedChange={(val) => {
+                            const open = val === true;
+                            set("openContract", open);
+                            if (open) set("contractEndDate", "");
+                          }}
+                        />
+                        <span className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                          {ar
+                            ? "عقد مفتوح (بدون تاريخ انتهاء)"
+                            : "Open-ended contract (no end date)"}
+                        </span>
+                      </label>
                     </div>
                     <div className="flex items-center text-xs text-muted-foreground pt-3 sm:pt-0">
                       <p className="leading-relaxed">
                         {" "}
-                        {ar
-                          ? "يُستخدم تلقائياً كتاريخ مغادرة الغرفة وانتهاء صلاحية كارت المفتاح عند التسكين."
-                          : "Auto-populates room check-out date & smart key card expiry date upon assignment."}
+                        {form.openContract
+                          ? ar
+                            ? "عقد مفتوح: لن يُطلب تاريخ انتهاء، ويُمنح كارت المفتاح صلاحية افتراضية سنة واحدة عند التسكين."
+                            : "Open-ended: no end date required; the smart key card gets a default 1-year validity on assignment."
+                          : ar
+                            ? "يُستخدم تلقائياً كتاريخ مغادرة الغرفة وانتهاء صلاحية كارت المفتاح عند التسكين."
+                            : "Auto-populates room check-out date & smart key card expiry date upon assignment."}
                       </p>
                     </div>
                   </div>

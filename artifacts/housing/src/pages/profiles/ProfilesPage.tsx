@@ -109,6 +109,7 @@ export function ProfilesPage() {
   const [search, setSearch] = useState("");
   const [filterDept, setFilterDept] = useState("ALL");
   const [filterStatus, setFilterStatus] = useState("ALL");
+  const [filterContract, setFilterContract] = useState("ALL");
   const [importProgress, setImportProgress] = useState(0);
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -125,7 +126,7 @@ export function ProfilesPage() {
   // Reset to page 1 when search or status changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, filterStatus, filterDept]);
+  }, [search, filterStatus, filterDept, filterContract]);
   const [resettingPasswordId, setResettingPasswordId] = useState<number | null>(
     null,
   );
@@ -143,6 +144,7 @@ export function ProfilesPage() {
     ...(search ? { search } : {}),
     ...(filterStatus !== "ALL" ? { status: filterStatus } : {}),
     ...(filterDept !== "ALL" ? { department: filterDept } : {}),
+    ...(filterContract !== "ALL" ? { contractType: filterContract } : {}),
     ...(sort ? { sortBy: sort.key, sortDir: sort.dir } : {}),
   };
 
@@ -878,6 +880,22 @@ export function ProfilesPage() {
                 </SelectItem>
               </SelectContent>
             </Select>
+            <Select value={filterContract} onValueChange={setFilterContract}>
+              <SelectTrigger className="w-full sm:w-40">
+                <SelectValue placeholder={ar ? "نوع العقد" : "Contract Type"} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">
+                  {ar ? "كل العقود" : "All Contracts"}
+                </SelectItem>
+                <SelectItem value="open">
+                  {ar ? "عقد مفتوح" : "Open-ended"}
+                </SelectItem>
+                <SelectItem value="fixed">
+                  {ar ? "محدد المدة" : "Fixed-term"}
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </CardContent>
       </Card>
@@ -948,7 +966,10 @@ export function ProfilesPage() {
             {ar ? "لا توجد ملفات شخصية" : "No profiles found"}
           </p>
           <p className="text-sm mt-1">
-            {search || filterDept !== "ALL" || filterStatus !== "ALL"
+            {search ||
+            filterDept !== "ALL" ||
+            filterStatus !== "ALL" ||
+            filterContract !== "ALL"
               ? ar
                 ? "جرب تغيير معايير البحث"
                 : "Try changing your search"

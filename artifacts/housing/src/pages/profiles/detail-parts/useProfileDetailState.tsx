@@ -22,6 +22,8 @@ import {
   Globe2,
   Shield,
   Clock,
+  Mail,
+  PhoneCall,
 } from "lucide-react";
 import { formatDate } from "@/lib/date-utils";
 import { generateHousingLetterPdf } from "@/lib/pdf-utils";
@@ -786,6 +788,16 @@ export function buildProfileDetailView(
       value: emp.phone || emp.phoneNumber,
     },
     {
+      icon: <Mail className="w-4 h-4" />,
+      label: ar ? "البريد الإلكتروني" : "Email",
+      value: emp.email || null,
+    },
+    {
+      icon: <PhoneCall className="w-4 h-4" />,
+      label: ar ? "جهة الاتصال للطوارئ" : "Emergency Contact",
+      value: emp.emergencyContact || null,
+    },
+    {
       icon: <User className="w-4 h-4" />,
       label: ar ? "الجنس" : "Gender",
       value:
@@ -869,9 +881,15 @@ export function buildProfileDetailView(
       icon: <Clock className="w-4 h-4 text-amber-500" />,
       label: ar ? "تاريخ انتهاء العقد" : "Contract End Date",
       value:
-        emp.employmentType !== "THIRD_PARTY" && emp.contractEndDate
-          ? formatDate(emp.contractEndDate)
-          : null,
+        emp.employmentType === "THIRD_PARTY"
+          ? null
+          : emp.openContract
+            ? ar
+              ? "عقد مفتوح"
+              : "Open-ended"
+            : emp.contractEndDate
+              ? formatDate(emp.contractEndDate)
+              : null,
     },
     {
       icon: <MapPin className="w-4 h-4" />,

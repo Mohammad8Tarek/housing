@@ -782,6 +782,10 @@ export const TENANT_MIGRATIONS: Migration[] = [
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS contract_end_date TEXT",
   },
   {
+    name: "profiles.open_contract",
+    q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS open_contract BOOLEAN NOT NULL DEFAULT FALSE",
+  },
+  {
     name: "profiles.id_documents",
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_documents JSONB DEFAULT '[]'::jsonb",
   },

@@ -108,6 +108,15 @@ router.get(
       conditions.push(sql`upper(${profilesTable.status}) != 'TRANSFERRED'`);
     }
 
+    // Contract-type filter (عقد مفتوح / محدد المدة) — lets the user pull up all
+    // open-ended contracts for follow-up, or only fixed-term ones.
+    const contractType = String(req.query.contractType || "").toLowerCase();
+    if (contractType === "open") {
+      conditions.push(eq(profilesTable.openContract, true));
+    } else if (contractType === "fixed") {
+      conditions.push(eq(profilesTable.openContract, false));
+    }
+
     const { profiles, total } = await withTenant(
       propertyId,
       async (tenantDb) => {
@@ -590,6 +599,8 @@ router.get(
     const parsedResult = GetProfileResponse.safeParse(safeProfile);
     const parsed = {
       ...(parsedResult.success ? parsedResult.data : safeProfile),
+      // GetProfileResponse has no openContract field; re-attach after parse.
+      openContract: profile.openContract ?? false,
       photoUrl: photoRows?.photoUrl ?? null,
       idDocuments: docRows.map((d) => ({
         id: d.id,

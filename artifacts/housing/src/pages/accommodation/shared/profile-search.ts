@@ -24,6 +24,7 @@ export type ProfileResult = {
   employmentType?: string | null;
   companyName?: string | null;
   contractEndDate?: string | null;
+  openContract?: boolean | null;
   accommodationRoom?: string | null;
   accommodationRoomType?: string | null;
   accommodationBuilding?: string | null;

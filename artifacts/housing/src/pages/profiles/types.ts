@@ -23,7 +23,10 @@ export type ProfileForm = {
   dateOfBirth: string;
   employmentType: string;
   companyName: string;
+  email?: string;
+  emergencyContact?: string;
   contractEndDate?: string;
+  openContract?: boolean;
   idDocuments?: { fileName: string; fileType: string; fileData: string }[];
 };
 
@@ -52,7 +55,10 @@ export const EMPTY_FORM: ProfileForm = {
   dateOfBirth: "",
   employmentType: "INTERNAL",
   companyName: "",
+  email: "",
+  emergencyContact: "",
   contractEndDate: "",
+  openContract: false,
   idDocuments: [],
 };
 
@@ -80,7 +86,10 @@ export type EditEmpForm = {
   dateOfBirth: string;
   employmentType: string;
   companyName: string;
+  email?: string;
+  emergencyContact?: string;
   contractEndDate?: string;
+  openContract?: boolean;
   idDocuments?: {
     id?: number;
     fileName: string;

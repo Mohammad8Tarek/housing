@@ -159,7 +159,11 @@ export function processProfiles(ctx: ReportProcessorContext): any[] {
               ? "الفندق"
               : "Hotel"),
         hireDate: formatDate(e.hireDate, "—"),
-        contractEndDate: formatDate(e.contractEndDate, "—"),
+        contractEndDate: e.openContract
+          ? ar
+            ? "عقد مفتوح"
+            : "Open-ended"
+          : formatDate(e.contractEndDate, "—"),
         address: e.address || "—",
         email: e.email || "—",
         emergencyContact: e.emergencyContact || "—",
@@ -241,7 +245,11 @@ export function processExpiringContracts(ctx: ReportProcessorContext): any[] {
         phone: p.phone || "—",
         department: getProfileDisplayDepartment(p, ar) || "—",
         jobTitle: getProfileDisplayJobTitle(p, ar) || "—",
-        contractEndDate: formatDate(p.contractEndDate, "—"),
+        contractEndDate: p.openContract
+          ? ar
+            ? "عقد مفتوح"
+            : "Open-ended"
+          : formatDate(p.contractEndDate, "—"),
         daysRemaining: diffDays,
         expStatus:
           diffDays < 0
