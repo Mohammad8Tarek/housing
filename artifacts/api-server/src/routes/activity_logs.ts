@@ -1,7 +1,7 @@
 import { reportPropertyCondition } from "../lib/report-property-scope.js";
 import { Router } from "express";
 import { db, activityLogsTable, propertiesTable } from "@workspace/db";
-import { eq, desc, or, and, SQL, sql } from "drizzle-orm";
+import { eq, desc, and, SQL, sql } from "drizzle-orm";
 import { requirePermission } from "../middlewares/permissions.js";
 import { getTenantId } from "../lib/request-utils.js";
 import { validate } from "../middlewares/validate.js";
@@ -56,13 +56,12 @@ router.get(
           conditions.push(eq(activityLogsTable.module, moduleFilter));
         }
 
+        // `action` filters the SPECIFIC event (action column) only; the
+        // category lives in `actionType` and is filtered separately, so the two
+        // never overlap. (The UI now filters by category + search; this stays
+        // for API/back-compat callers that pass an exact action.)
         if (actionFilter && actionFilter !== "all") {
-          conditions.push(
-            or(
-              eq(activityLogsTable.action, actionFilter),
-              eq(activityLogsTable.actionType, actionFilter),
-            )!,
-          );
+          conditions.push(eq(activityLogsTable.action, actionFilter));
         }
 
         if (actionTypeFilter && actionTypeFilter !== "all") {
@@ -404,12 +403,7 @@ router.get(
         base.push(eq(activityLogsTable.module, moduleFilter));
       }
       if (actionFilter && actionFilter !== "all") {
-        base.push(
-          or(
-            eq(activityLogsTable.action, actionFilter),
-            eq(activityLogsTable.actionType, actionFilter),
-          )!,
-        );
+        base.push(eq(activityLogsTable.action, actionFilter));
       }
       if (actionTypeFilter && actionTypeFilter !== "all") {
         base.push(
@@ -453,10 +447,13 @@ router.get(
         ...base,
         sql`UPPER(${activityLogsTable.actionType}) = 'DELETE' OR UPPER(${activityLogsTable.action}) LIKE '%DELETE%'`,
       );
-      const securityWhere = and(
-        ...base,
-        sql`LOWER(${activityLogsTable.severity}) IN ('warning','high','critical','error') OR UPPER(${activityLogsTable.actionType}) IN ('LOGIN_FAILED','SECURITY','ACCOUNT_LOCKED','LOGIN_BLOCKED_LOCKED')`,
-      );
+      // One definition of "security event", used everywhere so the numbers are
+      // consistent: an alert-level severity, OR the SECURITY category (login
+      // failures, lockouts, 2FA, password resets… are logged with
+      // actionType='SECURITY' and action = the specific event). The whole OR is
+      // parenthesised so it composes with the other ANDed conditions.
+      const securityPredicate = sql`(LOWER(${activityLogsTable.severity}) IN ('warning','high','critical','error') OR UPPER(${activityLogsTable.actionType}) = 'SECURITY')`;
+      const securityWhere = and(...base, securityPredicate);
 
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
@@ -467,7 +464,7 @@ router.get(
       const securityTodayWhere = and(
         ...base,
         sql`${activityLogsTable.timestamp} >= ${todayStart}`,
-        sql`LOWER(${activityLogsTable.severity}) IN ('warning','high','critical')`,
+        securityPredicate,
       );
 
       const [
