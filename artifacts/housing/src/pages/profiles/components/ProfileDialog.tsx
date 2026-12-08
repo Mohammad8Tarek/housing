@@ -184,6 +184,7 @@ export function ProfileDialog({
   });
 
   const [fullArabicInput, setFullArabicInput] = useState("");
+  const [fullEnglishInput, setFullEnglishInput] = useState("");
   const [isManualDept, setIsManualDept] = useState(false);
   const [isManualJobTitle, setIsManualJobTitle] = useState(false);
 
@@ -211,31 +212,34 @@ export function ProfileDialog({
       thirdName: tnEn,
       fourthName: foEn,
     }));
+    setFullEnglishInput([fnEn, lnEn, tnEn, foEn].filter(Boolean).join(" "));
   };
 
-  const handleNameChange = (
-    field: "firstName" | "lastName" | "thirdName" | "fourthName",
-    value: string,
-    lang: "en" | "ar",
-  ) => {
-    const enKey = field;
-    const arKey = `${field}Ar` as keyof ProfileForm;
+  const handleFullEnglishNameChange = (val: string) => {
+    setFullEnglishInput(val);
+    const parts = splitCompoundName(val, false);
+    const p1 = parts.first;
+    const p2 = parts.second;
+    const p3 = parts.third;
+    const p4 = parts.fourth;
 
-    if (lang === "en") {
-      set(field, value);
-      setManuallyEditedEn((prev) => ({ ...prev, [field]: true }));
-      if (!manuallyEditedAr[field]) {
-        const transliterated = transliterateToken(value, "ar");
-        set(arKey, transliterated);
-      }
-    } else {
-      set(arKey, value);
-      setManuallyEditedAr((prev) => ({ ...prev, [field]: true }));
-      if (!manuallyEditedEn[field]) {
-        const transliterated = transliterateToken(value, "en");
-        set(enKey, transliterated);
-      }
-    }
+    const fnAr = p1 ? transliterateToken(p1, "ar") : "";
+    const lnAr = p2 ? transliterateToken(p2, "ar") : "";
+    const tnAr = p3 ? transliterateToken(p3, "ar") : "";
+    const foAr = p4 ? transliterateToken(p4, "ar") : "";
+
+    setForm((prev) => ({
+      ...prev,
+      firstName: p1,
+      lastName: p2,
+      thirdName: p3,
+      fourthName: p4,
+      firstNameAr: fnAr,
+      lastNameAr: lnAr,
+      thirdNameAr: tnAr,
+      fourthNameAr: foAr,
+    }));
+    setFullArabicInput([fnAr, lnAr, tnAr, foAr].filter(Boolean).join(" "));
   };
 
   const handleAutoTranslateNames = () => {
@@ -297,6 +301,8 @@ export function ProfileDialog({
       setErrors({});
       setPhotoPreview(null);
       setPhotoData(null);
+      setFullArabicInput("");
+      setFullEnglishInput("");
       setManuallyEditedAr({
         firstName: false,
         lastName: false,
@@ -429,6 +435,18 @@ export function ProfileDialog({
         .join(" ");
       if (fullArName) {
         setFullArabicInput(fullArName);
+      }
+
+      const fullEnName = [
+        emp.firstName,
+        emp.lastName,
+        emp.thirdName,
+        emp.fourthName,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      if (fullEnName) {
+        setFullEnglishInput(fullEnName);
       }
 
       setForm((prev) => ({
@@ -829,166 +847,58 @@ export function ProfileDialog({
                   </Button>
                 </div>
 
-                {/* Full Arabic Name Single-Field Entry with Auto Transliteration */}
-                <div className="bg-primary/5 border border-primary/20 rounded-lg p-3 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold text-primary flex items-center gap-1.5">
-                      {ar
-                        ? "إدخال الاسم الرباعي كاملاً بالعربية (ترجمة وتوزيع فوري للإنجليزية)"
-                        : "Full Arabic Name (Instant Auto-Translate to English)"}
-                    </Label>
-                    <span className="text-[10px] text-muted-foreground">
-                      {ar
-                        ? "اكتب أو الصق الاسم كاملاً وسيتم توزيعه وترجمته تلقائياً"
-                        : "Type or paste full Arabic name to auto-fill both languages"}
-                    </span>
+                {/* Full name — one field per language. Typing in either one
+                    splits into the stored parts and auto-transliterates the other. */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block" />
+                      {ar ? "الاسم بالكامل (إنجليزي)" : "Full Name (English)"}
+                    </div>
+                    <Input
+                      value={fullEnglishInput}
+                      onChange={(e) =>
+                        handleFullEnglishNameChange(e.target.value)
+                      }
+                      placeholder="e.g. Mohamed Tarek Ahmed Mahmoud"
+                      dir="ltr"
+                      className={
+                        errors.firstName || errors.lastName
+                          ? "border-destructive h-9 font-medium"
+                          : "h-9 font-medium"
+                      }
+                    />
                   </div>
-                  <Input
-                    value={fullArabicInput}
-                    onChange={(e) => handleFullArabicNameChange(e.target.value)}
-                    placeholder={
-                      ar
-                        ? "اكتب الاسم الرباعي كاملاً هنا (مثال: محمد طارق أحمد محمود)..."
-                        : "Type full Arabic name here..."
-                    }
-                    dir="rtl"
-                    className="h-9 bg-background border-primary/30 font-medium"
-                  />
-                </div>
-
-                {/* English Names */}
-                <div>
-                  <div className="text-[11px] font-semibold text-muted-foreground mb-1.5 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block" />
-                    {ar
-                      ? "الاسم باللغة الإنجليزية (English Name)"
-                      : "English Name (Passport / System)"}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                    <FormRow label={ar ? "الاسم الأول *" : "First Name *"}>
-                      <Input
-                        value={form.firstName}
-                        onChange={(e) =>
-                          handleNameChange("firstName", e.target.value, "en")
-                        }
-                        placeholder="e.g. Mohamed"
-                        dir="ltr"
-                        className={
-                          errors.firstName ? "border-destructive h-9" : "h-9"
-                        }
-                      />
-                      {errors.firstName && (
-                        <p className="text-xs text-destructive">
-                          {errors.firstName}
-                        </p>
-                      )}
-                    </FormRow>
-                    <FormRow label={ar ? "الاسم الثاني *" : "Second Name *"}>
-                      <Input
-                        value={form.lastName}
-                        onChange={(e) =>
-                          handleNameChange("lastName", e.target.value, "en")
-                        }
-                        placeholder="e.g. Ahmed"
-                        dir="ltr"
-                        className={
-                          errors.lastName ? "border-destructive h-9" : "h-9"
-                        }
-                      />
-                      {errors.lastName && (
-                        <p className="text-xs text-destructive">
-                          {errors.lastName}
-                        </p>
-                      )}
-                    </FormRow>
-                    <FormRow label={ar ? "الاسم الثالث" : "Third Name"}>
-                      <Input
-                        value={form.thirdName}
-                        onChange={(e) =>
-                          handleNameChange("thirdName", e.target.value, "en")
-                        }
-                        placeholder="e.g. Mahmoud"
-                        dir="ltr"
-                        className="h-9"
-                      />
-                    </FormRow>
-                    <FormRow label={ar ? "الاسم الرابع" : "Fourth Name"}>
-                      <Input
-                        value={form.fourthName}
-                        onChange={(e) =>
-                          handleNameChange("fourthName", e.target.value, "en")
-                        }
-                        placeholder="e.g. Ali"
-                        dir="ltr"
-                        className="h-9"
-                      />
-                    </FormRow>
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                      {ar ? "الاسم بالكامل (عربي)" : "Full Name (Arabic)"}
+                    </div>
+                    <Input
+                      value={fullArabicInput}
+                      onChange={(e) =>
+                        handleFullArabicNameChange(e.target.value)
+                      }
+                      placeholder={
+                        ar
+                          ? "مثال: محمد طارق أحمد محمود"
+                          : "e.g. محمد طارق أحمد محمود"
+                      }
+                      dir="rtl"
+                      className="h-9 font-medium"
+                    />
                   </div>
                 </div>
-
-                {/* Arabic Names */}
-                <div>
-                  <div className="text-[11px] font-semibold text-muted-foreground mb-1.5 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-                    {ar
-                      ? "الاسم باللغة العربية (Arabic Name)"
-                      : "Arabic Name (Official ID)"}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                    <FormRow
-                      label={ar ? "الاسم الأول (عربي)" : "First Name (Ar)"}
-                    >
-                      <Input
-                        value={form.firstNameAr || ""}
-                        onChange={(e) =>
-                          handleNameChange("firstName", e.target.value, "ar")
-                        }
-                        placeholder="مثال: محمد"
-                        dir="rtl"
-                        className="h-9"
-                      />
-                    </FormRow>
-                    <FormRow
-                      label={ar ? "الاسم الثاني (عربي)" : "Second Name (Ar)"}
-                    >
-                      <Input
-                        value={form.lastNameAr || ""}
-                        onChange={(e) =>
-                          handleNameChange("lastName", e.target.value, "ar")
-                        }
-                        placeholder="مثال: أحمد"
-                        dir="rtl"
-                        className="h-9"
-                      />
-                    </FormRow>
-                    <FormRow
-                      label={ar ? "الاسم الثالث (عربي)" : "Third Name (Ar)"}
-                    >
-                      <Input
-                        value={form.thirdNameAr || ""}
-                        onChange={(e) =>
-                          handleNameChange("thirdName", e.target.value, "ar")
-                        }
-                        placeholder="مثال: محمود"
-                        dir="rtl"
-                        className="h-9"
-                      />
-                    </FormRow>
-                    <FormRow
-                      label={ar ? "الاسم الرابع (عربي)" : "Fourth Name (Ar)"}
-                    >
-                      <Input
-                        value={form.fourthNameAr || ""}
-                        onChange={(e) =>
-                          handleNameChange("fourthName", e.target.value, "ar")
-                        }
-                        placeholder="مثال: علي"
-                        dir="rtl"
-                        className="h-9"
-                      />
-                    </FormRow>
-                  </div>
-                </div>
+                {(errors.firstName || errors.lastName) && (
+                  <p className="text-xs text-destructive">
+                    {errors.firstName || errors.lastName}
+                  </p>
+                )}
+                <p className="text-[10px] text-muted-foreground">
+                  {ar
+                    ? "اكتب الاسم رباعياً في خانة واحدة — يُقسَّم ويُترجم للغة الأخرى تلقائياً."
+                    : "Type the full four-part name in one field — it is split and transliterated to the other language automatically."}
+                </p>
               </div>
 
               {/* Nationality, Phone, Gender, DOB */}
