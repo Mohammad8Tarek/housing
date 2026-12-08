@@ -4,6 +4,7 @@ import {
   serial,
   integer,
   timestamp,
+  boolean,
   index,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -45,6 +46,9 @@ export const profilesTable = pgTable(
     vacationEndDate: text("vacation_end_date"),
     vacationNotes: text("vacation_notes").default(""),
     contractEndDate: text("contract_end_date"),
+    // Open-ended contract (عقد مفتوح): no fixed end date by design. When true,
+    // contractEndDate is expected to be null and expiry alerts skip this profile.
+    openContract: boolean("open_contract").notNull().default(false),
     previousProfileId: text("previous_profile_id").default(""),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

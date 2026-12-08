@@ -24,6 +24,7 @@ export type ProfileForm = {
   employmentType: string;
   companyName: string;
   contractEndDate?: string;
+  openContract?: boolean;
   idDocuments?: { fileName: string; fileType: string; fileData: string }[];
 };
 
@@ -53,6 +54,7 @@ export const EMPTY_FORM: ProfileForm = {
   employmentType: "INTERNAL",
   companyName: "",
   contractEndDate: "",
+  openContract: false,
   idDocuments: [],
 };
 
@@ -81,6 +83,7 @@ export type EditEmpForm = {
   employmentType: string;
   companyName: string;
   contractEndDate?: string;
+  openContract?: boolean;
   idDocuments?: {
     id?: number;
     fileName: string;

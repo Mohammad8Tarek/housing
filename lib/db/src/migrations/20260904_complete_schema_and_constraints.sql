@@ -1311,6 +1311,7 @@ BEGIN
       "employment_type" TEXT DEFAULT 'INTERNAL'::text,
       "company_name" TEXT,
       "contract_end_date" TEXT,
+      "open_contract" BOOLEAN NOT NULL DEFAULT FALSE,
       "id_documents" JSONB DEFAULT '[]'::jsonb,
       "previous_profile_id" TEXT DEFAULT ''::text
     );
@@ -1350,6 +1351,7 @@ BEGIN
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "employment_type" TEXT DEFAULT 'INTERNAL'::text;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "company_name" TEXT;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "contract_end_date" TEXT;
+    ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "open_contract" BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "id_documents" JSONB DEFAULT '[]'::jsonb;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "previous_profile_id" TEXT DEFAULT ''::text;
 

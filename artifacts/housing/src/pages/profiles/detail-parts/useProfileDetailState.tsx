@@ -869,9 +869,15 @@ export function buildProfileDetailView(
       icon: <Clock className="w-4 h-4 text-amber-500" />,
       label: ar ? "تاريخ انتهاء العقد" : "Contract End Date",
       value:
-        emp.employmentType !== "THIRD_PARTY" && emp.contractEndDate
-          ? formatDate(emp.contractEndDate)
-          : null,
+        emp.employmentType === "THIRD_PARTY"
+          ? null
+          : emp.openContract
+            ? ar
+              ? "عقد مفتوح"
+              : "Open-ended"
+            : emp.contractEndDate
+              ? formatDate(emp.contractEndDate)
+              : null,
     },
     {
       icon: <MapPin className="w-4 h-4" />,

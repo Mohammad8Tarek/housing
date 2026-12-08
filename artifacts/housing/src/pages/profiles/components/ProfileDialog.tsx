@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -1076,15 +1077,35 @@ export function ProfileDialog({
                       <DateInput
                         value={form.contractEndDate || ""}
                         onChange={(iso) => set("contractEndDate", iso)}
-                        className="bg-background border-amber-300 dark:border-amber-700 h-9"
+                        disabled={!!form.openContract}
+                        className="bg-background border-amber-300 dark:border-amber-700 h-9 disabled:opacity-60"
                       />
+                      <label className="flex items-center gap-2 cursor-pointer pt-1">
+                        <Checkbox
+                          checked={!!form.openContract}
+                          onCheckedChange={(val) => {
+                            const open = val === true;
+                            set("openContract", open);
+                            if (open) set("contractEndDate", "");
+                          }}
+                        />
+                        <span className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                          {ar
+                            ? "عقد مفتوح (بدون تاريخ انتهاء)"
+                            : "Open-ended contract (no end date)"}
+                        </span>
+                      </label>
                     </div>
                     <div className="flex items-center text-xs text-muted-foreground pt-3 sm:pt-0">
                       <p className="leading-relaxed">
                         {" "}
-                        {ar
-                          ? "يُستخدم تلقائياً كتاريخ مغادرة الغرفة وانتهاء صلاحية كارت المفتاح عند التسكين."
-                          : "Auto-populates room check-out date & smart key card expiry date upon assignment."}
+                        {form.openContract
+                          ? ar
+                            ? "عقد مفتوح: لن يُطلب تاريخ انتهاء، ويُمنح كارت المفتاح صلاحية افتراضية سنة واحدة عند التسكين."
+                            : "Open-ended: no end date required; the smart key card gets a default 1-year validity on assignment."
+                          : ar
+                            ? "يُستخدم تلقائياً كتاريخ مغادرة الغرفة وانتهاء صلاحية كارت المفتاح عند التسكين."
+                            : "Auto-populates room check-out date & smart key card expiry date upon assignment."}
                       </p>
                     </div>
                   </div>
@@ -1542,8 +1563,12 @@ export function ProfileDialog({
                       form.employmentType === "THIRD_PARTY"
                         ? form.level.trim() || "طرف ثالث"
                         : form.level.trim() || "عامل",
-                    contractEndDate:
+                    openContract:
                       form.employmentType === "THIRD_PARTY"
+                        ? false
+                        : !!form.openContract,
+                    contractEndDate:
+                      form.employmentType === "THIRD_PARTY" || form.openContract
                         ? ""
                         : form.contractEndDate?.trim() || "",
                     dateOfBirth: form.dateOfBirth?.trim() || "",

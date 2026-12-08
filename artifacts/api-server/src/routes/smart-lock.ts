@@ -28,6 +28,15 @@ import {
 } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
 
+// Open-ended contracts (عقد مفتوح) have no end date, so a card issued for them
+// would otherwise never expire. Give it a bounded default validity instead.
+const OPEN_CONTRACT_CARD_MONTHS = 12;
+function openContractCardExpiry(): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() + OPEN_CONTRACT_CARD_MONTHS);
+  return d.toISOString().split("T")[0];
+}
+
 const router = Router();
 
 type HotekCardData = {
@@ -603,17 +612,21 @@ router.post(
               return dbTx
                 .select({
                   contractEndDate: profilesTable.contractEndDate,
+                  openContract: profilesTable.openContract,
                   employmentType: profilesTable.employmentType,
                 })
                 .from(profilesTable)
                 .where(eq(profilesTable.id, asgn.profileId))
                 .limit(1);
             });
-            if (
-              prof?.contractEndDate &&
-              prof.employmentType !== "THIRD_PARTY"
-            ) {
-              checkOut = prof.contractEndDate;
+            if (prof && prof.employmentType !== "THIRD_PARTY") {
+              if (prof.contractEndDate) {
+                checkOut = prof.contractEndDate;
+              } else if (prof.openContract) {
+                // عقد مفتوح: no end date — use a bounded default so the card
+                // still gets an expiry rather than being issued open-ended.
+                checkOut = openContractCardExpiry();
+              }
             }
           }
         }
@@ -624,14 +637,20 @@ router.post(
           return dbTx
             .select({
               contractEndDate: profilesTable.contractEndDate,
+              openContract: profilesTable.openContract,
               employmentType: profilesTable.employmentType,
             })
             .from(profilesTable)
             .where(eq(profilesTable.id, parsed.data.profileId!))
             .limit(1);
         });
-        if (prof?.contractEndDate && prof.employmentType !== "THIRD_PARTY") {
-          checkOut = prof.contractEndDate;
+        if (prof && prof.employmentType !== "THIRD_PARTY") {
+          if (prof.contractEndDate) {
+            checkOut = prof.contractEndDate;
+          } else if (prof.openContract) {
+            // عقد مفتوح: bounded default validity instead of a never-expiring card.
+            checkOut = openContractCardExpiry();
+          }
         }
       }
 

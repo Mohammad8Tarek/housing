@@ -200,6 +200,7 @@ router.patch(
           "vacationEndDate",
           "vacationNotes",
           "contractEndDate",
+          "openContract",
         ];
 
         const cleanProfileData: Record<string, any> = {};
@@ -208,6 +209,19 @@ router.patch(
             cleanProfileData[col] = (parsed.data as any)[col];
           }
         }
+        // Open-ended contract: coerce to a real boolean and keep it mutually
+        // exclusive with a concrete end date.
+        if ("openContract" in cleanProfileData) {
+          cleanProfileData.openContract =
+            cleanProfileData.openContract === true ||
+            cleanProfileData.openContract === "true" ||
+            cleanProfileData.openContract === 1 ||
+            cleanProfileData.openContract === "1";
+          if (cleanProfileData.openContract)
+            cleanProfileData.contractEndDate = null;
+        }
+        if (cleanProfileData.contractEndDate === "")
+          cleanProfileData.contractEndDate = null;
 
         // Dual-Layer RBAC & Data Integrity: Level cannot be manually modified — it is pulled direct from HR / job title lookup
         if (existing.employmentType !== "THIRD_PARTY" && existing.level) {

@@ -57,6 +57,14 @@ router.post(
       if (!req.body.hireDate)
         req.body.hireDate = new Date().toISOString().split("T")[0];
       if (req.body.contractEndDate === "") req.body.contractEndDate = null;
+      // Open-ended contract (عقد مفتوح): normalize the flag and, when set,
+      // clear any end date so the two can never disagree.
+      req.body.openContract =
+        req.body.openContract === true ||
+        req.body.openContract === "true" ||
+        req.body.openContract === 1 ||
+        req.body.openContract === "1";
+      if (req.body.openContract) req.body.contractEndDate = null;
       if (req.body.dateOfBirth === "") delete req.body.dateOfBirth;
       // Arabic-primary input: fill any missing English name part by
       // transliterating the Arabic (never copy raw Arabic into the English
@@ -91,6 +99,9 @@ router.post(
       const val = (req.body as Record<string, unknown>)?.[key];
       if (typeof val === "string" && val.trim()) preservedBilingual[key] = val;
     }
+    // openContract is a boolean and also absent from CreateProfileBody, so it
+    // is stripped by safeParse too — carry it through explicitly.
+    preservedBilingual.openContract = req.body?.openContract === true;
 
     const parsed = CreateProfileBody.safeParse(req.body);
     if (!parsed.success) {
@@ -203,9 +214,15 @@ router.post(
       gender: profile.gender ?? "M",
     };
     const createdParse = GetProfileResponse.safeParse(safeCreated);
-    res
-      .status(201)
-      .json(createdParse.success ? createdParse.data : safeCreated);
+    // GetProfileResponse has no openContract field, so re-attach it after parse.
+    res.status(201).json(
+      createdParse.success
+        ? {
+            ...createdParse.data,
+            openContract: profile.openContract ?? false,
+          }
+        : safeCreated,
+    );
   },
 );
 
