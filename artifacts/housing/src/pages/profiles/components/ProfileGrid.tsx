@@ -76,59 +76,15 @@ export function ProfileGrid({
                 {ar ? "معلومات شخصية" : "Personal Information"}
               </h4>
               <div className="grid grid-cols-2 gap-y-2 gap-x-2 text-sm">
-                <div>
+                <div className="col-span-2">
                   <span className="text-[10px] text-muted-foreground block mb-0.5">
-                    {ar ? "الاسم الأول" : "First Name"}
+                    {ar ? "الاسم بالكامل" : "Full Name"}
                   </span>
                   <span
                     className="font-medium truncate block text-xs"
-                    title={
-                      ar ? emp.firstNameAr || emp.firstName : emp.firstName
-                    }
+                    title={getProfileDisplayName(emp, ar)}
                   >
-                    {(ar ? emp.firstNameAr || emp.firstName : emp.firstName) ||
-                      "—"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground block mb-0.5">
-                    {ar ? "الاسم الثاني" : "Second Name"}
-                  </span>
-                  <span
-                    className="font-medium truncate block text-xs"
-                    title={ar ? emp.lastNameAr || emp.lastName : emp.lastName}
-                  >
-                    {(ar ? emp.lastNameAr || emp.lastName : emp.lastName) ||
-                      "—"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground block mb-0.5">
-                    {ar ? "الاسم الثالث" : "Third Name"}
-                  </span>
-                  <span
-                    className="font-medium truncate block text-xs"
-                    title={
-                      ar ? emp.thirdNameAr || emp.thirdName : emp.thirdName
-                    }
-                  >
-                    {(ar ? emp.thirdNameAr || emp.thirdName : emp.thirdName) ||
-                      "—"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground block mb-0.5">
-                    {ar ? "الاسم الرابع" : "Fourth Name"}
-                  </span>
-                  <span
-                    className="font-medium truncate block text-xs"
-                    title={
-                      ar ? emp.fourthNameAr || emp.fourthName : emp.fourthName
-                    }
-                  >
-                    {(ar
-                      ? emp.fourthNameAr || emp.fourthName
-                      : emp.fourthName) || "—"}
+                    {getProfileDisplayName(emp, ar) || "—"}
                   </span>
                 </div>
                 <div>

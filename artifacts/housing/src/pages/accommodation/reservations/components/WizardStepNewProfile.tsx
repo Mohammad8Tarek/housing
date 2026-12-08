@@ -1,4 +1,6 @@
 import type { ChangeEvent, RefObject } from "react";
+import { useState } from "react";
+import { splitCompoundName } from "@/lib/bilingual-name-engine";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
@@ -57,6 +59,24 @@ export function WizardStepNewProfile({
   resHasDuplicates,
   setStep,
 }: WizardStepNewProfileProps) {
+  const [fullName, setFullName] = useState(() =>
+    [newForm.firstName, newForm.lastName, newForm.thirdName, newForm.fourthName]
+      .filter(Boolean)
+      .join(" "),
+  );
+
+  const handleFullNameChange = (val: string) => {
+    setFullName(val);
+    const parts = splitCompoundName(val, false);
+    setNewForm((f) => ({
+      ...f,
+      firstName: parts.first,
+      lastName: parts.second,
+      thirdName: parts.third,
+      fourthName: parts.fourth,
+    }));
+  };
+
   return (
     <div className="space-y-5 py-2">
       {/* Photo Picker */}
@@ -148,53 +168,23 @@ export function WizardStepNewProfile({
               </div>
             )}
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 sm:col-span-3">
             <Label className="text-xs">
-              {ar ? "الاسم الأول *" : "First Name *"}
+              {ar ? "الاسم بالكامل *" : "Full Name *"}
             </Label>
             <Input
-              value={newForm.firstName}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, firstName: e.target.value }))
-              }
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">
-              {ar ? "الاسم الثاني *" : "Second Name *"}
-            </Label>
-            <Input
-              value={newForm.lastName}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, lastName: e.target.value }))
-              }
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-xs">
-              {ar ? "الاسم الثالث" : "Third Name"}
-            </Label>
-            <Input
-              value={newForm.thirdName}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, thirdName: e.target.value }))
+              value={fullName}
+              onChange={(e) => handleFullNameChange(e.target.value)}
+              placeholder={
+                ar
+                  ? "اكتب الاسم رباعياً (مثال: محمد طارق أحمد محمود)"
+                  : "e.g. Mohamed Tarek Ahmed Mahmoud"
               }
             />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <div className="space-y-1.5">
-            <Label className="text-xs">
-              {ar ? "الاسم الرابع" : "Fourth Name"}
-            </Label>
-            <Input
-              value={newForm.fourthName}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, fourthName: e.target.value }))
-              }
-            />
-          </div>
           <div className="space-y-1.5">
             <Label className="text-xs">
               {ar ? "رقم الهوية / الإقامة *" : "National ID *"}
