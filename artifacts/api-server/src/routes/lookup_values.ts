@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { withTenant, lookupValuesTable } from "@workspace/db";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getTenantId } from "../lib/request-utils.js";
 import {
   requireAuth,
@@ -20,6 +20,36 @@ import { logger } from "../lib/logger.js";
 
 const router: Router = Router();
 
+// ─── Reference-data cache (Perf Rule 4) ──────────────────────────────────────
+// Lookup values are reference data read on nearly every screen (dropdowns), yet
+// they change rarely and only through the write paths in this file. Cache the
+// full per-property row set with a TTL and invalidate on every write, so the
+// hot read path serves from memory instead of re-querying each request.
+const LOOKUP_TTL_MS = 5 * 60_000;
+const lookupCache = new Map<
+  number,
+  { at: number; rows: (typeof lookupValuesTable.$inferSelect)[] }
+>();
+
+async function loadLookupValues(
+  propertyId: number,
+): Promise<(typeof lookupValuesTable.$inferSelect)[]> {
+  const hit = lookupCache.get(propertyId);
+  if (hit && Date.now() - hit.at < LOOKUP_TTL_MS) return hit.rows;
+  const rows = await withTenant(propertyId, (tenantDb) =>
+    tenantDb
+      .select()
+      .from(lookupValuesTable)
+      .orderBy(lookupValuesTable.sortOrder, lookupValuesTable.value),
+  );
+  lookupCache.set(propertyId, { at: Date.now(), rows });
+  return rows;
+}
+
+function invalidateLookupValues(propertyId: number): void {
+  lookupCache.delete(propertyId);
+}
+
 // ─── GET /lookup-values & /lookup_values ─────────────────────────────────────
 router.get(
   ["/lookup-values", "/lookup_values"],
@@ -33,18 +63,8 @@ router.get(
       return;
     }
 
-    const values = await withTenant(propertyId, async (tenantDb) => {
-      const conditions: any[] = [];
-      if (category) conditions.push(eq(lookupValuesTable.category, category));
-
-      let results = await tenantDb
-        .select()
-        .from(lookupValuesTable)
-        .where(conditions.length ? and(...conditions) : undefined)
-        .orderBy(lookupValuesTable.sortOrder, lookupValuesTable.value);
-
-      return results;
-    });
+    const all = await loadLookupValues(propertyId);
+    const values = category ? all.filter((v) => v.category === category) : all;
 
     res.json(values.map((v) => ({ ...v, propertyId })));
   },
@@ -94,6 +114,7 @@ router.post(
         .returning();
     });
 
+    invalidateLookupValues(propertyId);
     broadcastToProperty(propertyId, { module: "settings", action: "updated" });
     res.status(201).json({ ...created, propertyId });
   },
@@ -240,6 +261,7 @@ router.post(
         };
       });
 
+      invalidateLookupValues(propertyId);
       broadcastToProperty(propertyId, {
         module: "settings",
         action: "updated",
@@ -320,6 +342,7 @@ router.patch(
       return;
     }
 
+    invalidateLookupValues(propertyId);
     broadcastToProperty(propertyId, { module: "settings", action: "updated" });
     res.json({ ...updated, propertyId });
   },
@@ -353,6 +376,7 @@ router.delete(
         .where(eq(lookupValuesTable.id, id));
     });
 
+    invalidateLookupValues(propertyId);
     broadcastToProperty(propertyId, { module: "settings", action: "updated" });
     res.sendStatus(204);
   },

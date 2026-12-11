@@ -1665,4 +1665,24 @@ We wish you a safe trip and a pleasant stay! ✨';`,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );`,
   },
+  {
+    // Perf: maintenance/housekeeping lists always filter by category.
+    name: "idx_maintenance_category",
+    q: "CREATE INDEX IF NOT EXISTS idx_maintenance_category ON maintenance(category)",
+  },
+  {
+    // Perf: audit-trail-per-entity view filters entity_type + entity_id.
+    name: "idx_activity_logs_entity",
+    q: "CREATE INDEX IF NOT EXISTS idx_activity_logs_entity ON activity_logs(entity_type, entity_id)",
+  },
+  {
+    // Perf: reservations list JOINs profiles on profile_code + dup check.
+    name: "idx_reservations_profile_code",
+    q: "CREATE INDEX IF NOT EXISTS idx_reservations_profile_code ON reservations(profile_code)",
+  },
+  {
+    // Perf: reservations list JOINs profiles on national id + dup check.
+    name: "idx_reservations_guest_id_card_number",
+    q: "CREATE INDEX IF NOT EXISTS idx_reservations_guest_id_card_number ON reservations(guest_id_card_number)",
+  },
 ];

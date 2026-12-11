@@ -43,6 +43,8 @@ export const reservationsTable = pgTable(
     index("idx_reservations_room_id").on(table.roomId),
     index("idx_reservations_status").on(table.status),
     index("idx_reservations_check_in_date").on(table.checkInDate),
+    index("idx_reservations_profile_code").on(table.profileCode),
+    index("idx_reservations_guest_id_card_number").on(table.guestIdCardNumber),
   ],
 );
 

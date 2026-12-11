@@ -1692,6 +1692,7 @@ BEGIN
     ALTER TABLE "room_keys" ADD COLUMN IF NOT EXISTS "revoked_by" INTEGER;
     ALTER TABLE "room_keys" ADD COLUMN IF NOT EXISTS "status" TEXT DEFAULT 'active'::text;
     ALTER TABLE "room_keys" ADD COLUMN IF NOT EXISTS "notes" TEXT;
+    CREATE INDEX IF NOT EXISTS idx_room_keys_lock_id ON room_keys(lock_id);
 
     -- --------------------------------------------------------
     -- Table: room_locks
@@ -2338,17 +2339,21 @@ BEGIN
       CREATE INDEX IF NOT EXISTS idx_reservations_check_in ON reservations(check_in_date);
       CREATE INDEX IF NOT EXISTS idx_reservations_room_status ON reservations(room_id, status);
       CREATE INDEX IF NOT EXISTS idx_reservations_checkin_status ON reservations(check_in_date, status);
+      CREATE INDEX IF NOT EXISTS idx_reservations_profile_code ON reservations(profile_code);
+      CREATE INDEX IF NOT EXISTS idx_reservations_guest_id_card_number ON reservations(guest_id_card_number);
     END IF;
 
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema AND table_name = 'maintenance') THEN
       CREATE INDEX IF NOT EXISTS idx_maintenance_status ON maintenance(status);
       CREATE INDEX IF NOT EXISTS idx_maintenance_priority ON maintenance(priority);
       CREATE INDEX IF NOT EXISTS idx_maintenance_room_id ON maintenance(room_id);
+      CREATE INDEX IF NOT EXISTS idx_maintenance_category ON maintenance(category);
     END IF;
 
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema AND table_name = 'activity_logs') THEN
       CREATE INDEX IF NOT EXISTS idx_activity_logs_timestamp ON activity_logs("timestamp" DESC);
       CREATE INDEX IF NOT EXISTS idx_activity_logs_property_timestamp ON activity_logs(property_id, "timestamp" DESC);
+      CREATE INDEX IF NOT EXISTS idx_activity_logs_entity ON activity_logs(entity_type, entity_id);
     END IF;
 
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema AND table_name = 'portal_messages') THEN

@@ -14,6 +14,34 @@ import { logger } from "../lib/logger.js";
 
 const router: Router = Router();
 
+// ─── Settings cache (Perf Rule 4) ────────────────────────────────────────────
+// A property's settings row is read on nearly every screen but changes only via
+// the PATCH below. Cache it per property with a TTL and invalidate on write, so
+// the hot read path serves from memory. The raw row (incl. smtpPass) is cached;
+// masking still happens at response time.
+const SETTINGS_TTL_MS = 5 * 60_000;
+const settingsCache = new Map<
+  number,
+  { at: number; row: typeof settingsTable.$inferSelect | undefined }
+>();
+
+async function loadSettings(
+  propertyId: number,
+): Promise<typeof settingsTable.$inferSelect | undefined> {
+  const hit = settingsCache.get(propertyId);
+  if (hit && Date.now() - hit.at < SETTINGS_TTL_MS) return hit.row;
+  const row = await withTenant(propertyId, async (tenantDb) => {
+    const [s] = await tenantDb.select().from(settingsTable).limit(1);
+    return s;
+  });
+  settingsCache.set(propertyId, { at: Date.now(), row });
+  return row;
+}
+
+function invalidateSettings(propertyId: number): void {
+  settingsCache.delete(propertyId);
+}
+
 router.get("/settings", requireAuth, async (req, res): Promise<void> => {
   try {
     const propertyId = getTenantId(req);
@@ -22,10 +50,7 @@ router.get("/settings", requireAuth, async (req, res): Promise<void> => {
       return;
     }
 
-    const settings = await withTenant(propertyId, async (tenantDb) => {
-      const [s] = await tenantDb.select().from(settingsTable).limit(1);
-      return s;
-    });
+    const settings = await loadSettings(propertyId);
 
     if (!settings) {
       res.status(404).json({ error: "Settings not found" });
@@ -208,6 +233,8 @@ router.patch(
         return;
       }
 
+      invalidateSettings(propertyId);
+
       const s = su(req);
       await logActivity({
         req,
@@ -343,10 +370,7 @@ router.get(
         return;
       }
 
-      const settings = await withTenant(propertyId, async (tenantDb) => {
-        const [s] = await tenantDb.select().from(settingsTable).limit(1);
-        return s;
-      });
+      const settings = await loadSettings(propertyId);
 
       res.json({
         success: true,

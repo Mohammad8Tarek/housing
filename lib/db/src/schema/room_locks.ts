@@ -71,6 +71,7 @@ export const roomKeysTable = pgTable(
     index("idx_room_keys_room_id").on(table.roomId),
     index("idx_room_keys_profile_id").on(table.profileId),
     index("idx_room_keys_assignment_id").on(table.assignmentId),
+    index("idx_room_keys_lock_id").on(table.lockId),
     index("idx_room_keys_status").on(table.status),
     index("idx_room_keys_property_id").on(table.propertyId),
   ],
