@@ -50,7 +50,9 @@ const TabChat = lazy(() =>
 );
 import { getPortalTabFromUrl, normalizePortalTab } from "../lib/portal-tabs";
 import { useBackButton } from "../hooks/useBackButton";
-import { useNativePush, unregisterNativePush } from "../hooks/useNativePush";
+import { useNativePush } from "../hooks/useNativePush";
+import { logoutPortal } from "../lib/portal-logout";
+import { claimWebPushSubscription } from "../hooks/usePushNotifications";
 import { usePortalRealtime } from "../hooks/usePortalRealtime";
 import {
   queryClient,
@@ -261,6 +263,12 @@ export default function Dashboard() {
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, [setLocation]);
+
+  // Web push: if this browser already had notifications on, re-point that
+  // subscription at the resident who is signed in now.
+  useEffect(() => {
+    if (employee?.id) void claimWebPushSubscription();
+  }, [employee?.id]);
 
   // Native FCM registration (Capacitor only). Registers once the employee is known.
   useNativePush({
@@ -686,10 +694,7 @@ export default function Dashboard() {
 
           <button
             onClick={() => {
-              unregisterNativePush().finally(() => {
-                clearSessionCache();
-                setLocation("/login");
-              });
+              void logoutPortal().finally(() => setLocation("/login"));
             }}
             style={{
               width: "38px",

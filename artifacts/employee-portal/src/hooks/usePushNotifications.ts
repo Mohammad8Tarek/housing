@@ -12,6 +12,39 @@ function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
   return outputArray.buffer;
 }
 
+function subscriptionBody(sub: PushSubscription): string {
+  const subJson = sub.toJSON() as { keys?: { p256dh?: string; auth?: string } };
+  return JSON.stringify({
+    endpoint: sub.endpoint,
+    p256dhKey: subJson.keys?.p256dh || "",
+    authKey: subJson.keys?.auth || "",
+  });
+}
+
+/**
+ * After a login, point this browser's existing push subscription (if the
+ * resident turned notifications on here before) at the resident who is signed
+ * in now, so a shared browser never keeps receiving the previous resident's
+ * notifications. Does nothing when this browser has no subscription: turning
+ * notifications on stays the resident's own choice.
+ */
+export async function claimWebPushSubscription(): Promise<void> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator))
+    return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager?.getSubscription();
+    if (!sub) return;
+    await apiFetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: subscriptionBody(sub),
+    });
+  } catch {
+    /* best effort */
+  }
+}
+
 export function usePushNotifications() {
   const [permission, setPermission] =
     useState<NotificationPermission>("default");
@@ -60,17 +93,11 @@ export function usePushNotifications() {
         applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
       });
 
-      const subJson = sub.toJSON();
       const res = await apiFetch("/api/push/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          endpoint: sub.endpoint,
-          p256dhKey:
-            (subJson as { keys?: { p256dh?: string } }).keys?.p256dh || "",
-          authKey: (subJson as { keys?: { auth?: string } }).keys?.auth || "",
-        }),
+        body: subscriptionBody(sub),
       });
 
       if (res.ok) {

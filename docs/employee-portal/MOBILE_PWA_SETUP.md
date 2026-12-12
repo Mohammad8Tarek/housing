@@ -115,7 +115,7 @@ vite.config.ts              # PWA plugin config محسّن
 ### 1. **تحسينات PWA إضافية**
 
 - [ ] Background sync للطلبات المعلقة
-- [ ] Push notifications
+- [x] Push notifications (see below)
 - [ ] Periodic background sync
 - [ ] App update notifications
 
@@ -207,3 +207,35 @@ navigator.serviceWorker
 
 **آخر تحديث:** مايو 2026
 **الإصدار:** 1.0.0
+
+## Push notifications
+
+A resident gets a notification on their phone only on devices where they
+turned it on: in the web portal from Settings or Notifications ("Enable"),
+in the Android app by allowing notifications when asked. Each notification
+goes only to that resident's own devices.
+
+What sends one:
+
+| Event                                             | Who gets it            |
+| ------------------------------------------------- | ---------------------- |
+| Checked in to a room                              | that resident          |
+| Moved to another room or bed                      | that resident          |
+| Checked out                                       | that resident          |
+| Maintenance request resolved or closed            | the resident who asked |
+| Announcement from the admin                       | its target residents   |
+| New chat message                                  | the recipients         |
+| Maintenance ticket assigned (staff / technicians) | the assignee           |
+
+Logging out removes this device's subscription first, so the next person
+on a shared phone or browser does not get the previous resident's alerts.
+
+Settings:
+
+- Web push works without setup: the API generates a VAPID key pair on first
+  use and keeps it in `public.app_config`. To use your own pair, set
+  `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_EMAIL` (a `mailto:`
+  address) on the API service. Changing the pair later makes residents turn
+  notifications on again.
+- The Android app needs `FIREBASE_SERVICE_ACCOUNT_JSON` on the API service
+  and `android/app/google-services.json` in the app build.

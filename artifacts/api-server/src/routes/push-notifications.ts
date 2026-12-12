@@ -171,7 +171,9 @@ router.post(
   },
 );
 
-// POST /push/unsubscribe — Remove a Web Push subscription
+// POST /push/unsubscribe — Remove the caller's own Web Push subscription
+// (notifications turned off, or logout). Scoped to the signed-in resident so
+// one resident can never remove another resident's subscription.
 router.post(
   "/unsubscribe",
   requirePortalAuth,
@@ -184,7 +186,12 @@ router.post(
       await withTenant(sess.propertyId, async (tenantDb) => {
         await tenantDb
           .delete(pushSubscriptionsTable)
-          .where(eq(pushSubscriptionsTable.endpoint, endpoint));
+          .where(
+            and(
+              eq(pushSubscriptionsTable.endpoint, endpoint),
+              eq(pushSubscriptionsTable.profileId, sess.profileDbId),
+            ),
+          );
       });
 
       res.json({ success: true });

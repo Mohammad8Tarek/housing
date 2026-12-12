@@ -12,7 +12,8 @@ import { usePWA } from "../lib/pwa";
 import { usePushNotifications } from "../hooks/usePushNotifications";
 import { useMe } from "../lib/portal-queries";
 import { toast } from "sonner";
-import { apiFetch, clearSessionCache } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import { logoutPortal } from "../lib/portal-logout";
 import { useLocation } from "wouter";
 import { Capacitor } from "@capacitor/core";
 import MaterialIcon from "./MaterialIcon";
@@ -116,16 +117,16 @@ export default function TabPortalSettings() {
     }
   }, [biometric.isAvailable, biometric.getCredentials]);
 
+  // "On" means this device is subscribed for this resident, not just that the
+  // browser permission was granted once.
   useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      setNotifEnabled(Notification.permission === "granted");
-    }
+    setNotifEnabled(push.isSubscribed);
   }, [push.isSubscribed]);
 
   const handleToggleNotifications = async () => {
     setIsNotifLoading(true);
     try {
-      if (!("Notification" in window)) {
+      if (!push.isSupported || !("Notification" in window)) {
         toast.error(
           isRtl
             ? "الإشعارات غير مدعومة في هذا المتصفح"
@@ -133,19 +134,39 @@ export default function TabPortalSettings() {
         );
         return;
       }
-      const perm = await Notification.requestPermission();
-      if (perm === "granted") {
-        await push.subscribe();
+      if (push.isSubscribed) {
+        const off = await push.unsubscribe();
+        if (off) {
+          setNotifEnabled(false);
+          toast.success(
+            isRtl ? "تم إيقاف الإشعارات" : "Notifications turned off",
+          );
+        } else {
+          toast.error(
+            isRtl
+              ? "تعذّر إيقاف الإشعارات"
+              : "Could not turn notifications off",
+          );
+        }
+        return;
+      }
+      const on = await push.subscribe();
+      if (on) {
         setNotifEnabled(true);
         toast.success(
           isRtl
             ? "تم تفعيل الإشعارات بنجاح!"
             : "Notifications enabled successfully!",
         );
-      } else {
+      } else if (Notification.permission === "denied") {
         setNotifEnabled(false);
         toast.warning(
           isRtl ? "تم رفض إذن الإشعارات" : "Notification permission denied",
+        );
+      } else {
+        setNotifEnabled(false);
+        toast.error(
+          isRtl ? "تعذّر تفعيل الإشعارات" : "Could not enable notifications",
         );
       }
     } catch (e: any) {
@@ -237,8 +258,7 @@ export default function TabPortalSettings() {
   };
 
   const handleLogout = () => {
-    clearSessionCache();
-    setLocation("/login");
+    void logoutPortal().finally(() => setLocation("/login"));
   };
 
   const handleBiometricToggle = async () => {
@@ -733,8 +753,8 @@ export default function TabPortalSettings() {
                 <div className="text-[10px] text-muted2">
                   {notifEnabled
                     ? isRtl
-                      ? "مفعّلة - ستصلك التنبيهات فوراً"
-                      : "Active - You'll receive instant alerts"
+                      ? "مفعّلة - اضغط للإيقاف"
+                      : "Active - Tap to turn off"
                     : isRtl
                       ? "غير مفعّلة - اضغط للتفعيل"
                       : "Disabled - Tap to enable"}
