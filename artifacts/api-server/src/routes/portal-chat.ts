@@ -658,12 +658,19 @@ router.get(
         return res
           .status(400)
           .json({ success: false, message: "propertyId required" });
+      // Perf (Rule — bound every list read): a property's conversation list
+      // grows without limit. Cap the read; optional limit/offset let the
+      // moderation UI page through older threads.
+      const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+      const offset = Math.max(Number(req.query.offset) || 0, 0);
       const conversations = await withTenant(propertyId, async (tenantDb) => {
         return await tenantDb
           .select()
           .from(portalConversationsTable)
           .where(eq(portalConversationsTable.propertyId, propertyId))
-          .orderBy(desc(portalConversationsTable.updatedAt));
+          .orderBy(desc(portalConversationsTable.updatedAt))
+          .limit(limit)
+          .offset(offset);
       });
       res.json({ success: true, conversations });
     } catch (err) {

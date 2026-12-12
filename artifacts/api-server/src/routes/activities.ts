@@ -48,12 +48,20 @@ router.get(
           .status(400)
           .json({ success: false, message: "propertyId required" });
 
+      // Perf (Rule — bound every list read): activity history grows without
+      // limit, so cap the read. Optional limit/offset let a client page; the
+      // default is a safe upper bound so the response stays an array.
+      const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 100);
+      const offset = Math.max(Number(req.query.offset) || 0, 0);
+
       try {
         const rows = await withTenant(propertyId, async (tenantDb) => {
           return await tenantDb
             .select()
             .from(activitiesTable)
-            .orderBy(desc(activitiesTable.startDate));
+            .orderBy(desc(activitiesTable.startDate))
+            .limit(limit)
+            .offset(offset);
         });
 
         return res.json(
