@@ -5,7 +5,7 @@ Browser ──► Vercel: admin (artifacts/housing)          ──/api/*──�
         ──► Vercel: portal (artifacts/employee-portal) ──/api/*──┤ rewrites
         ──WebSocket (VITE_WS_URL, ws-token auth)─────────────────┤
                                                                  ▼
-                                   Railway: API (Dockerfile.backend)
+                                   Railway: API (Dockerfile)
                                                                  │
                                    Railway: PostgreSQL ◄─────────┘
                                    Railway: Redis (optional, queues)
@@ -17,8 +17,11 @@ listener on port 10006), so it runs on Railway, not on Vercel functions.
 ## 1. Railway
 
 1. **New project → Deploy from GitHub repo** → this repository.
-   `railway.toml` builds `Dockerfile.backend` (the image CI builds) and health
+   `railway.toml` builds the root `Dockerfile` and health
    checks `GET /api/healthz`.
+   If a deploy log ever shows **Railpack** and "No start command detected",
+   Railway did not use the Dockerfile: in the service's **Settings → Build**,
+   set Builder to **Dockerfile** (path `Dockerfile`).
 2. **Add PostgreSQL** (New → Database → PostgreSQL) in the same project.
 3. **Optional: add Redis** for the BullMQ queues. Without `REDIS_URL` the
    queues are off: activity logs are written directly, and background export
