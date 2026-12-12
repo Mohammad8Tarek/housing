@@ -15,12 +15,30 @@ export function securityHeadersMiddleware(
   res: Response,
   next: NextFunction,
 ): void {
-  // 1. Anti-Tracking & Security Extension Headers
-  res.setHeader("X-Security-Policy", "CASL-Attribute-Scoped");
-  res.setHeader("X-Anti-Tracking-Protection", "Enabled");
+  // 1. Standard security headers
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  // Force HTTPS for a year (honoured only over TLS, harmless over plain HTTP).
+  res.setHeader(
+    "Strict-Transport-Security",
+    "max-age=31536000; includeSubDomains",
+  );
+  // Lock down powerful browser features this API never uses.
+  res.setHeader(
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+  );
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  // The API returns JSON and loads nothing. Swagger UI (/docs) needs to load
+  // its own assets, so it keeps a permissive self-scoped policy instead.
+  const isDocs = (req.path || "").startsWith("/docs");
+  res.setHeader(
+    "Content-Security-Policy",
+    isDocs
+      ? "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
+      : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  );
 
   // 2. Verify Request Signature if present
   const signature = req.headers["x-security-signature"] as string | undefined;

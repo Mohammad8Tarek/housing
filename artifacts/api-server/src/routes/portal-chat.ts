@@ -56,8 +56,22 @@ async function isParticipant(
 router.get("/presence", async (req, res, next) => {
   try {
     const sess = portalSession(req);
+    const adminUserId = (req as any).session?.userId;
     const adminPropId = (req as any).session?.propertyId;
-    const propertyId = sess?.propertyId ?? adminPropId ?? 1;
+
+    // Require an authenticated caller — a resident (portal) or a signed-in
+    // admin. Previously open, this leaked a property's online roster to anyone.
+    if (!sess && !adminUserId) {
+      res.status(401).json({ success: false, error: "Not authenticated" });
+      return;
+    }
+
+    // Derive the property strictly from the session; never default to hotel 1.
+    const propertyId = Number(sess?.propertyId ?? adminPropId);
+    if (!propertyId || propertyId <= 0) {
+      res.status(400).json({ success: false, error: "No property in session" });
+      return;
+    }
 
     const onlineEmployeeIds = getOnlineEmployeeIds(propertyId);
     const lastSeen = getAllEmployeeLastSeen();

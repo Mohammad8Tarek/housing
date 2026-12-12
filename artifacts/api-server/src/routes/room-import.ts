@@ -450,9 +450,7 @@ router.post(
       res.json(result);
     } catch (err: any) {
       logger.error({ err }, "[Room Import] Error during execution");
-      res
-        .status(500)
-        .json({ error: err.message || "Failed to execute room import" });
+      res.status(500).json({ error: "Failed to execute room import" });
     }
   },
 );
@@ -482,9 +480,7 @@ router.get(
 
       res.json(history);
     } catch (err: any) {
-      res
-        .status(500)
-        .json({ error: err.message || "Failed to fetch import history" });
+      res.status(500).json({ error: "Failed to fetch import history" });
     }
   },
 );
@@ -509,9 +505,7 @@ router.get(
 
       res.json(templates);
     } catch (err: any) {
-      res
-        .status(500)
-        .json({ error: err.message || "Failed to fetch templates" });
+      res.status(500).json({ error: "Failed to fetch templates" });
     }
   },
 );
@@ -549,7 +543,7 @@ router.post(
 
       res.json(saved);
     } catch (err: any) {
-      res.status(500).json({ error: err.message || "Failed to save template" });
+      res.status(500).json({ error: "Failed to save template" });
     }
   },
 );

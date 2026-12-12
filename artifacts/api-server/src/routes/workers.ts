@@ -186,7 +186,7 @@ router.get(
       logger.error({ err }, "[Workers Route] Error listing workers");
       res.status(500).json({
         success: false,
-        message: err.message || "Failed to list workers",
+        message: "Failed to list workers",
       });
     }
   },
@@ -280,7 +280,7 @@ router.post(
       logger.error({ err }, "[Workers Route] Error creating worker");
       res.status(500).json({
         success: false,
-        message: err.message || "Failed to create worker",
+        message: "Failed to create worker",
       });
     }
   },
@@ -367,7 +367,7 @@ router.get(
       logger.error({ err }, "[Workers Route] Error getting worker");
       res.status(500).json({
         success: false,
-        message: err.message || "Failed to get worker",
+        message: "Failed to get worker",
       });
     }
   },
@@ -466,7 +466,7 @@ router.put(
       logger.error({ err }, "[Workers Route] Error updating worker");
       res.status(500).json({
         success: false,
-        message: err.message || "Failed to update worker",
+        message: "Failed to update worker",
       });
     }
   },
@@ -552,7 +552,7 @@ router.delete(
       logger.error({ err }, "[Workers Route] Error deleting worker");
       res.status(400).json({
         success: false,
-        message: err.message || "Failed to delete worker",
+        message: "Failed to delete worker",
       });
     }
   },

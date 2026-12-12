@@ -120,7 +120,7 @@ router.get(
       logger.error({ err }, "[Room Service Public] Error fetching room info");
       res.status(500).json({
         success: false,
-        message: err.message || "Failed to load room details",
+        message: "Failed to load room details",
       });
     }
   },
@@ -267,7 +267,7 @@ router.post("/public/room-request", async (req, res): Promise<void> => {
     logger.error({ err }, "[Room Service Public] Error submitting request");
     res.status(500).json({
       success: false,
-      message: err.message || "Failed to submit service request",
+      message: "Failed to submit service request",
     });
   }
 });
@@ -343,9 +343,7 @@ router.get(
       });
     } catch (err: any) {
       logger.error({ err }, "[Room QR Generator] Error");
-      res
-        .status(500)
-        .json({ error: err.message || "Failed to generate QR code" });
+      res.status(500).json({ error: "Failed to generate QR code" });
     }
   },
 );

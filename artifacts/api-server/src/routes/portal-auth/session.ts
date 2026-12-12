@@ -255,7 +255,7 @@ router.post("/login", portalLoginRateLimit, async (req, res): Promise<void> => {
     logger.error({ err: error }, "Portal login error");
     res
       .status(500)
-      .json({ success: false, message: `Server error: ${error.message}` });
+      .json({ success: false, message: "حدث خطأ في الخادم / Server error" });
   }
 });
 
@@ -333,7 +333,7 @@ router.get("/me", requirePortalAuth, async (req, res): Promise<void> => {
     logger.error({ err: error }, "Portal /me error");
     res
       .status(500)
-      .json({ success: false, message: `Server error: ${error.message}` });
+      .json({ success: false, message: "حدث خطأ في الخادم / Server error" });
   }
 });
 
