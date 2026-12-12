@@ -14,13 +14,20 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
+import { createWriteStream } from "node:fs";
 import {
   BACKUP_FORMAT,
   FORMAT_VERSION,
   BackupFormatError,
+  BackupPassphraseError,
   RestoreError,
   backupProperty,
+  checkPassphraseStrength,
   connect,
+  createEncryptStream,
+  detectBackupFile,
   defaultBackupFileName,
   markers,
   parseHeader,
@@ -139,10 +146,90 @@ describe("property backup file format", () => {
     await expect(verifyBackup(bad)).rejects.toThrow(BackupFormatError);
   });
 
+  it("still reads version 1 files (made before accounts were included)", async () => {
+    const lines = validLines();
+    lines[0] = JSON.stringify(header({ formatVersion: 1 }));
+    const r = await verifyBackup(await writeBackup("v1.gz", lines));
+    expect(r.header.formatVersion).toBe(1);
+  });
+
   it("names files with the DD-MM-YYYY date", () => {
     expect(defaultBackupFileName(3, new Date(2026, 11, 5, 9, 7))).toBe(
       "property-3_05-12-2026_0907.backup.gz",
     );
+  });
+});
+
+describe("property backup encryption", () => {
+  const PASS = "a long enough passphrase";
+  // A cheaper scrypt cost than real backups use, to keep the tests fast.
+  const FAST = { logN: 12, r: 8, p: 1 };
+
+  async function encrypted(name: string, passphrase = PASS): Promise<string> {
+    const file = path.join(dir, name);
+    const plain = gzipSync(validLines().join("\n") + "\n");
+    await pipeline(
+      Readable.from([plain]),
+      await createEncryptStream(passphrase, FAST),
+      createWriteStream(file),
+    );
+    return file;
+  }
+
+  it("reads an encrypted file with the right passphrase", async () => {
+    const file = await encrypted("enc-ok.enc");
+    expect(await detectBackupFile(file)).toBe("encrypted");
+    const raw = await readFile(file);
+    // Nothing readable is left in the file.
+    expect(raw.includes(Buffer.from(BACKUP_FORMAT))).toBe(false);
+    const r = await verifyBackup(file, { passphrase: PASS });
+    expect(r.totalRows).toBe(2);
+  });
+
+  it("asks for the passphrase and rejects a wrong one", async () => {
+    const file = await encrypted("enc-pass.enc");
+    await expect(verifyBackup(file)).rejects.toMatchObject({
+      name: "BackupPassphraseError",
+      problem: "required",
+    });
+    const wrong = verifyBackup(file, { passphrase: "not the passphrase" });
+    await expect(wrong).rejects.toBeInstanceOf(BackupPassphraseError);
+    await expect(
+      verifyBackup(file, { passphrase: "not the passphrase" }),
+    ).rejects.toMatchObject({ problem: "wrong" });
+  });
+
+  it("detects any change to the encrypted file", async () => {
+    const file = await encrypted("enc-tamper.enc");
+    const raw = await readFile(file);
+    for (const at of [60, raw.length - 20, raw.length - 1]) {
+      const copy = Buffer.from(raw);
+      copy[at] = copy[at]! ^ 0x01;
+      const bad = path.join(dir, `enc-tamper-${at}.enc`);
+      await writeFile(bad, copy);
+      await expect(
+        verifyBackup(bad, { passphrase: PASS }),
+      ).rejects.toBeInstanceOf(BackupFormatError);
+    }
+    // A changed header (here the salt) is caught as well.
+    const copy = Buffer.from(raw);
+    copy[12] = copy[12]! ^ 0x01;
+    const bad = path.join(dir, "enc-tamper-header.enc");
+    await writeFile(bad, copy);
+    await expect(
+      verifyBackup(bad, { passphrase: PASS }),
+    ).rejects.toBeInstanceOf(BackupFormatError);
+    // A cut-off file too.
+    const cut = path.join(dir, "enc-cut.enc");
+    await writeFile(cut, raw.subarray(0, raw.length - 5));
+    await expect(
+      verifyBackup(cut, { passphrase: PASS }),
+    ).rejects.toBeInstanceOf(BackupFormatError);
+  });
+
+  it("requires a passphrase of at least 10 characters", () => {
+    expect(checkPassphraseStrength("short")).toMatch(/at least 10/);
+    expect(checkPassphraseStrength(PASS)).toBeNull();
   });
 });
 
@@ -263,14 +350,19 @@ describe.skipIf(!ADMIN_URL)("property backup and restore (Postgres)", () => {
     }
   });
 
-  it("backs up the tenant schema, the property's public rows and its property row, but no accounts", async () => {
+  it("backs up the tenant schema, the property's public rows, its property row and its accounts", async () => {
     const r = await verifyBackup(backupFile);
     const count = (k: string) => r.tables.find((t) => t.key === k)?.rowCount;
     expect(count("tenant.rooms")).toBe(30);
     expect(count("tenant.profiles")).toBe(1200);
     expect(count("public.profiles")).toBe(2);
     expect(count("public.properties")).toBe(1);
-    expect(r.tables.some((t) => t.key.endsWith(".users"))).toBe(false);
+    expect(count("public.users")).toBe(1);
+    // Sessions and one-time reset tokens are never in a backup.
+    expect(r.tables.some((t) => t.key.endsWith("user_sessions"))).toBe(false);
+    expect(r.tables.some((t) => t.key.endsWith("password_reset_tokens"))).toBe(
+      false,
+    );
     expect(
       r.tables.some(
         (t) => t.key.startsWith("tenant.") && t.key.includes("waha"),
@@ -309,11 +401,11 @@ describe.skipIf(!ADMIN_URL)("property backup and restore (Postgres)", () => {
       tags: ["a", 'b"c', null],
       twice: "18014398509481986",
     });
-    // Another property and the accounts table are untouched.
+    // Another property is untouched; the property's account is back.
     expect(await snapshot(2)).toBe(otherBefore);
     expect(
       (await q("SELECT username FROM public.users WHERE id = 1"))[0]?.username,
-    ).toBe("u1-new-password");
+    ).toBe("u1");
     // Shared sequences only move forward: new rows don't collide.
     const max = (await q("SELECT max(id)::int AS m FROM taal_housing.rooms"))[0]
       ?.m;
@@ -392,5 +484,113 @@ describe.skipIf(!ADMIN_URL)("property backup and restore (Postgres)", () => {
       restoreProperty(db, damaged, { propertyId: 1 }),
     ).rejects.toThrow(/Checksum mismatch/);
     expect(await snapshot(1)).toBe(before);
+  }, 60_000);
+  it("puts the property's accounts back by the safe rules, from an encrypted file", async () => {
+    const PASS = "users backup passphrase";
+    await q(`INSERT INTO public.users (id, username, password_hash, property_id, property_ids, roles, status) VALUES
+               (101, 'taal_mgr', 'hash-A', 1, '{1}', '{housing_manager}', 'active'),
+               (102, 'shared', 'hash-B', 2, '{1,2}', '{viewer}', 'active'),
+               (103, 'boss', 'hash-S', NULL, '{1}', '{super_admin}', 'active'),
+               (104, 'waha_only', 'hash-W', 2, '{2}', '{viewer}', 'active'),
+               (105, 'me_admin', 'hash-M', 1, '{1}', '{housing_manager}', 'active')`);
+    await q(
+      "INSERT INTO public.user_mfa (user_id, enabled) VALUES (101, true)",
+    );
+    await q(
+      "INSERT INTO public.password_history (user_id, password_hash) VALUES (101, 'old-A')",
+    );
+    const file = path.join(dir, "users.backup.enc");
+    const b = await backupProperty(db, 1, file, { passphrase: PASS });
+    expect(b.encrypted).toBe(true);
+    // u1, taal_mgr, shared, me_admin; never the System Super Admin.
+    expect(b.userCount).toBe(4);
+    const users = async () =>
+      Object.fromEntries(
+        (
+          await q(
+            "SELECT id, username, password_hash, property_id, property_ids::text AS ids, roles, status FROM public.users WHERE id > 100 ORDER BY id",
+          )
+        ).map((u) => [u.id, u]),
+      );
+
+    await q(
+      "UPDATE public.users SET password_hash = 'hash-A2', roles = '{viewer}' WHERE id = 101",
+    );
+    await q("DELETE FROM public.users WHERE id = 102");
+    await q(
+      "UPDATE public.users SET password_hash = 'hash-S2' WHERE id IN (103, 105)",
+    );
+    await q("UPDATE public.users SET property_ids = '{2,1}' WHERE id = 104");
+    await q(`INSERT INTO public.users (id, username, password_hash, property_id, property_ids, status)
+               VALUES (106, 'newbie', 'h', 1, '{1}', 'active')`);
+    await q("DELETE FROM public.user_mfa WHERE user_id = 101");
+
+    const r = await restoreProperty(db, file, {
+      propertyId: 1,
+      passphrase: PASS,
+      actorUserId: 105,
+    });
+    expect(r.users).toMatchObject({
+      inBackup: 4,
+      created: 1,
+      skipped: 1,
+      removedFromProperty: 2,
+      deactivated: 1,
+    });
+    const u = await users();
+    // Put back as in the backup.
+    expect(u[101]).toMatchObject({
+      password_hash: "hash-A",
+      roles: ["housing_manager"],
+      status: "active",
+    });
+    // Deleted account created again, for this property only.
+    expect(u[102]).toMatchObject({
+      username: "shared",
+      password_hash: "hash-B",
+      property_id: 1,
+      ids: "{1}",
+    });
+    // System Super Admin and the admin running the restore: untouched.
+    expect(u[103]).toMatchObject({ password_hash: "hash-S2", ids: "{1}" });
+    expect(u[105]?.password_hash).toBe("hash-S2");
+    // Joined after the backup: loses this property but keeps the other one.
+    expect(u[104]).toMatchObject({
+      property_id: 2,
+      ids: "{2}",
+      status: "active",
+    });
+    // Only in this property, added after the backup: inactive, not deleted.
+    expect(u[106]).toMatchObject({ ids: "{}", status: "inactive" });
+    expect(r.users!.sessionUserIds).toEqual([101, 104, 106]);
+    // MFA and password history are back.
+    expect(
+      await q("SELECT enabled FROM public.user_mfa WHERE user_id = 101"),
+    ).toEqual([{ enabled: true }]);
+    expect(
+      (
+        await q(
+          "SELECT password_hash FROM public.password_history WHERE user_id = 101",
+        )
+      ).map((x) => x.password_hash),
+    ).toEqual(["old-A"]);
+  }, 60_000);
+
+  it("stops and changes nothing when a username now belongs to another account", async () => {
+    const PASS = "users backup passphrase";
+    const file = path.join(dir, "users.backup.enc");
+    await q("DELETE FROM public.users WHERE id = 101");
+    await q(`INSERT INTO public.users (id, username, property_id, property_ids)
+               VALUES (120, 'TAAL_MGR', 2, '{2}')`);
+    const before = await snapshot(1);
+    try {
+      await expect(
+        restoreProperty(db, file, { propertyId: 1, passphrase: PASS }),
+      ).rejects.toThrow(/taal_mgr/);
+      expect(await snapshot(1)).toBe(before);
+      expect(await q("SELECT id FROM public.users WHERE id = 101")).toEqual([]);
+    } finally {
+      await q("DELETE FROM public.users WHERE id = 120");
+    }
   }, 60_000);
 });

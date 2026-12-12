@@ -21,10 +21,12 @@ import {
   getProperty,
   planTables,
   qualified,
+  USERS_KEY,
   scopeFilter,
   toBackupTable,
   type Queryable,
 } from "./catalog.js";
+import { createEncryptStream } from "./crypto.js";
 
 const FETCH_SIZE = 2000;
 
@@ -34,17 +36,30 @@ export interface BackupResult {
   propertyName: string | null;
   tables: { key: string; rowCount: number }[];
   totalRows: number;
+  /** user accounts included (System Super Admin accounts are never included) */
+  userCount: number;
+  encrypted: boolean;
+}
+
+export interface BackupOptions {
+  /** encrypt the file with this passphrase (AES-256-GCM, scrypt key) */
+  passphrase?: string;
 }
 
 export async function backupProperty(
   client: Queryable,
   propertyId: number,
   outFile: string,
+  options: BackupOptions = {},
 ): Promise<BackupResult> {
   const partial = `${outFile}.partial`;
   const gzip = createGzip();
   const file = createWriteStream(partial, { mode: 0o600 });
-  gzip.pipe(file);
+  const encrypt = options.passphrase
+    ? await createEncryptStream(options.passphrase)
+    : null;
+  if (encrypt) gzip.pipe(encrypt).pipe(file);
+  else gzip.pipe(file);
   const fileDone = once(file, "finish");
 
   const write = async (line: string) => {
@@ -121,10 +136,13 @@ export async function backupProperty(
       propertyName: property.name,
       tables: summary,
       totalRows,
+      userCount: summary.find((t) => t.key === USERS_KEY)?.rowCount ?? 0,
+      encrypted: Boolean(encrypt),
     };
   } catch (err) {
     if (began) await client.query("ROLLBACK").catch(() => {});
     gzip.destroy();
+    encrypt?.destroy();
     file.destroy();
     await rm(partial, { force: true }).catch(() => {});
     throw err;

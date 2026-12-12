@@ -4,7 +4,6 @@
  * throws BackupFormatError on the first problem, so a truncated, edited or
  * corrupted file is never mistaken for a good one.
  */
-import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { createGunzip } from "node:zlib";
 import {
@@ -15,6 +14,7 @@ import {
   type BackupHeader,
   type BackupTable,
 } from "./format.js";
+import { openBackupStream } from "./crypto.js";
 
 export type BackupEvent =
   | { type: "header"; header: BackupHeader }
@@ -25,8 +25,16 @@ export type BackupEvent =
 const BATCH_ROWS = 500;
 const BATCH_CHARS = 4 * 1024 * 1024;
 
-export async function* readBackup(file: string): AsyncGenerator<BackupEvent> {
-  const input = createReadStream(file);
+export interface ReadOptions {
+  /** needed when the file is encrypted */
+  passphrase?: string;
+}
+
+export async function* readBackup(
+  file: string,
+  options: ReadOptions = {},
+): AsyncGenerator<BackupEvent> {
+  const { stream: input } = await openBackupStream(file, options.passphrase);
   const gunzip = createGunzip();
   input.on("error", (e) => gunzip.destroy(e));
   const lines = createInterface({
@@ -39,6 +47,7 @@ export async function* readBackup(file: string): AsyncGenerator<BackupEvent> {
       const r = await lines.next();
       return r.done ? undefined : r.value;
     } catch (err) {
+      if (err instanceof BackupFormatError) throw err;
       throw new BackupFormatError(
         `Backup file is damaged or not gzip: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -134,11 +143,14 @@ export interface VerifyResult {
 }
 
 /** Reads a whole backup file and checks it, without touching any database. */
-export async function verifyBackup(file: string): Promise<VerifyResult> {
+export async function verifyBackup(
+  file: string,
+  options: ReadOptions = {},
+): Promise<VerifyResult> {
   let header: BackupHeader | undefined;
   const tables: VerifyResult["tables"] = [];
   let totalRows = 0;
-  for await (const ev of readBackup(file)) {
+  for await (const ev of readBackup(file, options)) {
     if (ev.type === "header") header = ev.header;
     else if (ev.type === "table-end")
       tables.push({ key: ev.table.key, rowCount: ev.rowCount });

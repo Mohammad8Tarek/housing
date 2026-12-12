@@ -16,12 +16,21 @@
  *
  * Bump FORMAT_VERSION whenever the layout above changes. A reader refuses a
  * file whose version it does not know instead of guessing.
+ *
+ * Version 2 adds the property's user accounts (scopes "property-users" and
+ * "property-user-child"). Version 1 files are still read and restored; they
+ * simply carry no users, so a restore from them leaves accounts alone.
+ *
+ * The file can also be wrapped in a passphrase-encrypted envelope (see
+ * crypto.ts); the gzip NDJSON described here is what is inside it.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
 export const BACKUP_FORMAT = "sunrise-housing.property-backup";
-export const FORMAT_VERSION = 1;
+export const FORMAT_VERSION = 2;
+/** Oldest version this code still reads. */
+export const MIN_FORMAT_VERSION = 1;
 
 /** Where a table's rows live, and how they are selected for one property. */
 export type TableScope =
@@ -30,7 +39,23 @@ export type TableScope =
   /** rows of a shared public table WHERE property_id = <property id> */
   | "public-by-property"
   /** the property's own row in public.properties (restored by UPDATE, never deleted) */
-  | "property-row";
+  | "property-row"
+  /**
+   * the property's user accounts in public.users (property_id = id or id in
+   * property_ids), without System Super Admin accounts. Restored by upsert,
+   * never deleted: see restore.ts for the rules.
+   */
+  | "property-users"
+  /** rows of user_mfa / password_history / user_signatures for those users */
+  | "property-user-child";
+
+export const TABLE_SCOPES = [
+  "tenant",
+  "public-by-property",
+  "property-row",
+  "property-users",
+  "property-user-child",
+] as const satisfies readonly TableScope[];
 
 const columnSchema = z.object({
   name: z.string().min(1),
@@ -41,7 +66,7 @@ const tableSchema = z.object({
   key: z.string().min(1),
   schema: z.string().min(1),
   name: z.string().min(1),
-  scope: z.enum(["tenant", "public-by-property", "property-row"]),
+  scope: z.enum(TABLE_SCOPES),
   columns: z.array(columnSchema).min(1),
 });
 
@@ -110,7 +135,11 @@ export function parseHeader(line: string | undefined): BackupHeader {
       `Backup format version ${version} is newer than this tool supports (${FORMAT_VERSION}). Update the code first.`,
     );
   }
-  if (version !== FORMAT_VERSION) {
+  if (
+    typeof version !== "number" ||
+    !Number.isInteger(version) ||
+    version < MIN_FORMAT_VERSION
+  ) {
     throw new BackupFormatError(
       `Unsupported backup format version: ${String(version)}.`,
     );

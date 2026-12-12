@@ -13,20 +13,55 @@ export type Queryable = Pick<pg.ClientBase, "query">;
  * revive revoked sign-ins), short-lived sessions and one-time tokens, and the
  * WhatsApp outbox (restoring it would send old messages again).
  */
+/**
+ * Never in a backup, anywhere: login sessions, one-time reset tokens and
+ * codes (they would let an old link or code work again after a restore), and
+ * the WhatsApp outbox (restoring it would send old messages a second time).
+ */
 export const EXCLUDED_TABLES: ReadonlySet<string> = new Set([
-  "users",
-  "user_mfa",
   "user_sessions",
-  "user_signatures",
-  "password_history",
   "password_reset_tokens",
   "user_password_reset_otps",
   "ws_sessions",
   "session",
   "whatsapp_outbox_queue",
+]);
+
+/**
+ * Shared public tables that are not selected by property_id: global settings,
+ * and the user tables, which get their own scopes below.
+ */
+const PUBLIC_SPECIAL_TABLES: ReadonlySet<string> = new Set([
+  "users",
+  "user_mfa",
+  "password_history",
+  "user_signatures",
   "role_templates",
   "app_config",
 ]);
+
+/** Public tables holding per-user data that belongs with a user's account. */
+export const USER_CHILD_TABLES: readonly string[] = [
+  "user_mfa",
+  "password_history",
+  "user_signatures",
+];
+
+export const USERS_KEY = "public.users";
+
+/** Roles whose accounts are global and never part of a property backup. */
+export const SYSTEM_ROLES: readonly string[] = ["super_admin", "system_admin"];
+
+/**
+ * SQL condition (on table alias u) for "a user account of property $1":
+ * its home property is $1 or $1 is in its property list, and it is not a
+ * System Super Admin account. property_ids is text[] in older databases and
+ * int[] in newer ones, so it is compared as text.
+ */
+export const PROPERTY_USER_FILTER = `(u.property_id = $1::int
+      OR ($1::int)::text = ANY (COALESCE(u.property_ids::text[], '{}'::text[])))
+  AND NOT EXISTS (SELECT 1 FROM unnest(COALESCE(u.roles, '{}'::text[])) AS r(role)
+                   WHERE lower(r.role) IN (${SYSTEM_ROLES.map((r) => `'${r}'`).join(", ")}))`;
 
 const PG_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
 
@@ -209,6 +244,22 @@ export async function planTables(
       continue;
     }
     if (EXCLUDED_TABLES.has(t.name)) continue;
+    if (t.name === "users") {
+      planned.push({ ...t, key: USERS_KEY, scope: "property-users" });
+      continue;
+    }
+    if (
+      USER_CHILD_TABLES.includes(t.name) &&
+      t.columns.some((c) => c.name === "user_id")
+    ) {
+      planned.push({
+        ...t,
+        key: `public.${t.name}`,
+        scope: "property-user-child",
+      });
+      continue;
+    }
+    if (PUBLIC_SPECIAL_TABLES.has(t.name)) continue;
     if (!t.columns.some((c) => c.name === "property_id")) continue;
     planned.push({
       ...t,
@@ -238,5 +289,9 @@ export function scopeFilter(scope: TableScope): string {
       return "property_id = $1";
     case "property-row":
       return "id = $1";
+    case "property-users":
+      return PROPERTY_USER_FILTER.replace(/\bu\./g, "t.");
+    case "property-user-child":
+      return `user_id IN (SELECT u.id FROM public.users u WHERE ${PROPERTY_USER_FILTER})`;
   }
 }

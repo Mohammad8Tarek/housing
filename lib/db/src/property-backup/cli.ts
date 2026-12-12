@@ -13,6 +13,13 @@
  *
  * restore takes a safety backup of the property's current data first (next
  * to the file you restore from) unless --no-safety-backup is given.
+ *
+ * Encryption: set PROPERTY_BACKUP_PASSPHRASE in the environment (never on the
+ * command line, where other users can see it). `backup --encrypt` then
+ * writes an encrypted .backup.enc file; verify and restore read encrypted
+ * files with the same variable, and the safety backup of an encrypted
+ * restore is encrypted with it too. Files made by the in-app button are
+ * always encrypted.
  */
 import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -20,6 +27,7 @@ import { backupProperty } from "./backup.js";
 import { connect } from "./connect.js";
 import { defaultBackupFileName } from "./format.js";
 import { verifyBackup } from "./reader.js";
+import { checkPassphraseStrength, detectBackupFile } from "./crypto.js";
 import { restoreProperty } from "./restore.js";
 
 type Args = Record<string, string | boolean>;
@@ -109,15 +117,40 @@ function printTables(tables: { key: string; rowCount: number }[]): void {
   if (empty > 0) console.log(`  (${empty} empty tables)`);
 }
 
+function passphraseFromEnv(): string | undefined {
+  const p = process.env["PROPERTY_BACKUP_PASSPHRASE"];
+  return p ? p : undefined;
+}
+
+function printUsers(r: Awaited<ReturnType<typeof restoreProperty>>): void {
+  const u = r.users;
+  if (!u) return;
+  console.log(
+    `Accounts: ${u.inBackup} in the backup, ${u.updated} put back, ${u.created} created again, ${u.skipped} left alone (System Super Admin), ${u.removedFromProperty} removed from this property (${u.deactivated} of them set to inactive)`,
+  );
+}
+
 async function main(): Promise<void> {
   const { command, args } = parseArgs(process.argv.slice(2));
 
   if (command === "backup") {
     const id = propertyId(args);
-    const file = await outputFile(str(args, "out"), id);
+    let passphrase: string | undefined;
+    if (args["encrypt"] === true) {
+      passphrase = passphraseFromEnv();
+      if (!passphrase) {
+        throw new UsageError(
+          "--encrypt needs the passphrase in PROPERTY_BACKUP_PASSPHRASE",
+        );
+      }
+      const weak = checkPassphraseStrength(passphrase);
+      if (weak) throw new UsageError(weak);
+    }
+    let file = await outputFile(str(args, "out"), id);
+    if (passphrase) file = file.replace(/\.backup\.gz$/, ".backup.enc");
     const client = await connect(dbUrl(args));
     try {
-      const r = await backupProperty(client, id, file);
+      const r = await backupProperty(client, id, file, { passphrase });
       console.log(
         `Backup of property ${r.propertyId} (${r.propertyName ?? "no name"}): ${r.totalRows} rows in ${r.tables.length} tables`,
       );
@@ -132,7 +165,9 @@ async function main(): Promise<void> {
   if (command === "verify") {
     const file = str(args, "file");
     if (!file) throw new UsageError("--file is required");
-    const r = await verifyBackup(resolvePath(file));
+    const r = await verifyBackup(resolvePath(file), {
+      passphrase: passphraseFromEnv(),
+    });
     console.log(
       `OK: property ${r.header.property.id} (${r.header.property.name ?? "no name"}), made ${r.header.createdAt}, ${r.totalRows} rows in ${r.tables.length} tables, format v${r.header.formatVersion}`,
     );
@@ -169,7 +204,9 @@ async function main(): Promise<void> {
       }
     }
     // Check the file before anything else, so a bad file costs nothing.
-    const checked = await verifyBackup(file);
+    const passphrase = passphraseFromEnv();
+    const encrypted = (await detectBackupFile(file)) === "encrypted";
+    const checked = await verifyBackup(file, { passphrase });
     if (checked.header.property.id !== id) {
       throw new UsageError(
         `this backup is for property ${checked.header.property.id}, not ${id}`,
@@ -182,10 +219,14 @@ async function main(): Promise<void> {
           path.dirname(file),
           defaultBackupFileName(id, new Date()).replace(
             ".backup.gz",
-            "_before-restore.backup.gz",
+            encrypted
+              ? "_before-restore.backup.enc"
+              : "_before-restore.backup.gz",
           ),
         );
-        const s = await backupProperty(client, id, safety);
+        const s = await backupProperty(client, id, safety, {
+          passphrase: encrypted ? passphrase : undefined,
+        });
         console.log(
           `Safety backup of the current data: ${s.file} (${s.totalRows} rows)`,
         );
@@ -194,6 +235,7 @@ async function main(): Promise<void> {
         propertyId: id,
         dryRun,
         allowNameMismatch: args["allow-name-mismatch"] === true,
+        passphrase,
       });
       for (const w of r.warnings) console.warn(`warning: ${w}`);
       console.log(
@@ -202,6 +244,7 @@ async function main(): Promise<void> {
           : `Restored property ${id} from the backup made ${r.backupCreatedAt}: ${r.totalRows} rows.`,
       );
       printTables(r.tables);
+      printUsers(r);
       if (!dryRun) {
         console.log(
           "Restart the API server (or wait for its caches to expire) so it shows the restored data.",

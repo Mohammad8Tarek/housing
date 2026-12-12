@@ -1,5 +1,5 @@
 // Properties table: hotel, schema, contacts, actions.
-import { FileSpreadsheet } from "lucide-react";
+import { DatabaseBackup, FileSpreadsheet } from "lucide-react";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import {
   Table,
@@ -29,6 +29,8 @@ export function renderPropertiesTable(s: PropertiesState) {
     setImportWizardOpen,
     setSelectedPropForImport,
     setSelectedPropForDetails,
+    isSuperAdmin,
+    setBackupProp,
     deleteMutation,
     openEdit,
     propVisible,
@@ -375,6 +377,27 @@ export function renderPropertiesTable(s: PropertiesState) {
                           <Edit className="w-4 h-4" />
                         </Button>
                       </PermissionGate>
+                      {isSuperAdmin && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title={
+                            ar ? "نسخة احتياطية واسترجاع" : "Backup and restore"
+                          }
+                          aria-label={
+                            ar ? "نسخة احتياطية واسترجاع" : "Backup and restore"
+                          }
+                          className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10"
+                          onClick={() =>
+                            setBackupProp({
+                              id: prop.id,
+                              name: prop.name ?? "",
+                            })
+                          }
+                        >
+                          <DatabaseBackup className="w-4 h-4" />
+                        </Button>
+                      )}
                       <PermissionGate module="properties" action="delete">
                         <Button
                           variant="ghost"

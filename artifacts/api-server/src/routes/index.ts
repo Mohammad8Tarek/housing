@@ -8,6 +8,7 @@ import {
 import healthRouter from "./health";
 import authRouter from "./auth";
 import propertiesRouter from "./properties";
+import propertyBackupRouter from "./property-backup";
 import buildingsRouter from "./buildings";
 import floorsRouter from "./floors";
 import roomsRouter from "./rooms";
@@ -123,6 +124,7 @@ router.use((req, res, next) => {
 // Property and settings GET routes are needed for app context/chrome. Writes
 // are protected inside each router with exact create/edit/delete permissions.
 router.use(propertiesRouter);
+router.use(propertyBackupRouter);
 router.use(settingsRouter);
 router.use(buildingsRouter);
 router.use(floorsRouter);

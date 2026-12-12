@@ -89,20 +89,51 @@ scripts/db/restore.sh --dump property-3.dump \
 ## One property: backup to your machine and restore / عقار واحد: نسخة على جهازك واستعادتها
 
 Use this to keep a copy of **one property** on your own computer and put it back
-later. It is the recommended way for a single property: unlike the
-`pg_dump --schema` mode of `backup.sh`, the file holds **everything that belongs
-to the property**:
+later. Unlike the `pg_dump --schema` mode of `backup.sh`, the file holds
+**everything that belongs to the property**:
 
-- every table of the property's tenant schema (rooms, profiles, assignments, ...),
+- every table of the property's tenant schema (rooms, profiles, assignments,
+  history, settings, ...),
 - its rows in shared `public` tables (every table with a `property_id` column),
-- its own row in `public.properties`.
+- its own row in `public.properties`,
+- its user accounts in `public.users` (users linked to this property, with their
+  stored password **hashes**, roles, permissions and status), plus their 2FA
+  setup, password history and signatures.
 
-Left out on purpose: user accounts, passwords, 2FA, sessions and one-time
-reset codes (restoring them would undo password changes or revive revoked
-sign-ins), and the WhatsApp outbox (restoring it would resend old messages).
+Left out on purpose:
+
+- sign-in sessions and one-time reset codes/OTPs (restoring them would revive
+  revoked sign-ins),
+- the WhatsApp outbox (restoring it would resend old messages),
+- global tables shared by all properties (`role_templates`, `app_config`),
+- super admin / system admin accounts (they belong to the whole system).
 
 الملف يحتوي كل بيانات العقار: جداول الـ schema الخاصة به، وصفوفه في جداول public
-المشتركة، وصف العقار نفسه. حسابات المستخدمين وكلمات المرور والجلسات لا تُنسخ عمداً.
+المشتركة، وصف العقار نفسه، ومستخدميه بكلمات المرور المشفرة (hash فقط) وإعدادات
+التحقق الثنائي. لا تُنسخ الجلسات ولا رموز إعادة التعيين ولا حسابات السوبر أدمن.
+
+### From the app / من داخل السيستم
+
+Properties page (العقارات) → the green database icon in a property's row.
+Only **super admins** see it, and the API refuses everyone else.
+
+- **Backup tab:** enter a passphrase twice (at least 10 characters), press
+  Create. The file downloads as `property-<id>_<date>.backup.enc`. It is
+  encrypted; **without the passphrase nobody can open it, including you**.
+- **Restore tab:** pick a backup file, enter its passphrase, press Check. You
+  see what is in it (tables, rows, users) and a warning if the property name
+  differs. Type the property's current name to confirm, then Restore.
+  - The server first saves a safety backup of the current data (encrypted with
+    the same passphrase) and your browser downloads it automatically. Keep it:
+    it is how you undo the restore. Server copies are temporary (24 hours, and
+    gone if the server restarts).
+  - Users of this property are signed out after a restore (not you).
+
+من صفحة العقارات، أيقونة قاعدة البيانات الخضراء في صف العقار (للسوبر أدمن فقط).
+النسخة مشفرة بكلمة سر لا تقل عن 10 حروف، ولو ضاعت كلمة السر لا يمكن فتح الملف.
+قبل أي استعادة يتم تنزيل نسخة أمان من البيانات الحالية تلقائياً.
+
+### From the command line / من سطر الأوامر
 
 Needs Node + `pnpm install` in this repo and the database URL. No `pg_dump`
 needed. Run from the repo root:
@@ -112,7 +143,12 @@ needed. Run from the repo root:
 pnpm property-backup backup --property 3 --url "$DATABASE_URL"
 # -> backups/property-3_12-12-2026_1405.backup.gz
 
-# Check a backup file without touching any database:
+# Encrypted backup (passphrase comes from the environment, never the command line):
+PROPERTY_BACKUP_PASSPHRASE='...' pnpm property-backup backup --property 3 --url "$DATABASE_URL" --encrypt
+# -> backups/property-3_12-12-2026_1405.backup.enc
+
+# Check a backup file without touching any database
+# (set PROPERTY_BACKUP_PASSPHRASE for .enc files):
 pnpm property-backup verify --file backups/property-3_12-12-2026_1405.backup.gz
 
 # Restore, step 1: dry run (does the whole restore, checks it, then undoes it):
@@ -126,23 +162,43 @@ pnpm property-backup restore --property 3 --file backups/property-3_12-12-2026_1
 
 How restore protects your data / كيف تحمي الاستعادة البيانات:
 
-- The file has a format version and a SHA-256 checksum per table. A newer,
-  edited, damaged or cut-off file is refused before the database is touched.
+- The file has a format version and a SHA-256 checksum per table. Encrypted
+  files use AES-256-GCM with a scrypt-derived key, so a wrong passphrase or any
+  changed byte is refused. A newer, edited, damaged or cut-off file is refused
+  before the database is touched. Older (format 1) files still restore; they
+  hold no users, so accounts are left as they are.
 - The backup must be for the same property id, and the same property name
-  (`--allow-name-mismatch` overrides the name check only).
+  (`--allow-name-mismatch` overrides the name check only; the app asks you to
+  type the current name instead).
 - Every table and column in the backup must exist in the database. A backup
   from a newer version of the app is refused instead of losing columns; run
   the app (its startup migrations) first so the schema is up to date.
 - Everything runs in **one transaction**. If anything fails, nothing changes.
 - Before a real restore it saves a safety copy of the property's current data
-  next to the file you restore from (`..._before-restore.backup.gz`), unless
-  you pass `--no-safety-backup`.
+  (`..._before-restore.backup.gz`, or `.backup.enc` when the source was
+  encrypted), unless you pass `--no-safety-backup`.
 - Only this property's data is replaced. Other properties are not touched, and
   shared id counters only ever move forward.
-- While it runs, writes to the restored tables wait (reads still work). Do it
-  outside working hours, then restart the API server so its caches reload.
+- While it runs, writes to the restored tables (and briefly the users table)
+  wait; reads still work. Do it outside working hours. The app clears its
+  caches itself; after a command-line restore, restart the API server.
+
+How user accounts are restored / كيف تتم استعادة المستخدمين:
+
+- Accounts in the backup get back their password hash, roles, permissions and
+  status from the backup. Their links to **other** properties are kept.
+- Accounts in the backup that no longer exist are recreated with their old id.
+- Accounts linked to this property now but **not** in the backup lose access to
+  this property only. If that leaves them with no property, they are set to
+  inactive. Nobody is deleted.
+- Super admin / system admin accounts, and the admin running the restore, are
+  never changed.
+- If a username in the backup now belongs to a different account, the whole
+  restore is refused, so two people never end up sharing one login.
+- Users whose password, status or roles changed are signed out.
 
 الاستعادة تتم في معاملة واحدة: لو حصل أي خطأ لا يتغير شيء. جرّب دائماً `--dry-run` أولاً.
+المستخدمون الموجودون الآن وليسوا في النسخة يفقدون صلاحية هذا العقار فقط ولا يُحذفون.
 
 Restore works into a property that exists in the database (same id). Bringing
 back a property that was deleted entirely still needs the full nightly dump.
