@@ -1,4 +1,5 @@
 import { recordTicketEvents } from "../../lib/maintenance-tickets.js";
+import { shrinkImageDataUrl } from "../../lib/image-resize.js";
 import { Router } from "express";
 import { withTenant } from "@workspace/db";
 import {
@@ -171,6 +172,18 @@ router.post("/my-maintenance", async (req, res): Promise<void> => {
     if (!assignment)
       return { error: "You must be assigned to a room to submit a request" };
 
+    // Shrink each attached photo to ≤1600px WebP before storing (residents
+    // upload full-resolution phone photos).
+    const rawPhotos =
+      parsed.data.photoUrls && parsed.data.photoUrls.length
+        ? parsed.data.photoUrls
+        : parsed.data.photoUrl
+          ? [parsed.data.photoUrl]
+          : [];
+    const shrunkPhotos = await Promise.all(
+      rawPhotos.map((p) => shrinkImageDataUrl(p)),
+    );
+
     const [request] = await tenantDb
       .insert(maintenanceTable)
       .values({
@@ -183,13 +196,8 @@ router.post("/my-maintenance", async (req, res): Promise<void> => {
         reportedBy: sess.fullName,
         // Keep photoUrl (the legacy single-photo column the admin reads) as the
         // first image, and store the full set in photoUrls.
-        photoUrl: parsed.data.photoUrls?.[0] ?? parsed.data.photoUrl ?? null,
-        photoUrls:
-          parsed.data.photoUrls && parsed.data.photoUrls.length
-            ? parsed.data.photoUrls
-            : parsed.data.photoUrl
-              ? [parsed.data.photoUrl]
-              : null,
+        photoUrl: shrunkPhotos[0] ?? null,
+        photoUrls: shrunkPhotos.length ? shrunkPhotos : null,
         source: "portal",
       } as any)
       .returning();
