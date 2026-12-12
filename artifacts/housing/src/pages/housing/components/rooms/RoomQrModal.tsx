@@ -345,6 +345,8 @@ export function RoomQrModal({
               </div>
             ) : (
               <img
+                loading="lazy"
+                decoding="async"
                 src={qrDataUrl}
                 alt={`QR Room ${room.roomNumber}`}
                 className="w-44 h-44 object-contain"

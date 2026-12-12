@@ -103,6 +103,8 @@ export function ShareSurveyDialog({
             {qr && (
               <div className="flex flex-col items-center gap-2">
                 <img
+                  loading="lazy"
+                  decoding="async"
                   src={qr}
                   alt="Survey QR"
                   className="w-48 h-48 rounded-xl border bg-white p-2"

@@ -634,6 +634,8 @@ export default function RoomServiceLandingPage() {
                       {photoBase64 ? (
                         <div className="relative rounded-xl overflow-hidden border w-32 h-32 bg-black/5">
                           <img
+                            loading="lazy"
+                            decoding="async"
                             src={photoBase64}
                             alt="Fault"
                             className="w-full h-full object-cover"

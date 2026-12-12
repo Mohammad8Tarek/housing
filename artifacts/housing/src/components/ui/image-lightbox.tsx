@@ -230,6 +230,8 @@ export function ImageLightbox({
               style={{ cursor: zoom > 1 ? "grab" : "default" }}
             >
               <img
+                loading="lazy"
+                decoding="async"
                 src={blobUrl || src || ""}
                 alt={alt}
                 draggable={false}
