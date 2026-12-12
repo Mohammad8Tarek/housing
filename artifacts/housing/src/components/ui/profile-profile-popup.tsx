@@ -288,6 +288,8 @@ export function ProfileProfilePopup({
               <div className="flex items-center gap-4 p-3 rounded-xl bg-gradient-to-r from-primary/10 to-transparent">
                 {emp.photoUrl ? (
                   <img
+                    loading="lazy"
+                    decoding="async"
                     src={emp.photoUrl}
                     className="w-16 h-16 rounded-full object-cover border-2 border-background shadow-md flex-shrink-0"
                     alt=""
@@ -620,6 +622,8 @@ export function ProfileProfilePopup({
                                         guest.documentImage,
                                       ) ? (
                                         <img
+                                          loading="lazy"
+                                          decoding="async"
                                           src={guest.documentImage}
                                           alt=""
                                           className="h-full w-full object-cover"
@@ -671,6 +675,8 @@ export function ProfileProfilePopup({
                         >
                           {rmEmp?.photoUrl ? (
                             <img
+                              loading="lazy"
+                              decoding="async"
                               src={rmEmp.photoUrl}
                               className="w-8 h-8 rounded-full object-cover border flex-shrink-0"
                               alt=""

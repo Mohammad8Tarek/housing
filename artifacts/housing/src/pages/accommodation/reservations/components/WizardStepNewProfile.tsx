@@ -88,6 +88,8 @@ export function WizardStepNewProfile({
           >
             {photoPreview ? (
               <img
+                loading="lazy"
+                decoding="async"
                 src={photoPreview}
                 alt="preview"
                 className="w-full h-full object-cover"
@@ -383,6 +385,8 @@ export function WizardStepNewProfile({
                 <div className="relative h-20 w-full bg-muted/30 overflow-hidden flex items-center justify-center">
                   {doc.fileData.startsWith("data:image") ? (
                     <img
+                      loading="lazy"
+                      decoding="async"
                       src={doc.fileData}
                       alt={doc.fileName}
                       className="absolute inset-0 w-full h-full object-cover"

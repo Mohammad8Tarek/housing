@@ -1218,6 +1218,8 @@ export function EditProfileDialog({
                       >
                         {doc.fileData?.startsWith("data:image") ? (
                           <img
+                            loading="lazy"
+                            decoding="async"
                             src={doc.fileData}
                             alt={doc.fileName}
                             className="absolute inset-0 w-full h-full object-cover group-hover/thumb:scale-105 transition-transform"

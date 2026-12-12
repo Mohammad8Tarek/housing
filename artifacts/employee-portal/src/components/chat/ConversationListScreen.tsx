@@ -267,6 +267,8 @@ export function renderConversationListScreen(chat: TabChatState) {
                 <div className="relative flex-shrink-0">
                   {photo ? (
                     <img
+                      loading="lazy"
+                      decoding="async"
                       src={photo}
                       alt={title}
                       className="w-[52px] h-[52px] rounded-full object-cover border border-black/5 dark:border-white/10"

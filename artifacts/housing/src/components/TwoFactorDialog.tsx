@@ -252,6 +252,8 @@ export function TwoFactorDialog({
               </ol>
               <div className="flex justify-center">
                 <img
+                  loading="lazy"
+                  decoding="async"
                   src={setup.qr}
                   alt="QR"
                   className="w-44 h-44 rounded-lg border bg-white p-1"

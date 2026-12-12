@@ -97,6 +97,8 @@ export default function TabRoommates({ roommates, room }: Props) {
               <div className="flex items-start gap-3.5 mb-3">
                 {roommate.photoUrl ? (
                   <img
+                    loading="lazy"
+                    decoding="async"
                     src={roommate.photoUrl}
                     alt={roommate.firstName}
                     className="w-13 h-13 rounded-2xl object-cover border border-border flex-shrink-0"

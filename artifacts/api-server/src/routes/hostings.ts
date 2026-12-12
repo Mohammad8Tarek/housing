@@ -32,6 +32,7 @@ import {
 } from "@workspace/api-zod";
 import { logActivity } from "../lib/activity-logger.js";
 import { logger } from "../lib/logger.js";
+import { shrinkImageDataUrl } from "../lib/image-resize.js";
 import {
   requirePermission,
   requireAnyPermission,
@@ -103,6 +104,20 @@ function normalizeDocumentImage(value: unknown) {
     throw new Error("Document image must be a PNG, JPG, WEBP, or GIF image");
   }
   return image;
+}
+
+// Shrinks an already-validated companion document image (data URL) to WebP
+// server-side. normalizeCompanionInput stays synchronous (it validates and
+// throws); this async step runs after validation, right before insert. Web
+// URLs, GIFs, and undecodable data pass through unchanged (shrinkImageDataUrl
+// safe fallback), so the stored shape never breaks.
+async function shrinkCompanionImage<T extends { documentImage: string | null }>(
+  companion: T,
+): Promise<T> {
+  if (companion.documentImage) {
+    companion.documentImage = await shrinkImageDataUrl(companion.documentImage);
+  }
+  return companion;
 }
 
 function normalizeDocumentFileName(value: unknown) {
@@ -345,8 +360,10 @@ router.post(
     let companions: ReturnType<typeof normalizeCompanionInput>[] | undefined;
     try {
       companions = Array.isArray((req.body as any).companions)
-        ? ((req.body as any).companions as Record<string, any>[]).map(
-            normalizeCompanionInput,
+        ? await Promise.all(
+            ((req.body as any).companions as Record<string, any>[]).map((c) =>
+              shrinkCompanionImage(normalizeCompanionInput(c)),
+            ),
           )
         : undefined;
     } catch (error: any) {
@@ -1312,7 +1329,9 @@ router.post(
     }
     let body: ReturnType<typeof normalizeCompanionInput>;
     try {
-      body = normalizeCompanionInput(req.body as Record<string, any>);
+      body = await shrinkCompanionImage(
+        normalizeCompanionInput(req.body as Record<string, any>),
+      );
     } catch (error: any) {
       res
         .status(400)

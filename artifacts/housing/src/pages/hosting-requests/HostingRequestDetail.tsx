@@ -668,6 +668,8 @@ export default function HostingRequestDetail() {
                 <div className="relative">
                   {profilePhotoUrl ? (
                     <img
+                      loading="lazy"
+                      decoding="async"
                       src={profilePhotoUrl}
                       alt={request.profileName || "Profile"}
                       className="w-16 h-16 rounded-2xl object-cover shadow-lg shadow-primary/20 border-2 border-primary/20"
@@ -1084,6 +1086,8 @@ export default function HostingRequestDetail() {
                             {step.signatureImageUrlSnapshot && (
                               <div className="mt-2 w-[140px] h-[60px] bg-white rounded-lg border shadow-sm p-1">
                                 <img
+                                  loading="lazy"
+                                  decoding="async"
                                   src={step.signatureImageUrlSnapshot}
                                   alt="Signature"
                                   className="w-full h-full object-contain filter contrast-125"

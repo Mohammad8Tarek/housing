@@ -184,6 +184,8 @@ export function renderConversationScreen(
             <div className="relative flex-shrink-0">
               {photo ? (
                 <img
+                  loading="lazy"
+                  decoding="async"
                   src={photo}
                   alt={title}
                   className="w-10 h-10 rounded-full object-cover border border-white/20"
@@ -499,6 +501,8 @@ export function renderConversationScreen(
                           onClick={() => setActiveLightboxImage(resolvedImgSrc)}
                         >
                           <img
+                            loading="lazy"
+                            decoding="async"
                             src={resolvedImgSrc}
                             alt="Photo"
                             className="w-full max-w-xs max-h-72 object-cover rounded-xl transition-transform group-hover:scale-[1.01]"
@@ -1150,6 +1154,8 @@ export function renderConversationScreen(
             </button>
           </div>
           <img
+            loading="lazy"
+            decoding="async"
             src={activeLightboxImage}
             alt="Preview"
             className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-2xl"
@@ -1184,6 +1190,8 @@ export function renderConversationScreen(
               <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-[#00a884]/30 shadow-lg">
                 {selectedContactInfo.photoUrl ? (
                   <img
+                    loading="lazy"
+                    decoding="async"
                     src={selectedContactInfo.photoUrl}
                     alt={selectedContactInfo.firstName}
                     className="w-full h-full object-cover"

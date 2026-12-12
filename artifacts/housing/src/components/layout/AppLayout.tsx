@@ -719,6 +719,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           <LayoutGrid className="w-3.5 h-3.5 text-sidebar-primary flex-shrink-0" />
                         ) : activeProperty && (activeProperty as any).logo ? (
                           <img
+                            loading="lazy"
+                            decoding="async"
                             src={(activeProperty as any).logo}
                             alt=""
                             className="h-6 w-auto max-w-[56px] rounded object-contain flex-shrink-0"
@@ -827,6 +829,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-primary/8 border border-primary/15">
                     {(activeProperty as any).logo ? (
                       <img
+                        loading="lazy"
+                        decoding="async"
                         src={(activeProperty as any).logo}
                         alt=""
                         className="h-6 w-auto max-w-[56px] rounded object-contain flex-shrink-0"

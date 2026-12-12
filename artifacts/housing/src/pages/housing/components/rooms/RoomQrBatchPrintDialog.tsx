@@ -479,6 +479,8 @@ export function RoomQrBatchPrintDialog({
                     <div className="w-20 h-20 mx-auto bg-white p-1 rounded border border-dashed border-amber-400 flex items-center justify-center">
                       {previewQrMap[r.id] ? (
                         <img
+                          loading="lazy"
+                          decoding="async"
                           src={previewQrMap[r.id]}
                           alt={`QR ${r.roomNumber}`}
                           className="w-full h-full object-contain"

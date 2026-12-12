@@ -804,6 +804,8 @@ export default function GateScannerPage() {
                   <div className="flex items-center gap-3.5">
                     {lastVerification.resident.photoUrl ? (
                       <img
+                        loading="lazy"
+                        decoding="async"
                         src={lastVerification.resident.photoUrl}
                         alt=""
                         className="w-16 h-16 rounded-2xl object-cover border-2 border-border shadow-sm shrink-0"

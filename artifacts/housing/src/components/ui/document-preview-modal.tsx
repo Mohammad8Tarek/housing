@@ -278,6 +278,8 @@ export function DocumentPreviewModal({
           {isImage ? (
             <div className="flex items-center justify-center w-full h-full p-2">
               <img
+                loading="lazy"
+                decoding="async"
                 src={blobUrl || doc.fileData}
                 alt={doc.fileName}
                 className="max-h-[72vh] max-w-full object-contain rounded-lg shadow-sm"

@@ -668,6 +668,8 @@ export default function RequestDetails() {
                     className="relative block w-full"
                   >
                     <img
+                      loading="lazy"
+                      decoding="async"
                       src={photos[0]}
                       alt=""
                       className="w-full h-96 object-cover"
@@ -692,6 +694,8 @@ export default function RequestDetails() {
                       className="relative aspect-square rounded-2xl overflow-hidden border border-border2 hover:border-accent2/50 transition-colors group"
                     >
                       <img
+                        loading="lazy"
+                        decoding="async"
                         src={url}
                         alt=""
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
@@ -788,6 +792,8 @@ export default function RequestDetails() {
             onClick={(e) => e.stopPropagation()}
           >
             <img
+              loading="lazy"
+              decoding="async"
               src={selectedImage}
               alt=""
               className="w-full h-auto max-h-[90vh] object-contain"
