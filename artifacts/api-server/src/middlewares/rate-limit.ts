@@ -179,6 +179,16 @@ export const changePasswordRateLimit = createRateLimiter({
   keyFn: (req) =>
     `change_pw:${getIp(req)}:${(req.session as any)?.userId ?? "anon"}`,
 });
+
+// Admin password-recovery (forgot-password OTP request / verify / reset). Keyed
+// by IP + submitted identifier like login, so one shared building IP can't be
+// locked out, while targeted OTP brute force against one account is bounded.
+export const forgotPasswordRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: "Too many password reset attempts. Try again after 15 minutes.",
+  keyFn: (req) => loginAttemptKey("forgot_pw", req),
+});
 export const portalRateLimit = createRateLimiter({
   windowMs: 60 * 1000,
   max: 200,
