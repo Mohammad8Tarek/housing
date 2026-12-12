@@ -4,6 +4,7 @@
  * throws BackupFormatError on the first problem, so a truncated, edited or
  * corrupted file is never mistaken for a good one.
  */
+import { stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { createGunzip } from "node:zlib";
 import {
@@ -28,12 +29,19 @@ const BATCH_CHARS = 4 * 1024 * 1024;
 export interface ReadOptions {
   /** needed when the file is encrypted */
   passphrase?: string;
+  /**
+   * Called as the file is read, with the bytes read so far and the file's
+   * size, so a caller can show real progress.
+   */
+  onProgress?: (bytesRead: number, fileSize: number) => void;
 }
 
 export async function* readBackup(
   file: string,
   options: ReadOptions = {},
 ): AsyncGenerator<BackupEvent> {
+  const onProgress = options.onProgress;
+  const fileSize = onProgress ? (await stat(file)).size : 0;
   const { stream: input } = await openBackupStream(file, options.passphrase);
   const gunzip = createGunzip();
   input.on("error", (e) => gunzip.destroy(e));
@@ -41,6 +49,16 @@ export async function* readBackup(
     input: input.pipe(gunzip),
     crlfDelay: Infinity,
   })[Symbol.asyncIterator]();
+  if (onProgress) {
+    // Counted after the pipe is set up, so no chunk is missed. An encrypted
+    // file has a short header and tag around the data, so the count stops a
+    // little short of the size; the end marker reports the full size.
+    let read = 0;
+    input.on("data", (chunk: Buffer) => {
+      read += chunk.length;
+      onProgress(Math.min(read, fileSize), fileSize);
+    });
+  }
 
   const next = async (): Promise<string | undefined> => {
     try {
@@ -129,6 +147,7 @@ export async function* readBackup(
     if ((await next()) !== undefined) {
       throw new BackupFormatError("Backup file has data after its end marker.");
     }
+    if (onProgress) onProgress(fileSize, fileSize);
     yield { type: "end", totalRows };
   } finally {
     input.destroy();

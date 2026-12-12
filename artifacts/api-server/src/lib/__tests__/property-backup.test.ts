@@ -9,7 +9,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -184,6 +184,28 @@ describe("property backup encryption", () => {
     expect(raw.includes(Buffer.from(BACKUP_FORMAT))).toBe(false);
     const r = await verifyBackup(file, { passphrase: PASS });
     expect(r.totalRows).toBe(2);
+  });
+
+  it("reports real read progress, ending at the file size", async () => {
+    for (const [file, opts] of [
+      [await encrypted("enc-progress.enc"), { passphrase: PASS }],
+      [await writeBackup("plain-progress.gz", validLines()), {}],
+    ] as const) {
+      const size = (await stat(file)).size;
+      const seen: number[] = [];
+      await verifyBackup(file, {
+        ...opts,
+        onProgress: (done, total) => {
+          expect(total).toBe(size);
+          seen.push(done);
+        },
+      });
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.at(-1)).toBe(size);
+      for (let i = 1; i < seen.length; i++) {
+        expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]!);
+      }
+    }
   });
 
   it("asks for the passphrase and rejects a wrong one", async () => {
@@ -373,6 +395,30 @@ describe.skipIf(!ADMIN_URL)("property backup and restore (Postgres)", () => {
     expect(text).toContain("9007199254740993");
     expect(text).toContain("12345678901234567890.0123456789");
   });
+
+  it("reports exact row progress for a backup and 0 to 1 for a restore", async () => {
+    const calls: [number, number][] = [];
+    const r = await backupProperty(db, 1, path.join(dir, "p1-progress.gz"), {
+      onProgress: (done, total) => calls.push([done, total]),
+    });
+    expect(calls[0]).toEqual([0, r.totalRows]);
+    expect(calls.at(-1)).toEqual([r.totalRows, r.totalRows]);
+    for (let i = 1; i < calls.length; i++) {
+      expect(calls[i]![0]).toBeGreaterThanOrEqual(calls[i - 1]![0]);
+    }
+
+    const shares: number[] = [];
+    await restoreProperty(db, backupFile, {
+      propertyId: 1,
+      dryRun: true,
+      onProgress: (f) => shares.push(f),
+    });
+    expect(shares.at(-1)).toBe(1);
+    expect(shares.some((f) => f === 0.5)).toBe(true);
+    for (let i = 1; i < shares.length; i++) {
+      expect(shares[i]).toBeGreaterThanOrEqual(shares[i - 1]!);
+    }
+  }, 60_000);
 
   it("dry run changes nothing", async () => {
     await mutate();

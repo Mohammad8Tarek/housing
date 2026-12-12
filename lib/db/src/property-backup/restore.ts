@@ -77,6 +77,12 @@ export interface RestoreOptions {
   passphrase?: string;
   /** the account running the restore: never changed by it */
   actorUserId?: number | null;
+  /**
+   * Called as the restore reads the file, with the share done (0 to 1). The
+   * file is read twice: once to check it, then to write it, so each pass is
+   * half of the total.
+   */
+  onProgress?: (fraction: number) => void;
 }
 
 export interface UserRestoreSummary {
@@ -125,7 +131,13 @@ export async function restoreProperty(
   options: RestoreOptions,
 ): Promise<RestoreResult> {
   const readOpts = { passphrase: options.passphrase };
-  const verified = await verifyBackup(file, readOpts);
+  const report = options.onProgress;
+  const verified = await verifyBackup(file, {
+    ...readOpts,
+    onProgress: report
+      ? (d, t) => report(t > 0 ? (d / t) * 0.5 : 0)
+      : undefined,
+  });
   const header = verified.header;
   if (header.property.id !== options.propertyId) {
     throw new RestoreError(
@@ -216,7 +228,12 @@ export async function restoreProperty(
     const usersTarget = byKey.get(USERS_KEY);
     let users: UserRestoreSummary | null = null;
     let restoredUserIds: number[] = [];
-    for await (const ev of readBackup(file, readOpts)) {
+    for await (const ev of readBackup(file, {
+      ...readOpts,
+      onProgress: report
+        ? (d, t) => report(0.5 + (t > 0 ? (d / t) * 0.5 : 0))
+        : undefined,
+    })) {
       if (ev.type === "rows") {
         const t = byKey.get(ev.table.key);
         if (t) await writeRows(client, t, ev.rows, property.id);
