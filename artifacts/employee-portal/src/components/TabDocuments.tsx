@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { X, Info } from "lucide-react";
 import { useTheme } from "../lib/theme";
+import { portalGet } from "../lib/portal-queries";
 import MaterialIcon from "./MaterialIcon";
 
 interface Doc {
@@ -9,17 +10,14 @@ interface Doc {
   titleEn: string;
   fileName: string;
   fileType: string;
-  fileData: string;
+  // Perf: the list no longer ships the base64 blob — it is fetched per-id on tap.
+  fileData?: string;
   category: string;
   createdAt: string;
 }
 
-interface Props {
-  documents: Doc[];
-}
-
-function openDoc(doc: Doc) {
-  const match = doc.fileData.match(/^data:(.+?);base64,(.+)$/);
+function openFileData(fileData: string) {
+  const match = fileData.match(/^data:(.+?);base64,(.+)$/);
   if (match) {
     const mime = match[1];
     const b64 = match[2];
@@ -36,11 +34,27 @@ function openDoc(doc: Doc) {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } else {
     const a = document.createElement("a");
-    a.href = doc.fileData;
+    a.href = fileData;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     a.click();
   }
+}
+
+// Fetch the file payload on demand (it is no longer in the list response) and open it.
+async function openDoc(doc: Doc): Promise<void> {
+  if (doc.fileData) {
+    openFileData(doc.fileData);
+    return;
+  }
+  const res = await portalGet<{ fileData?: string }>(
+    `/api/portal-data/documents/${doc.id}`,
+  );
+  if (res?.fileData) openFileData(res.fileData);
+}
+
+interface Props {
+  documents: Doc[];
 }
 
 const FILE_ICONS: Record<string, { icon: string; color: string }> = {
@@ -202,7 +216,7 @@ export default function TabDocuments({ documents }: Props) {
                 return (
                   <button
                     key={doc.id}
-                    onClick={() => openDoc(doc)}
+                    onClick={() => void openDoc(doc).catch(() => {})}
                     className="w-full text-start bg-card border border-border2 rounded-xl p-3.5 hover:border-accent2/30 transition-all active:scale-[0.98]"
                   >
                     <div className="flex items-center justify-between">
@@ -258,7 +272,7 @@ export default function TabDocuments({ documents }: Props) {
                     <div
                       key={doc.id}
                       className="sm:grid sm:grid-cols-4 sm:gap-4 px-4 py-3 border-b border-border2 last:border-b-0 hover:bg-accent2/5 transition-colors cursor-pointer items-center"
-                      onClick={() => openDoc(doc)}
+                      onClick={() => void openDoc(doc).catch(() => {})}
                     >
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-lg bg-surface border border-border2 flex items-center justify-center flex-shrink-0">
@@ -306,7 +320,7 @@ export default function TabDocuments({ documents }: Props) {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            openDoc(doc);
+                            void openDoc(doc).catch(() => {});
                           }}
                           aria-label={isRtl ? "فتح المستند" : "Open document"}
                           className="w-8 h-8 rounded-lg hover:bg-surface transition-colors flex items-center justify-center"

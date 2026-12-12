@@ -166,14 +166,31 @@ router.get("/support-contacts", async (req, res): Promise<void> => {
 });
 
 // ─── Portal Documents ──────────────────────────
+// Perf (Rule 2/3): the list returns metadata only — never the base64 `fileData`
+// blob, which would make this resident-facing response grow to gigabytes. The
+// file is fetched per-id via GET /documents/:id when the resident taps it. A
+// LIMIT bounds the read so it can never scan the whole table.
 router.get("/documents", async (req, res): Promise<void> => {
   const sess = portalSession(req)!;
 
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 200);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+
   const documents = await withTenant(sess.propertyId, async (tenantDb) => {
     return await tenantDb
-      .select()
+      .select({
+        id: portalDocumentsTable.id,
+        titleAr: portalDocumentsTable.titleAr,
+        titleEn: portalDocumentsTable.titleEn,
+        fileName: portalDocumentsTable.fileName,
+        fileType: portalDocumentsTable.fileType,
+        category: portalDocumentsTable.category,
+        createdAt: portalDocumentsTable.createdAt,
+      })
       .from(portalDocumentsTable)
-      .orderBy(desc(portalDocumentsTable.createdAt));
+      .orderBy(desc(portalDocumentsTable.createdAt))
+      .limit(limit)
+      .offset(offset);
   });
 
   res.json({
@@ -184,11 +201,41 @@ router.get("/documents", async (req, res): Promise<void> => {
       titleEn: d.titleEn,
       fileName: d.fileName,
       fileType: d.fileType,
-      fileData: d.fileData,
       category: d.category,
       createdAt:
         d.createdAt instanceof Date ? d.createdAt.toISOString() : d.createdAt,
     })),
+  });
+});
+
+// Fetch a single document's binary payload on demand (resident taps to view).
+router.get("/documents/:id", async (req, res): Promise<void> => {
+  const sess = portalSession(req)!;
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ success: false, message: "invalid id" });
+    return;
+  }
+
+  const [doc] = await withTenant(sess.propertyId, async (tenantDb) => {
+    return await tenantDb
+      .select()
+      .from(portalDocumentsTable)
+      .where(eq(portalDocumentsTable.id, id))
+      .limit(1);
+  });
+
+  if (!doc) {
+    res.status(404).json({ success: false, message: "not found" });
+    return;
+  }
+
+  res.json({
+    success: true,
+    id: doc.id,
+    fileName: doc.fileName,
+    fileType: doc.fileType,
+    fileData: doc.fileData,
   });
 });
 
