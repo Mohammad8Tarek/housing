@@ -83,6 +83,8 @@ export function KeyPromptDialog({
                     ? {
                         firstName: f.firstName,
                         lastName: f.lastName,
+                        thirdName: f.thirdName,
+                        fourthName: f.fourthName,
                         firstNameAr: f.firstNameAr,
                         lastNameAr: f.lastNameAr,
                         department: f.department,

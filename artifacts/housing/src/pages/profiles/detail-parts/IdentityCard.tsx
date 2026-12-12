@@ -66,9 +66,9 @@ export function renderIdentityCard(
                       English:{" "}
                       {[
                         emp.firstName,
+                        emp.lastName,
                         emp.thirdName,
                         emp.fourthName,
-                        emp.lastName,
                       ]
                         .filter(Boolean)
                         .join(" ")}
@@ -79,9 +79,9 @@ export function renderIdentityCard(
                     العربية:{" "}
                     {[
                       emp.firstNameAr,
+                      emp.lastNameAr,
                       emp.thirdNameAr,
                       emp.fourthNameAr,
-                      emp.lastNameAr,
                     ]
                       .filter(Boolean)
                       .join(" ")}

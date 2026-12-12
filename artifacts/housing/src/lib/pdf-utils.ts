@@ -8,8 +8,13 @@ import {
   translateDepartment,
   translateJobTitle,
 } from "./bilingual-hospitality-dict";
-import { transliterateFullName } from "./bilingual-name-engine";
 import { formatNationality } from "./countries";
+import { letterNameAr } from "./letter-name";
+import {
+  custodyRowsHtmlAr,
+  pickLetterItems,
+  type LetterItem,
+} from "./letter-items";
 export { printLuxuryReport, REPORT_TAB_TITLES };
 /** Shared PDF utility functions for jsPDF exports */
 
@@ -137,7 +142,11 @@ export const generateHousingLetterPdf = async (opts: {
   propAddressAr?: string;
   systemLogoUrl?: string | null;
   propLogoUrl?: string | null;
+  /** Custody items to print. When left out, the user picks them first. */
+  items?: LetterItem[];
 }): Promise<void> => {
+  const custodyItems = opts.items ?? (await pickLetterItems(!!opts.isArabic));
+  if (!custodyItems) return; // cancelled in the custody items dialog
   const emp = opts.profile;
   const assignment = opts.assignment;
   const room = opts.room;
@@ -151,7 +160,11 @@ export const generateHousingLetterPdf = async (opts: {
   const doc = new jsPDF("portrait", "mm", "a4");
 
   if (opts.isArabic) {
-    await generateArabicHousingLetterPdf(doc, opts, today);
+    await generateArabicHousingLetterPdf(
+      doc,
+      { ...opts, items: custodyItems },
+      today,
+    );
     return;
   }
 
@@ -275,75 +288,64 @@ export const generateHousingLetterPdf = async (opts: {
 
   y = (doc as any).lastAutoTable.finalY + 5;
 
-  doc.setDrawColor(201, 162, 77);
-  doc.setLineWidth(0.7);
-  doc.line(ml, y, pw - ml, y);
-  y += 5;
+  // Custody receipt: only the items ticked before printing.
+  if (custodyItems.length > 0) {
+    doc.setDrawColor(201, 162, 77);
+    doc.setLineWidth(0.7);
+    doc.line(ml, y, pw - ml, y);
+    y += 5;
 
-  doc.setFontSize(12);
-  doc.setTextColor(15, 42, 68);
-  doc.text("Custody Receipt", pw / 2, y, { align: "center" });
-  y += 5;
+    doc.setFontSize(12);
+    doc.setTextColor(15, 42, 68);
+    doc.text("Custody Receipt", pw / 2, y, { align: "center" });
+    y += 5;
 
-  doc.setFontSize(6);
-  doc.setTextColor(100);
-  doc.text(
-    "I acknowledge receipt of the items below in good condition and undertake to return them upon check-out.",
-    pw / 2,
-    y,
-    { align: "center" },
-  );
-  y += 3;
+    doc.setFontSize(6);
+    doc.setTextColor(100);
+    doc.text(
+      "I acknowledge receipt of the items below in good condition and undertake to return them upon check-out.",
+      pw / 2,
+      y,
+      { align: "center" },
+    );
+    y += 3;
 
-  doc.setDrawColor(200);
-  doc.setLineWidth(0.3);
-  doc.line(ml, y, pw - ml, y);
-  y += 3;
+    doc.setDrawColor(200);
+    doc.setLineWidth(0.3);
+    doc.line(ml, y, pw - ml, y);
+    y += 3;
 
-  const citems: string[][] = [
-    ["Room Keys", "1", ""],
-    ["Key Card", "1", ""],
-    ["Bed", "1", ""],
-    ["Mattress", "1", ""],
-    ["Pillow", "2", ""],
-    ["Wardrobe", "1", ""],
-    ["Desk", "1", ""],
-    ["Chair", "1", ""],
-    ["Curtains", "1", ""],
-    ["Trash Can", "1", ""],
-    ["AC Remote", "1", ""],
-  ];
+    autoTable(doc, {
+      startY: y,
+      rowPageBreak: "avoid",
+      tableWidth: bw,
+      margin: { left: ml, right: ml },
+      head: [["#", "Item", "Qty", "Condition", "Notes"]],
+      body: custodyItems.map((item, i) => [
+        String(i + 1),
+        item.en,
+        String(item.qty),
+        "",
+        "",
+      ]),
+      headStyles: {
+        fillColor: [201, 162, 77],
+        textColor: 255,
+        fontSize: 7,
+        fontStyle: "bold",
+      },
+      bodyStyles: { fontSize: 6.5, cellPadding: 1 },
+      columnStyles: {
+        0: { cellWidth: 10, halign: "center" },
+        1: { cellWidth: bw - 10 - 16 - 22 - 28 },
+        2: { cellWidth: 16, halign: "center" },
+        3: { cellWidth: 22 },
+        4: { cellWidth: 28 },
+      },
+    });
 
-  autoTable(doc, {
-    startY: y,
-    rowPageBreak: "avoid",
-    tableWidth: bw,
-    margin: { left: ml, right: ml },
-    head: [["#", "Item", "Qty", "Condition", "Notes"]],
-    body: citems.map((item, i) => [
-      String(i + 1),
-      item[0],
-      item[1],
-      "",
-      item[2],
-    ]),
-    headStyles: {
-      fillColor: [201, 162, 77],
-      textColor: 255,
-      fontSize: 7,
-      fontStyle: "bold",
-    },
-    bodyStyles: { fontSize: 6.5, cellPadding: 1 },
-    columnStyles: {
-      0: { cellWidth: 10, halign: "center" },
-      1: { cellWidth: bw - 10 - 16 - 22 - 28 },
-      2: { cellWidth: 16, halign: "center" },
-      3: { cellWidth: 22 },
-      4: { cellWidth: 28 },
-    },
-  });
-
-  y = (doc as any).lastAutoTable.finalY + 5;
+    y = (doc as any).lastAutoTable.finalY + 5;
+  }
 
   doc.setDrawColor(201, 162, 77);
   doc.setLineWidth(0.7);
@@ -409,31 +411,30 @@ async function generateArabicHousingLetterPdf(
   const fmtDate = (d: string | Date | null | undefined) =>
     d ? formatDate(d) : "—";
 
+  // Custody receipt: only the items ticked before printing.
+  const custodyItems: LetterItem[] = opts.items || [];
+  const custodyRows = custodyRowsHtmlAr(custodyItems);
+  const custodyHtml =
+    custodyItems.length === 0
+      ? ""
+      : `<hr class="gold" />
+    <h1 style="font-size:15pt; margin:6px 0">إيصال استلام العهد</h1>
+    <p class="ack">أقر باستلام العهد أدناه بحالة جيدة وأتعهد بإعادتها عند انتهاء الإقامة.</p>
+    <hr class="gray" />
+
+    <table>
+      <tr class="gld">
+        <th style="width:32px">#</th>
+        <th>الصنف</th>
+        <th style="width:46px">العدد</th>
+        <th style="width:65px">الحالة</th>
+        <th style="width:80px">ملاحظات</th>
+      </tr>
+      ${custodyRows}
+    </table>`;
+
   // 1. Employee Full Name in Arabic
-  const arNameParts = [
-    emp.firstNameAr,
-    emp.thirdNameAr,
-    emp.fourthNameAr,
-    emp.lastNameAr,
-  ].filter(Boolean);
-  let resolvedNameAr = "";
-  if (arNameParts.length > 0) {
-    resolvedNameAr = arNameParts.join(" ");
-  } else if (emp.nameAr && String(emp.nameAr).trim()) {
-    resolvedNameAr = String(emp.nameAr).trim();
-  } else {
-    const enName =
-      [emp.firstName, emp.thirdName, emp.fourthName, emp.lastName]
-        .filter(Boolean)
-        .join(" ") ||
-      emp.name ||
-      "";
-    if (enName.trim()) {
-      resolvedNameAr = transliterateFullName(enName, "ar") || enName;
-    } else {
-      resolvedNameAr = "—";
-    }
-  }
+  const resolvedNameAr = letterNameAr(emp);
 
   // 2. Nationality in Arabic
   let resolvedNatAr = (emp.nationalityAr || "").trim();
@@ -756,31 +757,7 @@ async function generateArabicHousingLetterPdf(
       <tr><td>تاريخ المغادرة المتوقع</td><td>${escapeHtml(fmtDate(assignment.expectedCheckOutDate))}</td></tr>
     </table>
 
-    <hr class="gold" />
-    <h1 style="font-size:15pt; margin:6px 0">إيصال استلام العهد</h1>
-    <p class="ack">أقر باستلام العهد أدناه بحالة جيدة وأتعهد بإعادتها عند انتهاء الإقامة.</p>
-    <hr class="gray" />
-
-    <table>
-      <tr class="gld">
-        <th style="width:32px">#</th>
-        <th>الصنف</th>
-        <th style="width:46px">العدد</th>
-        <th style="width:65px">الحالة</th>
-        <th style="width:80px">ملاحظات</th>
-      </tr>
-      <tr><td style="text-align:center">1</td><td>مفاتيح الغرفة</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">2</td><td>كارت الدخول</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">3</td><td>السرير</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">4</td><td>المرتبة</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">5</td><td>الوسادة</td><td style="text-align:center">2</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">6</td><td>خزانة ملابس</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">7</td><td>المكتب</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">8</td><td>الكرسي</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">9</td><td>الستائر</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">10</td><td>سلة مهملات</td><td style="text-align:center">1</td><td></td><td></td></tr>
-      <tr><td style="text-align:center">11</td><td>ريموت مكيف</td><td style="text-align:center">1</td><td></td><td></td></tr>
-    </table>
+    ${custodyHtml}
 
     <hr class="gold" />
     <div style="margin-top:6px">
