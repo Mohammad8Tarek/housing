@@ -103,59 +103,97 @@ router.get("/conversations", requirePortalAuth, async (req, res, next) => {
           )
           .orderBy(desc(portalConversationsTable.updatedAt));
 
-        // Get last message + unread count per conversation
-        const result = [];
-        for (const conv of convs) {
-          const [lastMsg] = await tenantDb
-            .select()
-            .from(portalMessagesTable)
-            .where(
-              and(
-                eq(portalMessagesTable.conversationId, conv.id),
-                eq(portalMessagesTable.isDeleted, false),
-              ),
+        // Perf (Rule A — no N+1): the previous version ran 4 queries per
+        // conversation (last message, unread count, participants, profiles).
+        // Fetch all of it in a fixed number of batched queries keyed by the
+        // user's conversation ids, then assemble in memory.
+        const convIdList = sql.join(
+          convIds.map((id) => sql`${id}`),
+          sql`, `,
+        );
+
+        // 1. Latest non-deleted message per conversation (DISTINCT ON), aliased
+        //    to the same camelCase shape the drizzle row produced.
+        const lastMsgRes = await tenantDb.execute(sql`
+          SELECT DISTINCT ON (conversation_id)
+            id,
+            conversation_id AS "conversationId",
+            sender_id AS "senderId",
+            content,
+            content_type AS "contentType",
+            is_edited AS "isEdited",
+            is_deleted AS "isDeleted",
+            created_at AS "createdAt",
+            edited_at AS "editedAt",
+            deleted_at AS "deletedAt"
+          FROM portal_messages
+          WHERE conversation_id IN (${convIdList})
+            AND is_deleted = false
+          ORDER BY conversation_id, created_at DESC
+        `);
+        const lastMsgByConv = new Map<number, any>();
+        for (const m of lastMsgRes.rows as any[]) {
+          lastMsgByConv.set(Number(m.conversationId), m);
+        }
+
+        // 2. Unread count per conversation (messages not mine and not yet read).
+        const unreadRes = await tenantDb.execute(sql`
+          SELECT pm.conversation_id AS "conversationId", COUNT(*)::int AS count
+          FROM portal_messages pm
+          WHERE pm.conversation_id IN (${convIdList})
+            AND pm.is_deleted = false
+            AND pm.sender_id <> ${sess.profileDbId}
+            AND NOT EXISTS (
+              SELECT 1 FROM portal_message_reads r
+              WHERE r.message_id = pm.id AND r.profile_id = ${sess.profileDbId}
             )
-            .orderBy(desc(portalMessagesTable.createdAt))
-            .limit(1);
+          GROUP BY pm.conversation_id
+        `);
+        const unreadByConv = new Map<number, number>();
+        for (const u of unreadRes.rows as any[]) {
+          unreadByConv.set(Number(u.conversationId), Number(u.count));
+        }
 
-          const [unreadResult] = await tenantDb
-            .select({ count: sql`COUNT(*)` })
-            .from(portalMessagesTable)
-            .where(
-              and(
-                eq(portalMessagesTable.conversationId, conv.id),
-                eq(portalMessagesTable.isDeleted, false),
-                not(
-                  sql`EXISTS (SELECT 1 FROM portal_message_reads WHERE message_id = portal_messages.id AND profile_id = ${sess.profileDbId})`,
-                ),
-                not(eq(portalMessagesTable.senderId, sess.profileDbId)),
-              ),
-            );
+        // 3. All participants for all conversations in one query.
+        const allParticipants = await tenantDb
+          .select({
+            conversationId: portalConversationParticipantsTable.conversationId,
+            profileId: portalConversationParticipantsTable.profileId,
+          })
+          .from(portalConversationParticipantsTable)
+          .where(
+            inArray(
+              portalConversationParticipantsTable.conversationId,
+              convIds,
+            ),
+          );
+        const participantIdsByConv = new Map<number, number[]>();
+        for (const p of allParticipants) {
+          const arr = participantIdsByConv.get(p.conversationId) ?? [];
+          arr.push(p.profileId);
+          participantIdsByConv.set(p.conversationId, arr);
+        }
 
-          // Get participants
-          const participants = await tenantDb
+        // 4. All participant profiles in one query.
+        const allProfileIds = [
+          ...new Set(allParticipants.map((p) => p.profileId)),
+        ];
+        const profileById = new Map<number, any>();
+        if (allProfileIds.length > 0) {
+          const profiles = await tenantDb
             .select({
-              profileId: portalConversationParticipantsTable.profileId,
+              id: profilesTable.id,
+              firstName: profilesTable.firstName,
+              lastName: profilesTable.lastName,
+              photoUrl: profilesTable.photoUrl,
             })
-            .from(portalConversationParticipantsTable)
-            .where(
-              eq(portalConversationParticipantsTable.conversationId, conv.id),
-            );
+            .from(profilesTable)
+            .where(inArray(profilesTable.id, allProfileIds));
+          for (const pr of profiles) profileById.set(pr.id, pr);
+        }
 
-          const participantIds = participants.map((p) => p.profileId);
-          let participantsData: any[] = [];
-          if (participantIds.length > 0) {
-            participantsData = await tenantDb
-              .select({
-                id: profilesTable.id,
-                firstName: profilesTable.firstName,
-                lastName: profilesTable.lastName,
-                photoUrl: profilesTable.photoUrl,
-              })
-              .from(profilesTable)
-              .where(inArray(profilesTable.id, participantIds));
-          }
-
+        const result = convs.map((conv) => {
+          const lastMsg = lastMsgByConv.get(conv.id) ?? null;
           let safeLastMsg: any = lastMsg ? { ...lastMsg } : null;
           if (safeLastMsg) {
             if (
@@ -177,14 +215,19 @@ router.get("/conversations", requirePortalAuth, async (req, res, next) => {
             }
           }
 
-          result.push({
+          const participantIds = participantIdsByConv.get(conv.id) ?? [];
+          const participantsData = participantIds
+            .map((id) => profileById.get(id))
+            .filter(Boolean);
+
+          return {
             ...conv,
             lastMessage: safeLastMsg,
-            unreadCount: Number(unreadResult?.count || 0),
+            unreadCount: unreadByConv.get(conv.id) ?? 0,
             participantIds,
             participantsData,
-          });
-        }
+          };
+        });
         return result;
       },
     );
