@@ -47,6 +47,7 @@ import {
   CheckCheck,
   Laptop,
   QrCode,
+  Map as MapIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLogout, useGetSettings } from "@workspace/api-client-react";
@@ -357,6 +358,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       href: "/housing",
       label: ar ? "الإسكان" : "Housing",
       icon: Building2,
+      permissionModule: "housing",
+    },
+    {
+      href: "/building-map",
+      label: ar ? "خريطة المباني" : "Building Map",
+      icon: MapIcon,
       permissionModule: "housing",
     },
     {

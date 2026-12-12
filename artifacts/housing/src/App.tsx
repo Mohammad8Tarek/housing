@@ -27,6 +27,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 const Properties = lazy(() => import("@/pages/properties"));
 const Housing = lazy(() => import("@/pages/housing"));
+const BuildingMap = lazy(() => import("@/pages/building-map"));
 const Profiles = lazy(() => import("@/pages/profiles/index"));
 const ProfileDetail = lazy(() => import("@/pages/profiles/detail"));
 const Portal = lazy(() => import("@/pages/portal"));
@@ -197,6 +198,7 @@ const APP_ROUTES: AppRouteDef[] = [
   { path: "/dashboard", module: "dashboard", component: Dashboard },
   { path: "/room-space-view", module: "housing", component: Housing },
   { path: "/housing", module: "housing", component: Housing },
+  { path: "/building-map", module: "housing", component: BuildingMap },
   { path: "/profiles/:id", module: "profiles", component: ProfileDetail },
   { path: "/profiles", module: "profiles", component: Profiles },
   {
