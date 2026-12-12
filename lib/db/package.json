@@ -5,13 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema/index.ts"
+    "./schema": "./src/schema/index.ts",
+    "./property-backup": "./src/property-backup/index.ts"
   },
   "scripts": {
     "push": "drizzle-kit push --config ./drizzle.config.ts",
     "push-force": "drizzle-kit push --force --config ./drizzle.config.ts",
     "seed": "tsx src/seed.ts",
-    "migrate": "tsx src/run-migration.ts"
+    "migrate": "tsx src/run-migration.ts",
+    "property-backup": "tsx src/property-backup/cli.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

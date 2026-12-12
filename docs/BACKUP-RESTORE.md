@@ -1,6 +1,6 @@
 # Database backup & restore / النسخ الاحتياطي والاستعادة
 
-Last updated: 25/11/2026
+Last updated: 12/12/2026
 
 ## What runs / ماذا يعمل
 
@@ -77,10 +77,75 @@ scripts/db/restore.sh --dump property-3.dump \
 - Tenant tables reference `public.*`, so a property dump cannot be
   live-restored into an empty database; its workflow run verifies archive
   integrity instead, and the nightly full run live-tests restore of everything.
+- For one property, prefer `pnpm property-backup` (next section): it also
+  covers the property's rows in shared `public` tables.
+- `restore.sh` runs in a single transaction: if any object fails, nothing is
+  dropped or changed.
 
 استعادة عقار واحد تحذف وتعيد إنشاء عناصر schema الخاصة به فقط دون المساس
 بالبيانات المشتركة في public. لا يمكن استعادة نسخة عقار واحد في قاعدة فارغة
 لأن جداوله تعتمد على جداول public المشتركة.
+
+## One property: backup to your machine and restore / عقار واحد: نسخة على جهازك واستعادتها
+
+Use this to keep a copy of **one property** on your own computer and put it back
+later. It is the recommended way for a single property: unlike the
+`pg_dump --schema` mode of `backup.sh`, the file holds **everything that belongs
+to the property**:
+
+- every table of the property's tenant schema (rooms, profiles, assignments, ...),
+- its rows in shared `public` tables (every table with a `property_id` column),
+- its own row in `public.properties`.
+
+Left out on purpose: user accounts, passwords, 2FA, sessions and one-time
+reset codes (restoring them would undo password changes or revive revoked
+sign-ins), and the WhatsApp outbox (restoring it would resend old messages).
+
+الملف يحتوي كل بيانات العقار: جداول الـ schema الخاصة به، وصفوفه في جداول public
+المشتركة، وصف العقار نفسه. حسابات المستخدمين وكلمات المرور والجلسات لا تُنسخ عمداً.
+
+Needs Node + `pnpm install` in this repo and the database URL. No `pg_dump`
+needed. Run from the repo root:
+
+```bash
+# Backup property 3 (saved to backups/, which git ignores):
+pnpm property-backup backup --property 3 --url "$DATABASE_URL"
+# -> backups/property-3_12-12-2026_1405.backup.gz
+
+# Check a backup file without touching any database:
+pnpm property-backup verify --file backups/property-3_12-12-2026_1405.backup.gz
+
+# Restore, step 1: dry run (does the whole restore, checks it, then undoes it):
+pnpm property-backup restore --property 3 --file backups/property-3_12-12-2026_1405.backup.gz \
+  --url "$DATABASE_URL" --dry-run
+
+# Restore, step 2: for real. --confirm must equal the database name:
+pnpm property-backup restore --property 3 --file backups/property-3_12-12-2026_1405.backup.gz \
+  --url "$DATABASE_URL" --confirm <database name>
+```
+
+How restore protects your data / كيف تحمي الاستعادة البيانات:
+
+- The file has a format version and a SHA-256 checksum per table. A newer,
+  edited, damaged or cut-off file is refused before the database is touched.
+- The backup must be for the same property id, and the same property name
+  (`--allow-name-mismatch` overrides the name check only).
+- Every table and column in the backup must exist in the database. A backup
+  from a newer version of the app is refused instead of losing columns; run
+  the app (its startup migrations) first so the schema is up to date.
+- Everything runs in **one transaction**. If anything fails, nothing changes.
+- Before a real restore it saves a safety copy of the property's current data
+  next to the file you restore from (`..._before-restore.backup.gz`), unless
+  you pass `--no-safety-backup`.
+- Only this property's data is replaced. Other properties are not touched, and
+  shared id counters only ever move forward.
+- While it runs, writes to the restored tables wait (reads still work). Do it
+  outside working hours, then restart the API server so its caches reload.
+
+الاستعادة تتم في معاملة واحدة: لو حصل أي خطأ لا يتغير شيء. جرّب دائماً `--dry-run` أولاً.
+
+Restore works into a property that exists in the database (same id). Bringing
+back a property that was deleted entirely still needs the full nightly dump.
 
 ## Notes / ملاحظات
 
