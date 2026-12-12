@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { Camera, CheckCircle2, AlertCircle, Loader2, Save } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { formatDMY } from "@workspace/dates";
-import { apiFetch, clearSessionCache } from "../lib/api";
+import { apiFetch } from "../lib/api";
+import { logoutPortal } from "../lib/portal-logout";
 import {
   useMe,
   useMyProfile,
@@ -214,8 +215,7 @@ export default function TabProfile({
   };
 
   const handleLogout = () => {
-    clearSessionCache();
-    setLocation("/login");
+    void logoutPortal().finally(() => setLocation("/login"));
   };
 
   const initials = employee?.fullName

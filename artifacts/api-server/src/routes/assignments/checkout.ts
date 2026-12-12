@@ -14,6 +14,7 @@ import {
 import { logActivity } from "../../lib/activity-logger.js";
 import { requireAnyPermission } from "../../middlewares/permissions.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
+import { notifyResidentStay } from "../../lib/resident-notify.js";
 import { getTenantId, su } from "../../lib/request-utils.js";
 import { findAssignmentAcrossAllProperties } from "../../lib/cross-property-service.js";
 import { roomStatusAfterDeparture } from "../../lib/room-status.js";
@@ -227,6 +228,12 @@ router.post(
         entityId: result.room.id,
       });
     broadcastToProperty(propertyId, { module: "dashboard", action: "sync" });
+
+    // Push to the resident's own opted-in devices (never blocks the response).
+    void notifyResidentStay(propertyId, result.assignment!.profileId, {
+      kind: "check_out",
+      roomNumber: roomNum,
+    });
 
     res.json(
       CheckoutAssignmentResponse.parse({

@@ -25,6 +25,7 @@ import {
   hasPermission,
 } from "../../middlewares/permissions.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
+import { notifyResidentStay } from "../../lib/resident-notify.js";
 import {
   getTenantId,
   su,
@@ -643,6 +644,15 @@ router.post(
     });
     broadcastToProperty(propertyId, { module: "housing", action: "updated" });
     broadcastToProperty(propertyId, { module: "dashboard", action: "sync" });
+
+    // Push to the resident's own opted-in devices (never blocks the response).
+    void notifyResidentStay(propertyId, transferData.updated?.profileId, {
+      kind: "transfer",
+      roomNumber: newRoomNum,
+      bedNumber: transferData.updated?.bedNumber,
+      buildingName: transferData.newBld?.name,
+      fromRoomNumber: oldRoomNum,
+    });
 
     res.json(
       TransferAssignmentResponse.parse({

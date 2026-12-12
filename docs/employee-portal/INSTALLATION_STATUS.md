@@ -203,7 +203,7 @@ _(استبدل 192.168.1.100 بـ IP الحقيقي)_
 
 ## 🎯 الخطوات المقبلة (اختياري)
 
-- [ ] إضافة Push Notifications
+- [x] إضافة Push Notifications
 - [ ] تحسين الأيقونات (إلى PNG إذا لزم)
 - [ ] إضافة Background Sync
 - [ ] تحسين الـ Splash Screen
