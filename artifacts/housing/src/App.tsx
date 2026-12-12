@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { PrintPreviewHost } from "@/components/PrintPreviewHost";
+import { LetterItemsHost } from "@/components/LetterItemsHost";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "next-themes";
@@ -414,6 +415,7 @@ function App() {
                     <Toaster />
                     <SonnerToaster />
                     <PrintPreviewHost />
+                    <LetterItemsHost />
                   </TooltipProvider>
                 </WebSocketProvider>
               </PropertyProvider>
