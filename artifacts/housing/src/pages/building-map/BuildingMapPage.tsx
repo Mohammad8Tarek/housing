@@ -13,7 +13,6 @@ import {
   Minimize2,
   RefreshCw,
   Search,
-  Sparkles,
   Wrench,
   X,
 } from "lucide-react";
@@ -405,10 +404,11 @@ export default function BuildingMapPage() {
           tone="bg-slate-500/10 text-slate-600 dark:text-slate-300"
         />
         <Kpi
-          icon={Sparkles}
-          label={ar ? "تحتاج تنظيف" : "Need cleaning"}
-          value={stats.byState.dirty}
-          tone="bg-violet-500/10 text-violet-600 dark:text-violet-400"
+          icon={Building2}
+          label={ar ? "غرف بها سرير شاغر" : "Rooms with a free bed"}
+          value={stats.byState.partial}
+          sub={`${stats.byState.full} ${ar ? "غرفة مشغولة بالكامل" : "full rooms"}`}
+          tone="bg-sky-500/10 text-sky-600 dark:text-sky-400"
         />
       </div>
 

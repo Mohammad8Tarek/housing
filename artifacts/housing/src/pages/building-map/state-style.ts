@@ -22,7 +22,7 @@ export const STATE_STYLE: Record<MapRoomState, StateStyle> = {
   vacant: {
     labelAr: "شاغرة",
     labelEn: "Vacant",
-    tile: "bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-500/50 dark:text-emerald-100",
+    tile: "bg-emerald-100 border-emerald-500 text-emerald-900 dark:bg-emerald-500/20 dark:border-emerald-400 dark:text-emerald-50",
     swatch: "bg-emerald-500",
     badge:
       "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200",
@@ -30,38 +30,29 @@ export const STATE_STYLE: Record<MapRoomState, StateStyle> = {
   partial: {
     labelAr: "بها سرير شاغر",
     labelEn: "Bed available",
-    tile: "bg-sky-50 border-sky-300 text-sky-900 dark:bg-sky-500/15 dark:border-sky-500/50 dark:text-sky-100",
+    tile: "bg-sky-200 border-sky-500 text-sky-950 dark:bg-sky-500/30 dark:border-sky-400 dark:text-sky-50",
     swatch: "bg-sky-500",
     badge: "bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200",
   },
   full: {
     labelAr: "مشغولة بالكامل",
     labelEn: "Full",
-    tile: "bg-indigo-100 border-indigo-400 text-indigo-950 dark:bg-indigo-500/25 dark:border-indigo-400/60 dark:text-indigo-50",
-    swatch: "bg-indigo-600",
-    badge:
-      "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-200",
+    tile: "bg-blue-700 border-blue-800 text-white dark:bg-blue-600 dark:border-blue-400",
+    swatch: "bg-blue-700",
+    badge: "bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-200",
   },
   checkout_soon: {
     labelAr: "مغادرة خلال 7 أيام",
     labelEn: "Check-out within 7 days",
-    tile: "bg-amber-50 border-amber-400 text-amber-950 dark:bg-amber-500/15 dark:border-amber-400/60 dark:text-amber-50",
-    swatch: "bg-amber-500",
+    tile: "bg-amber-300 border-amber-600 text-amber-950 dark:bg-amber-500/40 dark:border-amber-400 dark:text-amber-50",
+    swatch: "bg-amber-400",
     badge:
       "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200",
-  },
-  dirty: {
-    labelAr: "تحتاج تنظيف",
-    labelEn: "Needs cleaning",
-    tile: "bg-violet-50 border-violet-300 text-violet-900 dark:bg-violet-500/15 dark:border-violet-500/50 dark:text-violet-100",
-    swatch: "bg-violet-500",
-    badge:
-      "bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200",
   },
   maintenance: {
     labelAr: "صيانة / خارج الخدمة",
     labelEn: "Maintenance",
-    tile: "bg-slate-100 border-slate-400 text-slate-700 dark:bg-slate-500/20 dark:border-slate-400/60 dark:text-slate-200",
+    tile: "bg-slate-200 border-slate-500 text-slate-800 dark:bg-slate-500/30 dark:border-slate-400 dark:text-slate-100",
     swatch: "bg-slate-500",
     badge:
       "bg-slate-200 text-slate-800 dark:bg-slate-500/25 dark:text-slate-200",

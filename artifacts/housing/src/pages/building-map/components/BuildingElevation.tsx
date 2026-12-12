@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Building2, Clock, Sparkles, Wrench } from "lucide-react";
+import { Building2, Clock, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   MAP_ROOM_STATES,
@@ -28,7 +28,6 @@ type Props = {
 const STATE_ICON: Partial<Record<MapRoomState, typeof Wrench>> = {
   maintenance: Wrench,
   checkout_soon: Clock,
-  dirty: Sparkles,
 };
 
 /** Stacked bar of room states, used in the building header. */
