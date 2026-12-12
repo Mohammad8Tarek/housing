@@ -25,7 +25,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Progress } from "@/components/ui/progress";
 import { formatDateTime } from "@/lib/date-utils";
+import { resolveApiUrl } from "@/lib/api-origin";
+import { getSecurityHeaders } from "@/lib/security-signer";
 
 const MIN_PASSPHRASE = 10;
 
@@ -42,6 +45,16 @@ interface JobState {
   error: { code: string; message: string } | null;
   fileReady: boolean;
   fileName: string | null;
+  /** what the server is doing now and its share done (0 to 1) */
+  progress: { phase: string; fraction: number } | null;
+}
+
+/** One step of a running job: the bar shows real work, step by step. */
+interface StepProgress {
+  step: number;
+  steps: number;
+  /** share of this step done (0 to 1); null when it can't be measured */
+  fraction: number | null;
 }
 
 interface UserSummary {
@@ -66,6 +79,7 @@ async function waitForJob(
   propertyId: number,
   jobId: string,
   isCancelled: () => boolean,
+  onUpdate?: (job: JobState) => void,
 ): Promise<JobState> {
   for (;;) {
     if (isCancelled()) throw new Error("cancelled");
@@ -73,19 +87,112 @@ async function waitForJob(
       `/api/properties/${propertyId}/backup-jobs/${jobId}`,
       { responseType: "json" },
     );
+    onUpdate?.(job);
     if (job.state !== "running") return job;
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 600));
   }
+}
+
+/** The same session and property headers that customFetch sends. */
+function sessionHeaders(): Record<string, string> {
+  const h: Record<string, string> = {};
+  try {
+    const sid =
+      sessionStorage.getItem("session_id") ??
+      localStorage.getItem("session_id");
+    if (sid) h["x-session-id"] = sid;
+    const prop = localStorage.getItem("activePropertyId");
+    if (prop && prop !== "all" && !isNaN(Number(prop))) {
+      h["x-property-id"] = prop;
+    }
+  } catch {
+    // storage can be blocked; the cookie still carries the login
+  }
+  return h;
+}
+
+function requestError(status: number, data: any): Error {
+  const err = new Error(
+    data?.error || data?.message || `Request failed (${status})`,
+  );
+  (err as any).data = data;
+  return err;
+}
+
+/** Uploads a file and reports the real share of bytes sent. */
+function uploadWithProgress<T>(
+  path: string,
+  body: File,
+  onProgress: (fraction: number) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", resolveApiUrl(path));
+    xhr.withCredentials = true;
+    const headers = {
+      ...getSecurityHeaders("POST", path),
+      ...sessionHeaders(),
+      "content-type": "application/octet-stream",
+      accept: "application/json",
+    };
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      let data: any = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(1);
+        resolve(data as T);
+      } else {
+        reject(requestError(xhr.status, data));
+      }
+    };
+    xhr.onerror = () =>
+      reject(new Error("The upload failed: check the connection"));
+    xhr.send(body);
+  });
 }
 
 async function downloadJobFile(
   propertyId: number,
   job: JobState,
+  onProgress?: (fraction: number | null) => void,
 ): Promise<void> {
-  const blob = await customFetch<Blob>(
+  const res = await fetch(
     `/api/properties/${propertyId}/backup-jobs/${job.jobId}/file`,
-    { responseType: "blob" },
+    { credentials: "include", headers: sessionHeaders() },
   );
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw requestError(res.status, data);
+  }
+  // Content-Length is the file's real size, so the share is real bytes.
+  const total = Number(res.headers.get("content-length")) || 0;
+  let blob: Blob;
+  if (res.body && total > 0) {
+    const reader = res.body.getReader();
+    const parts: Uint8Array[] = [];
+    let received = 0;
+    onProgress?.(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      received += value.length;
+      onProgress?.(Math.min(1, received / total));
+    }
+    blob = new Blob(parts as BlobPart[], { type: "application/octet-stream" });
+  } else {
+    onProgress?.(null);
+    blob = await res.blob();
+  }
+  onProgress?.(1);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -110,6 +217,10 @@ export function PropertyBackupDialog({
 }) {
   const open = Boolean(property);
   const [busy, setBusy] = useState<BusyKind | null>(null);
+  const [progress, setProgress] = useState<StepProgress | null>(null);
+  useEffect(() => {
+    if (!busy) setProgress(null);
+  }, [busy]);
 
   // Leaving the page mid-job would lose the download, so ask the browser to warn.
   useEffect(() => {
@@ -144,35 +255,113 @@ export function PropertyBackupDialog({
             ar={ar}
             busy={busy}
             onBusy={setBusy}
+            onProgress={setProgress}
           />
         )}
-        {busy && <BusyOverlay kind={busy} ar={ar} />}
+        {busy && <BusyOverlay kind={busy} progress={progress} ar={ar} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function BusyOverlay({ kind, ar }: { kind: BusyKind; ar: boolean }) {
+/** Server phases of a restore job, as steps 1 to 3 of the bar. */
+const RESTORE_STEP: Record<string, number> = {
+  verify: 1,
+  safety: 2,
+  restore: 3,
+};
+
+/** What each step of each job is, in the order they run. */
+const STEP_LABELS: Record<BusyKind, { ar: string; en: string }[]> = {
+  backup: [
+    {
+      ar: "تجميع بيانات العقار وتشفيرها",
+      en: "Collecting and encrypting the data",
+    },
+    { ar: "تنزيل الملف", en: "Downloading the file" },
+  ],
+  checking: [
+    { ar: "رفع الملف", en: "Uploading the file" },
+    {
+      ar: "فحص الملف وتجربة الاسترجاع بدون تغيير",
+      en: "Checking the file with a dry run",
+    },
+  ],
+  restoring: [
+    { ar: "فحص الملف", en: "Checking the file" },
+    {
+      ar: "نسخة أمان من البيانات الحالية",
+      en: "Safety copy of the current data",
+    },
+    { ar: "استرجاع البيانات", en: "Restoring the data" },
+    { ar: "تنزيل نسخة الأمان", en: "Downloading the safety copy" },
+  ],
+};
+
+function BusyOverlay({
+  kind,
+  progress,
+  ar,
+}: {
+  kind: BusyKind;
+  progress: StepProgress | null;
+  ar: boolean;
+}) {
   const title =
     kind === "backup"
       ? ar
-        ? "جاري عمل النسخة الاحتياطية..."
-        : "Creating the backup..."
+        ? "جاري عمل النسخة الاحتياطية"
+        : "Creating the backup"
       : kind === "checking"
         ? ar
-          ? "جاري رفع الملف وفحصه..."
-          : "Uploading and checking the file..."
+          ? "جاري رفع الملف وفحصه"
+          : "Uploading and checking the file"
         : ar
-          ? "جاري الاسترجاع..."
-          : "Restoring...";
+          ? "جاري الاسترجاع"
+          : "Restoring";
+  const p = progress ?? {
+    step: 1,
+    steps: STEP_LABELS[kind].length,
+    fraction: 0,
+  };
+  const stepShare = p.fraction ?? 0;
+  // Every step counts the same; inside a step the share is real work done
+  // (rows written, bytes read, bytes sent or received).
+  const overall = Math.round(((p.step - 1 + stepShare) / p.steps) * 100);
+  const label = STEP_LABELS[kind][p.step - 1];
   return (
     <div
       role="status"
       aria-live="polite"
-      className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/85 backdrop-blur-sm text-center px-6"
+      className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-xl bg-background/90 backdrop-blur-sm text-center px-8"
     >
-      <Loader2 className="w-10 h-10 animate-spin text-primary" />
       <p className="text-base font-semibold">{title}</p>
+      <div className="w-full max-w-sm space-y-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-3xl font-bold tabular-nums" dir="ltr">
+            {overall}%
+          </span>
+          {p.fraction === null && (
+            <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+          )}
+        </div>
+        <Progress
+          value={overall}
+          className="h-3"
+          aria-label={ar ? "نسبة التقدم" : "Progress"}
+        />
+        <p className="text-sm text-muted-foreground text-start">
+          {ar
+            ? `الخطوة ${p.step} من ${p.steps}: ${label?.ar ?? ""}`
+            : `Step ${p.step} of ${p.steps}: ${label?.en ?? ""}`}
+          {p.fraction !== null && (
+            <span className="tabular-nums" dir="ltr">
+              {" "}
+              ({Math.round(p.fraction * 100)}%)
+            </span>
+          )}
+        </p>
+      </div>
       <p className="text-sm text-muted-foreground max-w-sm">
         {ar
           ? "استنى لحد ما يخلص، ومتقفلش الصفحة. الشاشة هتفتح تاني لوحدها."
@@ -187,11 +376,13 @@ function BackupRestorePanel({
   ar,
   busy,
   onBusy,
+  onProgress,
 }: {
   property: BackupProperty;
   ar: boolean;
   busy: BusyKind | null;
   onBusy: (kind: BusyKind | null) => void;
+  onProgress: (p: StepProgress) => void;
 }) {
   const cancelled = useRef(false);
   useEffect(
@@ -239,6 +430,7 @@ function BackupRestorePanel({
             ar={ar}
             isCancelled={() => cancelled.current}
             onBusy={onBusy}
+            onProgress={onProgress}
           />
         </TabsContent>
         <TabsContent value="restore" className="pt-4">
@@ -247,6 +439,7 @@ function BackupRestorePanel({
             ar={ar}
             isCancelled={() => cancelled.current}
             onBusy={onBusy}
+            onProgress={onProgress}
           />
         </TabsContent>
       </Tabs>
@@ -259,11 +452,13 @@ function BackupTab({
   ar,
   isCancelled,
   onBusy,
+  onProgress,
 }: {
   property: BackupProperty;
   ar: boolean;
   isCancelled: () => boolean;
   onBusy: (kind: BusyKind | null) => void;
+  onProgress: (p: StepProgress) => void;
 }) {
   const [pass, setPass] = useState("");
   const [pass2, setPass2] = useState("");
@@ -281,6 +476,7 @@ function BackupTab({
   const start = async () => {
     setBusy(true);
     setDone(null);
+    onProgress({ step: 1, steps: 2, fraction: 0 });
     try {
       const { jobId } = await customFetch<{ jobId: string }>(
         `/api/properties/${property.id}/backups`,
@@ -290,14 +486,18 @@ function BackupTab({
           responseType: "json",
         },
       );
-      const job = await waitForJob(property.id, jobId, isCancelled);
+      const job = await waitForJob(property.id, jobId, isCancelled, (j) =>
+        onProgress({ step: 1, steps: 2, fraction: j.progress?.fraction ?? 0 }),
+      );
       if (job.state === "failed") {
         toast.error(
           job.error?.message ?? (ar ? "فشلت النسخة" : "Backup failed"),
         );
         return;
       }
-      await downloadJobFile(property.id, job);
+      await downloadJobFile(property.id, job, (fraction) =>
+        onProgress({ step: 2, steps: 2, fraction }),
+      );
       setDone(job);
       setPass("");
       setPass2("");
@@ -390,11 +590,13 @@ function RestoreTab({
   ar,
   isCancelled,
   onBusy,
+  onProgress,
 }: {
   property: BackupProperty;
   ar: boolean;
   isCancelled: () => boolean;
   onBusy: (kind: BusyKind | null) => void;
+  onProgress: (p: StepProgress) => void;
 }) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -418,16 +620,14 @@ function RestoreTab({
     if (!file) return;
     setStep("checking");
     reset();
+    onProgress({ step: 1, steps: 2, fraction: 0 });
     try {
-      const up = await customFetch<{ uploadId: string }>(
+      const up = await uploadWithProgress<{ uploadId: string }>(
         `/api/properties/${property.id}/restore/upload`,
-        {
-          method: "POST",
-          body: file,
-          headers: { "content-type": "application/octet-stream" },
-          responseType: "json",
-        },
+        file,
+        (fraction) => onProgress({ step: 1, steps: 2, fraction }),
       );
+      onProgress({ step: 2, steps: 2, fraction: 0 });
       const { jobId } = await customFetch<{ jobId: string }>(
         `/api/properties/${property.id}/restore/preview`,
         {
@@ -436,7 +636,9 @@ function RestoreTab({
           responseType: "json",
         },
       );
-      const job = await waitForJob(property.id, jobId, isCancelled);
+      const job = await waitForJob(property.id, jobId, isCancelled, (j) =>
+        onProgress({ step: 2, steps: 2, fraction: j.progress?.fraction ?? 0 }),
+      );
       if (job.state === "failed") {
         toast.error(previewError(job.error?.code, job.error?.message, ar));
         return;
@@ -455,6 +657,7 @@ function RestoreTab({
   const restore = async () => {
     if (!uploadId) return;
     setStep("restoring");
+    onProgress({ step: 1, steps: 4, fraction: 0 });
     try {
       const { jobId } = await customFetch<{ jobId: string }>(
         `/api/properties/${property.id}/restore`,
@@ -464,10 +667,15 @@ function RestoreTab({
           responseType: "json",
         },
       );
-      const job = await waitForJob(property.id, jobId, isCancelled);
+      const job = await waitForJob(property.id, jobId, isCancelled, (j) => {
+        const step = RESTORE_STEP[j.progress?.phase ?? ""] ?? 1;
+        onProgress({ step, steps: 4, fraction: j.progress?.fraction ?? 0 });
+      });
       // The safety backup exists once the restore started; save it either way.
       if (job.fileReady) {
-        await downloadJobFile(property.id, job).catch(() => {
+        await downloadJobFile(property.id, job, (fraction) =>
+          onProgress({ step: 4, steps: 4, fraction }),
+        ).catch(() => {
           toast.error(
             ar
               ? "ما قدرناش ننزل نسخة الأمان، جرب تاني من الزرار"

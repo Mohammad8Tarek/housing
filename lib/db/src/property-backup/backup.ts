@@ -44,6 +44,11 @@ export interface BackupResult {
 export interface BackupOptions {
   /** encrypt the file with this passphrase (AES-256-GCM, scrypt key) */
   passphrase?: string;
+  /**
+   * Called as rows are written, with the rows written so far and the total.
+   * The total is counted first in the same snapshot, so it is exact.
+   */
+  onProgress?: (rowsDone: number, rowsTotal: number) => void;
 }
 
 export async function backupProperty(
@@ -95,8 +100,24 @@ export async function backupProperty(
     };
     await write(JSON.stringify(header));
 
+    const onProgress = options.onProgress;
+    let rowsTotal = 0;
+    if (onProgress) {
+      for (const t of tables) {
+        const filter = scopeFilter(t.scope);
+        const params = filter.includes("$1") ? [property.id] : [];
+        const { rows } = await client.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM ${qualified(t.schema, t.name)} t WHERE ${filter}`,
+          params,
+        );
+        rowsTotal += Number(rows[0]?.n ?? 0);
+      }
+      onProgress(0, rowsTotal);
+    }
+
     const summary: BackupResult["tables"] = [];
     let totalRows = 0;
+    let rowsDone = 0;
     for (const t of tables) {
       await write(markers.tableStart(t.key));
       const digest = new TableDigest();
@@ -116,6 +137,8 @@ export async function backupProperty(
           digest.add(row.r);
           await write(row.r);
         }
+        rowsDone += rows.length;
+        onProgress?.(Math.min(rowsDone, rowsTotal), rowsTotal);
         if (rows.length < FETCH_SIZE) break;
       }
       await client.query("CLOSE property_backup_cursor");

@@ -98,7 +98,24 @@ interface Job {
   fileName?: string;
   result?: unknown;
   error?: { code: string; message: string };
+  /** what the job is doing now and how far it is (0 to 1), for a progress bar */
+  progress?: { phase: JobPhase; fraction: number };
 }
+
+/**
+ * backup: reading the property's rows (counted first, so the share is exact)
+ * check: reading the uploaded file twice for the dry run
+ * verify / safety / restore: the three parts of a restore, in that order
+ */
+type JobPhase = "backup" | "check" | "verify" | "safety" | "restore";
+
+function setProgress(j: Job, phase: JobPhase, fraction: number): void {
+  const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+  j.progress = { phase, fraction: f };
+}
+
+const rowShare = (done: number, total: number): number =>
+  total > 0 ? done / total : 1;
 
 interface Upload {
   id: string;
@@ -293,8 +310,10 @@ router.post(
       async (j) => {
         const client = await connect(databaseUrl());
         try {
+          setProgress(j, "backup", 0);
           const r = await backupProperty(client, propertyId, file, {
             passphrase,
+            onProgress: (d, t) => setProgress(j, "backup", rowShare(d, t)),
           });
           j.result = {
             fileName,
@@ -450,8 +469,10 @@ router.post(
       async (j) => {
         const client = await connect(databaseUrl());
         try {
+          setProgress(j, "check", 0);
           const r = await restoreProperty(client, upload.file, {
             propertyId,
+            onProgress: (f) => setProgress(j, "check", f),
             dryRun: true,
             allowNameMismatch: true,
             passphrase: body.passphrase,
@@ -536,8 +557,10 @@ router.post(
         const client = await connect(databaseUrl());
         try {
           // Check the whole file and the passphrase before the safety copy.
+          setProgress(j, "verify", 0);
           const checked = await verifyBackup(upload.file, {
             passphrase: body.passphrase,
+            onProgress: (d, t) => setProgress(j, "verify", rowShare(d, t)),
           });
           if (checked.header.property.id !== propertyId) {
             throw new RestoreError(
@@ -545,12 +568,16 @@ router.post(
             );
           }
           // Safety copy of the data as it is now, locked with the same passphrase.
+          setProgress(j, "safety", 0);
           await backupProperty(client, propertyId, safetyFile, {
             passphrase: body.passphrase,
+            onProgress: (d, t) => setProgress(j, "safety", rowShare(d, t)),
           });
           j.file = safetyFile;
+          setProgress(j, "restore", 0);
           const r = await restoreProperty(client, upload.file, {
             propertyId,
+            onProgress: (f) => setProgress(j, "restore", f),
             allowNameMismatch: true,
             passphrase: body.passphrase,
             actorUserId: actor,
@@ -621,6 +648,7 @@ router.get(
       error: j.error ?? null,
       fileReady: Boolean(j.file) && j.state === "done",
       fileName: j.fileName ?? null,
+      progress: j.progress ?? null,
     });
   },
 );

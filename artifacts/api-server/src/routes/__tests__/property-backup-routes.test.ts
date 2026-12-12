@@ -172,7 +172,11 @@ describe.skipIf(!ADMIN_URL)("property backup routes", () => {
     expect(r.status).toBe(202);
     const { jobId } = await json(r);
     const job = await waitJob(jobId);
-    expect(job).toMatchObject({ state: "done", fileReady: true });
+    expect(job).toMatchObject({
+      state: "done",
+      fileReady: true,
+      progress: { phase: "backup", fraction: 1 },
+    });
     expect(job.result.userCount).toBe(1);
     expect(job.fileName).toMatch(
       /^property-1_\d{2}-\d{2}-\d{4}_\d{4}\.backup\.enc$/,
@@ -246,7 +250,11 @@ describe.skipIf(!ADMIN_URL)("property backup routes", () => {
     });
     expect(res.status).toBe(202);
     const done = await waitJob((await json(res)).jobId);
-    expect(done).toMatchObject({ state: "done", fileReady: true });
+    expect(done).toMatchObject({
+      state: "done",
+      fileReady: true,
+      progress: { phase: "restore", fraction: 1 },
+    });
     expect(done.fileName).toMatch(/_before-restore\.backup\.enc$/);
     expect(
       (await q("SELECT count(*)::int AS n FROM taal_housing.rooms"))[0].n,
