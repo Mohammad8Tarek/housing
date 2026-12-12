@@ -122,9 +122,10 @@ export function PropertyBackupDialog({
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
 
-  const block = (e: Event) => {
-    if (busy) e.preventDefault();
-  };
+  // Only the X closes this dialog, so a stray click outside or Escape never
+  // throws away a chosen file, a typed passphrase or a running job. The X is
+  // hidden while a job runs.
+  const block = (e: Event) => e.preventDefault();
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && !busy && onClose()}>
