@@ -21,7 +21,11 @@ const DEFAULT_PAGE_SIZE = 1000;
 export function useAllRows<T = any>(
   path: string,
   params: Record<string, string | number | undefined | null>,
-  options: { enabled?: boolean; staleTime?: number } = {},
+  options: {
+    enabled?: boolean;
+    staleTime?: number;
+    refetchInterval?: number;
+  } = {},
 ) {
   const clean: Record<string, string | number | undefined> = {};
   for (const [k, v] of Object.entries(params)) {
@@ -39,6 +43,7 @@ export function useAllRows<T = any>(
     },
     enabled: options.enabled ?? true,
     staleTime: options.staleTime,
+    refetchInterval: options.refetchInterval,
   });
   return { ...query, rows: query.data?.data ?? [] };
 }

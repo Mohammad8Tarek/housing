@@ -13,6 +13,7 @@ export const RESERVED_FIRST_SEGMENTS = new Set([
   "dashboard",
   "housing",
   "room-space-view",
+  "building-map",
   "profiles",
   "accommodation",
   "housekeeping",
