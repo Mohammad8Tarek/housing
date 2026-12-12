@@ -14,7 +14,12 @@ import {
   gateDevicesTable,
 } from "@workspace/db";
 import { eq, and, desc, sql, or, ilike } from "drizzle-orm";
-import { getTenantId, su } from "../lib/request-utils.js";
+import {
+  getTenantId,
+  su,
+  assertPropertyAccess,
+  isPropertyInScope,
+} from "../lib/request-utils.js";
 import {
   loadAuthUser,
   requirePermission,
@@ -137,9 +142,10 @@ router.get(
       }
 
       // RBAC & IDOR protection:
+      let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
       if (!pSess && (req.session as any)?.userId) {
         // Admin session: verify gate.view or profiles.view permission
-        const authUser = await loadAuthUser(req, res);
+        authUser = await loadAuthUser(req, res);
         if (
           !authUser ||
           (!authUser.isSystemAdmin &&
@@ -169,7 +175,20 @@ router.get(
       let activeAssignment: any = null;
       let roomInfo: any = null;
       let buildingInfo: any = null;
-      let propertyId = rawPropertyId || pSess?.propertyId || 1;
+      let propertyId = rawPropertyId || pSess?.propertyId || 0;
+
+      // Tenant isolation: a non-system admin may only resolve residents inside
+      // the hotels they belong to. `null` = unrestricted (system admin, or the
+      // owner-checked resident portal path). This scopes BOTH the initial
+      // lookup and the all-properties fallback, so a foreign resident is simply
+      // never found (404) instead of leaking a profile + a valid gate QR.
+      const allowedPropertyIds: number[] | null =
+        authUser && !authUser.isSystemAdmin && authUser.propertyIds.length > 0
+          ? authUser.propertyIds
+          : null;
+      if (!isPropertyInScope(allowedPropertyIds, propertyId)) {
+        propertyId = 0; // ignore an out-of-scope hint; fall through to scoped search
+      }
 
       // Helper to query within a tenant
       const loadProfileData = async (tenantDb: any, propId: number) => {
@@ -251,6 +270,8 @@ router.get(
         for (const pr of allProps) {
           try {
             const prId = Number((pr as any).id);
+            // Never search outside the caller's hotels (unless system admin).
+            if (!isPropertyInScope(allowedPropertyIds, prId)) continue;
             const data: any = await withTenant(prId, (tdb) =>
               loadProfileData(tdb, prId),
             );
@@ -270,6 +291,10 @@ router.get(
         res.status(404).json({ error: "Resident profile not found" });
         return;
       }
+
+      // Defense in depth: never mint a pass for a resident outside the admin's
+      // hotels, even if the lookup above resolved one (sends 403 and returns).
+      if (authUser && !assertPropertyAccess(req, res, propertyId)) return;
 
       // Fetch Property Name
       const [property] = await db
@@ -363,9 +388,7 @@ router.get(
       });
     } catch (error: any) {
       logger.error({ err: error }, "[GatePass] Error generating pass");
-      res
-        .status(500)
-        .json({ error: error.message || "Failed to generate gate pass" });
+      res.status(500).json({ error: "Failed to generate gate pass" });
     }
   },
 );
@@ -388,7 +411,25 @@ router.post(
       let targetProfileId: number | null = null;
       let targetPropertyId = inputPropId
         ? Number(inputPropId)
-        : getTenantId(req) || 1;
+        : getTenantId(req);
+
+      // Tenant isolation: a non-system gate operator may only verify residents
+      // of the hotels they belong to. The property can arrive from a scanned
+      // (and possibly forged) QR, so it must never widen access. `null` =
+      // unrestricted (system admin). Out-of-scope hints are ignored, and the
+      // cross-tenant fallback is confined to the caller's hotels, so a foreign
+      // resident is never resolved (DENIED/not-found) and no entry is logged
+      // against another hotel.
+      const verifyAuthUser = (req as any).authUser as {
+        isSystemAdmin: boolean;
+        propertyIds: number[];
+      } | null;
+      const allowedPropertyIds: number[] | null =
+        verifyAuthUser &&
+        !verifyAuthUser.isSystemAdmin &&
+        verifyAuthUser.propertyIds.length > 0
+          ? verifyAuthUser.propertyIds
+          : null;
 
       // If QR payload received, parse format: SUNRISE:GATE:P{p}:E{emp}:PID{pid}:R{room}:SIG{sig}
       // or legacy format: SUNRISE_RESIDENT:{empId}:{room}:{name}
@@ -417,6 +458,13 @@ router.post(
             "لم يتم التعرف على كود الموظف أو رمز الـ QR / Invalid QR payload",
         });
         return;
+      }
+
+      // Enforce AFTER the QR parse: a forged/scanned QR can carry any P{id},
+      // so an out-of-scope target is discarded here, confining the search below
+      // to the caller's hotels.
+      if (!isPropertyInScope(allowedPropertyIds, targetPropertyId)) {
+        targetPropertyId = 0;
       }
 
       // Search across tenants if not found in current property
@@ -504,6 +552,8 @@ router.post(
         for (const pr of allProps) {
           const prId = Number((pr as any).id);
           if (prId === propertyIdUsed) continue;
+          // Never search outside the caller's hotels (unless system admin).
+          if (!isPropertyInScope(allowedPropertyIds, prId)) continue;
           try {
             const data: any = await withTenant(prId, (tdb) =>
               findResidentInTenant(tdb, prId),
@@ -532,6 +582,11 @@ router.post(
         });
         return;
       }
+
+      // Defense in depth: never return a resident or log an entry for a hotel
+      // outside the operator's scope, even if the search above resolved one.
+      if (verifyAuthUser && !assertPropertyAccess(req, res, propertyIdUsed))
+        return;
 
       const [prop] = await db
         .select({
@@ -604,9 +659,7 @@ router.post(
       });
     } catch (error: any) {
       logger.error({ err: error }, "[GateVerify] Error");
-      res
-        .status(500)
-        .json({ error: error.message || "Failed to verify gate pass" });
+      res.status(500).json({ error: "Failed to verify gate pass" });
     }
   },
 );
@@ -642,7 +695,16 @@ router.post(
         return;
       }
 
-      const propertyId = inputPropertyId || getTenantId(req) || 1;
+      // Never guess the hotel: a named foreign propertyId is already blocked by
+      // requirePermission/loadAuthUser, and with none resolvable we error
+      // instead of writing the log against a default hotel.
+      const propertyId = Number(inputPropertyId) || getTenantId(req);
+      if (!propertyId || propertyId <= 0) {
+        res
+          .status(400)
+          .json({ error: "propertyId is required to log a gate entry" });
+        return;
+      }
       const scannedBy =
         (req as any).user?.username ||
         (req as any).user?.fullName ||
@@ -721,9 +783,7 @@ router.post(
       res.json({ success: true, log: newLog });
     } catch (error: any) {
       logger.error({ err: error }, "[GateLog] Error recording log");
-      res
-        .status(500)
-        .json({ error: error.message || "Failed to record gate log" });
+      res.status(500).json({ error: "Failed to record gate log" });
     }
   },
 );
@@ -831,9 +891,7 @@ router.get(
       });
     } catch (error: any) {
       logger.error({ err: error }, "[GateLogs] Error fetching logs");
-      res
-        .status(500)
-        .json({ error: error.message || "Failed to fetch gate logs" });
+      res.status(500).json({ error: "Failed to fetch gate logs" });
     }
   },
 );
@@ -887,9 +945,7 @@ router.get(
       });
     } catch (error: any) {
       logger.error({ err: error }, "[GateStats] Error");
-      res
-        .status(500)
-        .json({ error: error.message || "Failed to fetch gate statistics" });
+      res.status(500).json({ error: "Failed to fetch gate statistics" });
     }
   },
 );
@@ -1084,7 +1140,8 @@ router.post(
         res.json({ success: true, processed: results.length, results });
       }
     } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
+      logger.error({ err }, "[Gate] device batch operation failed");
+      res.status(500).json({ success: false, error: "Internal server error" });
     }
   },
 );
@@ -1115,7 +1172,8 @@ router.get(
       );
       res.json({ success: true, data: rows.map(shapeDevice) });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      logger.error({ err }, "[Gate] device management operation failed");
+      res.status(500).json({ error: "Internal server error" });
     }
   },
 );
@@ -1174,7 +1232,8 @@ router.post(
         .status(201)
         .json({ success: true, data: shapeDevice(created), apiKey: key });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      logger.error({ err }, "[Gate] device management operation failed");
+      res.status(500).json({ error: "Internal server error" });
     }
   },
 );
@@ -1245,7 +1304,8 @@ router.patch(
 
       res.json({ success: true, data: shapeDevice(updated), apiKey: newKey });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      logger.error({ err }, "[Gate] device management operation failed");
+      res.status(500).json({ error: "Internal server error" });
     }
   },
 );
@@ -1290,7 +1350,8 @@ router.delete(
       });
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      logger.error({ err }, "[Gate] device management operation failed");
+      res.status(500).json({ error: "Internal server error" });
     }
   },
 );

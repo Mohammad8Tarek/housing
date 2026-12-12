@@ -838,27 +838,39 @@ router.post(
       )
       .limit(1);
 
-    if (!user) {
-      res.status(404).json({
-        error:
-          "اسم المستخدم أو البريد الإلكتروني غير مسجل في النظام / User account not found",
+    // Anti-enumeration: the response must not reveal whether the identifier
+    // maps to a real / active / email-bearing account. For any ineligible
+    // identifier we return the SAME generic "code sent" reply as a success,
+    // without creating or sending an OTP. The masked value echoes the typed
+    // identifier (never a real account's email), so the shape never depends on
+    // account existence.
+    const UNIFORM_OTP_MESSAGE =
+      "إذا كان الحساب موجودًا، تم إرسال رمز التحقق إلى بريده الإلكتروني / If an account exists, a verification code has been sent to its email";
+    const maskedForClient = identifier.includes("@")
+      ? maskEmail(identifier)
+      : "";
+    const sendUniformOtpAck = (cooldownSeconds: number, resendCount: number) =>
+      res.json({
+        success: true,
+        message: UNIFORM_OTP_MESSAGE,
+        maskedEmail: maskedForClient,
+        expiresInSeconds: 180,
+        cooldownSeconds,
+        resendCount,
       });
-      return;
-    }
 
-    if (user.status && user.status.toLowerCase() !== "active") {
-      res.status(403).json({
-        error:
-          "هذا الحساب غير نشط أو تم تعطيله / This account is inactive or disabled",
-      });
-      return;
-    }
+    const accountEligible =
+      !!user &&
+      (!user.status || user.status.toLowerCase() === "active") &&
+      !!user.email &&
+      user.email.includes("@");
 
-    if (!user.email || !user.email.includes("@")) {
-      res.status(400).json({
-        error:
-          "هذا الحساب ليس لديه بريد إلكتروني مسجل. يرجى التواصل مع مسؤول النظام لتحديث بياناتك / No email address registered for this account. Please contact system administrator.",
-      });
+    if (!accountEligible || !user) {
+      logger.info(
+        { identifier: maskedForClient || "(username)" },
+        "[auth/request-otp] reset requested for an ineligible identifier",
+      );
+      sendUniformOtpAck(60, 0);
       return;
     }
 
@@ -961,9 +973,12 @@ router.post(
       }
     }
 
+    // accountEligible guaranteed a non-empty email above.
+    const userEmail = user.email as string;
+
     // Send Email (SMTP from DB or environment with console fallback)
     await sendOtpEmail({
-      toEmail: user.email,
+      toEmail: userEmail,
       recipientName: user.username,
       otpCode,
       expiresInSeconds: TTL_SECONDS,
@@ -980,15 +995,16 @@ router.post(
       actionType: "SECURITY",
       module: "auth",
       severity: "info",
-      details: `Password reset OTP generated for ${user.username} (sent to ${maskEmail(user.email)})`,
+      details: `Password reset OTP generated for ${user.username} (sent to ${maskEmail(userEmail)})`,
       ipAddress: getClientIp(req),
     });
 
+    // Uniform reply — identical in shape and message to the ineligible-account
+    // path above, so a caller cannot tell whether an account exists.
     res.json({
       success: true,
-      message:
-        "تم إرسال رمز التحقق إلى بريدك الإلكتروني بنجاح / Verification code sent to your email",
-      maskedEmail: maskEmail(user.email),
+      message: UNIFORM_OTP_MESSAGE,
+      maskedEmail: maskedForClient,
       expiresInSeconds: TTL_SECONDS,
       cooldownSeconds: nextCooldownSeconds,
       resendCount,
@@ -1024,10 +1040,14 @@ router.post(
       )
       .limit(1);
 
+    // Anti-enumeration: a non-existent identifier returns the SAME "no active
+    // reset request" reply as a real account with no pending OTP, so verify
+    // never reveals whether an account exists.
+    const NO_ACTIVE_RESET =
+      "لم يتم العثور على طلب استعادة نشط. يرجى طلب رمز جديد / No active reset request found. Please request a new code.";
+
     if (!user) {
-      res.status(404).json({
-        error: "الحساب غير موجود / User account not found",
-      });
+      res.status(400).json({ error: NO_ACTIVE_RESET });
       return;
     }
 
@@ -1044,10 +1064,7 @@ router.post(
       .limit(1);
 
     if (!otpRecord) {
-      res.status(400).json({
-        error:
-          "لم يتم العثور على طلب استعادة نشط. يرجى طلب رمز جديد / No active reset request found. Please request a new code.",
-      });
+      res.status(400).json({ error: NO_ACTIVE_RESET });
       return;
     }
 

@@ -8,6 +8,27 @@ export function getTenantId(req: any): number {
   );
 }
 
+/**
+ * Tenant scope check for cross-property record resolution.
+ *
+ * `allowedPropertyIds === null` means "unrestricted" — a system admin, or a
+ * path that enforces ownership some other way. Otherwise the property must be a
+ * positive id present in the caller's allowed list. Used to confine
+ * find-across-all-properties loops (e.g. the gate handlers) so a foreign hotel
+ * is never searched or resolved.
+ */
+export function isPropertyInScope(
+  allowedPropertyIds: number[] | null,
+  propertyId: number,
+): boolean {
+  if (allowedPropertyIds === null) return true;
+  return (
+    Number.isFinite(propertyId) &&
+    propertyId > 0 &&
+    allowedPropertyIds.includes(propertyId)
+  );
+}
+
 export function su(req: any) {
   return {
     username: req?.session?.username ?? "system",

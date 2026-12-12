@@ -115,10 +115,21 @@ export const qrDataUrl = (url: string) =>
 
 // ── Encryption at rest ───────────────────────────────────────────────────────
 function key(): Buffer {
+  // MFA TOTP seeds are encrypted at rest with this key. In production it MUST
+  // come from a real secret (never a public constant), else anyone with DB
+  // access could decrypt every seed. Dev uses a local-only marker so the
+  // encrypt/decrypt roundtrip is stable across restarts.
   const material =
     process.env["MFA_ENC_KEY"] ||
     process.env["SESSION_SECRET"] ||
-    "sunrise-dev-secret";
+    (process.env["NODE_ENV"] === "production"
+      ? null
+      : "sunrise-dev-mfa-key-local-only");
+  if (!material) {
+    throw new Error(
+      "MFA_ENC_KEY or SESSION_SECRET is required to encrypt MFA secrets",
+    );
+  }
   return createHash("sha256").update(`mfa:${material}`).digest();
 }
 

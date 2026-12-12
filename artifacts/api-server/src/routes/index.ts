@@ -1,5 +1,9 @@
 import { Router, type IRouter } from "express";
-import { loginRateLimit, portalRateLimit } from "../middlewares/rate-limit.js";
+import {
+  loginRateLimit,
+  portalRateLimit,
+  forgotPasswordRateLimit,
+} from "../middlewares/rate-limit.js";
 
 import healthRouter from "./health";
 import authRouter from "./auth";
@@ -65,6 +69,10 @@ router.use(healthRouter);
 // ✅ loginRateLimit properly applied BEFORE the auth handler
 router.post("/auth/login", loginRateLimit);
 router.post("/auth/2fa/verify", loginRateLimit);
+// Admin password-recovery endpoints: bound OTP request/verify/reset abuse.
+router.post("/auth/forgot-password/request-otp", forgotPasswordRateLimit);
+router.post("/auth/forgot-password/verify-otp", forgotPasswordRateLimit);
+router.post("/auth/forgot-password/reset-password", forgotPasswordRateLimit);
 router.use(authRouter);
 
 // Public QR Room Service routes (no login required for residents scanning door QR)

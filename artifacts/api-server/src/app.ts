@@ -10,6 +10,7 @@
 import { setSessionStore } from "./lib/session-store-ref.js";
 import "./env.js";
 import express, { type Express, type Request } from "express";
+import crypto from "crypto";
 import cors from "cors";
 import compression from "compression";
 import session from "express-session";
@@ -199,9 +200,17 @@ const isProduction = process.env["NODE_ENV"] === "production";
 // WebSocket upgrades authenticate against the same store as HTTP requests
 setWsSessionStore(sessionStore as any);
 
+// Session signing key. A missing key in production is fatal (never sign cookies
+// with a public, source-known constant). In development only, fall back to a
+// random per-boot key — dev sessions reset on restart, which is fine and far
+// safer than a shared literal.
+const sessionSecret = process.env["SESSION_SECRET"];
+if (!sessionSecret && isProduction) {
+  throw new Error("SESSION_SECRET is required in production");
+}
 const sessionMiddleware = session({
   name: "sunrise.sid",
-  secret: process.env["SESSION_SECRET"] ?? "sunrise-dev-secret",
+  secret: sessionSecret ?? crypto.randomBytes(32).toString("hex"),
   store: sessionStore,
   resave: false,
   saveUninitialized: false,
