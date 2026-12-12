@@ -96,6 +96,9 @@ async function downloadJobFile(
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** What is running right now; while set, the dialog cannot be closed. */
+type BusyKind = "backup" | "checking" | "restoring";
+
 export function PropertyBackupDialog({
   property,
   ar,
@@ -106,26 +109,88 @@ export function PropertyBackupDialog({
   onClose: () => void;
 }) {
   const open = Boolean(property);
+  const [busy, setBusy] = useState<BusyKind | null>(null);
+
+  // Leaving the page mid-job would lose the download, so ask the browser to warn.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
+
+  const block = (e: Event) => {
+    if (busy) e.preventDefault();
+  };
+
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog open={open} onOpenChange={(v) => !v && !busy && onClose()}>
       <DialogContent
         className="max-w-2xl max-h-[90vh] overflow-y-auto"
         srTitle={ar ? "نسخة احتياطية واسترجاع" : "Backup and restore"}
+        hideClose={Boolean(busy)}
+        onPointerDownOutside={block}
+        onInteractOutside={block}
+        onEscapeKeyDown={block}
       >
         {property && (
-          <BackupRestorePanel key={property.id} property={property} ar={ar} />
+          <BackupRestorePanel
+            key={property.id}
+            property={property}
+            ar={ar}
+            busy={busy}
+            onBusy={setBusy}
+          />
         )}
+        {busy && <BusyOverlay kind={busy} ar={ar} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function BusyOverlay({ kind, ar }: { kind: BusyKind; ar: boolean }) {
+  const title =
+    kind === "backup"
+      ? ar
+        ? "جاري عمل النسخة الاحتياطية..."
+        : "Creating the backup..."
+      : kind === "checking"
+        ? ar
+          ? "جاري رفع الملف وفحصه..."
+          : "Uploading and checking the file..."
+        : ar
+          ? "جاري الاسترجاع..."
+          : "Restoring...";
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 rounded-xl bg-background/85 backdrop-blur-sm text-center px-6"
+    >
+      <Loader2 className="w-10 h-10 animate-spin text-primary" />
+      <p className="text-base font-semibold">{title}</p>
+      <p className="text-sm text-muted-foreground max-w-sm">
+        {ar
+          ? "استنى لحد ما يخلص، ومتقفلش الصفحة. الشاشة هتفتح تاني لوحدها."
+          : "Please wait until it finishes and keep this page open. The screen unlocks by itself."}
+      </p>
+    </div>
   );
 }
 
 function BackupRestorePanel({
   property,
   ar,
+  busy,
+  onBusy,
 }: {
   property: BackupProperty;
   ar: boolean;
+  busy: BusyKind | null;
+  onBusy: (kind: BusyKind | null) => void;
 }) {
   const cancelled = useRef(false);
   useEffect(
@@ -150,11 +215,19 @@ function BackupRestorePanel({
       </DialogHeader>
       <Tabs defaultValue="backup">
         <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="backup" className="gap-1.5">
+          <TabsTrigger
+            value="backup"
+            className="gap-1.5"
+            disabled={Boolean(busy)}
+          >
             <Download className="w-4 h-4" />
             {ar ? "نسخة احتياطية" : "Back up"}
           </TabsTrigger>
-          <TabsTrigger value="restore" className="gap-1.5">
+          <TabsTrigger
+            value="restore"
+            className="gap-1.5"
+            disabled={Boolean(busy)}
+          >
             <Upload className="w-4 h-4" />
             {ar ? "استرجاع" : "Restore"}
           </TabsTrigger>
@@ -164,6 +237,7 @@ function BackupRestorePanel({
             property={property}
             ar={ar}
             isCancelled={() => cancelled.current}
+            onBusy={onBusy}
           />
         </TabsContent>
         <TabsContent value="restore" className="pt-4">
@@ -171,6 +245,7 @@ function BackupRestorePanel({
             property={property}
             ar={ar}
             isCancelled={() => cancelled.current}
+            onBusy={onBusy}
           />
         </TabsContent>
       </Tabs>
@@ -182,10 +257,12 @@ function BackupTab({
   property,
   ar,
   isCancelled,
+  onBusy,
 }: {
   property: BackupProperty;
   ar: boolean;
   isCancelled: () => boolean;
+  onBusy: (kind: BusyKind | null) => void;
 }) {
   const [pass, setPass] = useState("");
   const [pass2, setPass2] = useState("");
@@ -195,6 +272,10 @@ function BackupTab({
   const tooShort = pass.length > 0 && pass.length < MIN_PASSPHRASE;
   const mismatch = pass2.length > 0 && pass !== pass2;
   const canStart = !busy && pass.length >= MIN_PASSPHRASE && pass === pass2;
+
+  useEffect(() => {
+    onBusy(busy ? "backup" : null);
+  }, [busy, onBusy]);
 
   const start = async () => {
     setBusy(true);
@@ -307,10 +388,12 @@ function RestoreTab({
   property,
   ar,
   isCancelled,
+  onBusy,
 }: {
   property: BackupProperty;
   ar: boolean;
   isCancelled: () => boolean;
+  onBusy: (kind: BusyKind | null) => void;
 }) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -416,6 +499,10 @@ function RestoreTab({
   };
 
   const busy = step === "checking" || step === "restoring";
+
+  useEffect(() => {
+    onBusy(step === "checking" || step === "restoring" ? step : null);
+  }, [step, onBusy]);
   const users: UserSummary | null = preview?.users ?? null;
   const nameMatches = confirmName.trim() === property.name.trim();
 
