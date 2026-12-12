@@ -8,8 +8,8 @@ import {
   translateDepartment,
   translateJobTitle,
 } from "./bilingual-hospitality-dict";
-import { transliterateFullName } from "./bilingual-name-engine";
 import { formatNationality } from "./countries";
+import { letterNameAr } from "./letter-name";
 export { printLuxuryReport, REPORT_TAB_TITLES };
 /** Shared PDF utility functions for jsPDF exports */
 
@@ -410,30 +410,7 @@ async function generateArabicHousingLetterPdf(
     d ? formatDate(d) : "—";
 
   // 1. Employee Full Name in Arabic
-  const arNameParts = [
-    emp.firstNameAr,
-    emp.thirdNameAr,
-    emp.fourthNameAr,
-    emp.lastNameAr,
-  ].filter(Boolean);
-  let resolvedNameAr = "";
-  if (arNameParts.length > 0) {
-    resolvedNameAr = arNameParts.join(" ");
-  } else if (emp.nameAr && String(emp.nameAr).trim()) {
-    resolvedNameAr = String(emp.nameAr).trim();
-  } else {
-    const enName =
-      [emp.firstName, emp.thirdName, emp.fourthName, emp.lastName]
-        .filter(Boolean)
-        .join(" ") ||
-      emp.name ||
-      "";
-    if (enName.trim()) {
-      resolvedNameAr = transliterateFullName(enName, "ar") || enName;
-    } else {
-      resolvedNameAr = "—";
-    }
-  }
+  const resolvedNameAr = letterNameAr(emp);
 
   // 2. Nationality in Arabic
   let resolvedNatAr = (emp.nationalityAr || "").trim();
