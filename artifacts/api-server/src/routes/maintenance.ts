@@ -1,4 +1,5 @@
 import { buildSlaWatch } from "../lib/maintenance-sla-watch.js";
+import { shrinkImageDataUrl } from "../lib/image-resize.js";
 import {
   cachedService,
   invalidateServiceCatalogue,
@@ -1506,6 +1507,11 @@ router.post(
         ? parseInt(String(req.body.parentId))
         : null;
 
+      // Shrink an attached photo to ≤1600px WebP before storing it.
+      const ticketPhotoUrl = await shrinkImageDataUrl(
+        req.body.photoUrl || null,
+      );
+
       const { record, roomNumber } = await withTenant(
         propertyId,
         async (tenantDb) => {
@@ -1523,7 +1529,7 @@ router.post(
                 user?.displayName ||
                 user?.username ||
                 null,
-              photoUrl: req.body.photoUrl || null,
+              photoUrl: ticketPhotoUrl,
               notes: req.body.notes || null,
               ...(parentId ? { parentId } : {}),
               status: "open",

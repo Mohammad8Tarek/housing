@@ -29,6 +29,7 @@ import { broadcastToProperty } from "../../lib/websocket.js";
 import { roomStatusAfterDeparture } from "../../lib/room-status.js";
 import { enrichProfileBilingual } from "../../lib/bilingual-translator.js";
 import { resolveProfileTenant, normalizePhotoData } from "./shared.js";
+import { shrinkImageDataUrl } from "../../lib/image-resize.js";
 import { validate } from "../../middlewares/validate.js";
 import {
   IdParams,
@@ -620,6 +621,9 @@ router.patch(
       res.status(400).json({ error: error.message || "Invalid photo" });
       return;
     }
+    // Shrink to ≤1600px WebP before storing so we never persist (or later
+    // serve) a multi-megabyte photo.
+    photoUrl = await shrinkImageDataUrl(photoUrl);
 
     const emp = await withTenant(propertyId, async (tenantDb) => {
       await tenantDb
@@ -680,6 +684,7 @@ router.patch(
       res.status(400).json({ error: error.message || "Invalid ID image" });
       return;
     }
+    idImage = await shrinkImageDataUrl(idImage);
 
     const emp = await withTenant(propertyId, async (tenantDb) => {
       await tenantDb

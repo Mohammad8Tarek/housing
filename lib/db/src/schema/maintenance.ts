@@ -69,6 +69,7 @@ export const maintenanceTable = pgTable(
   },
   (table) => [
     index("idx_maintenance_room_id").on(table.roomId),
+    index("idx_maintenance_category").on(table.category),
     index("idx_maintenance_status").on(table.status),
     index("idx_maintenance_priority").on(table.priority),
     index("idx_maintenance_assigned_to").on(table.assignedTo),

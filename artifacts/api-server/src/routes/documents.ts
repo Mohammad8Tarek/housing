@@ -64,14 +64,66 @@ router.get(
           .status(400)
           .json({ success: false, message: "propertyId required" });
 
+      // Perf (Rule 2/3): never ship the base64 `fileData` blob in a list — it
+      // turns a list of a few dozen policy files into a multi-GB response and
+      // risks OOM. Return metadata only (the admin UI never reads fileData);
+      // the file itself is fetched per-id via GET /:id below. Also bound the
+      // read with a LIMIT so the query can never scan the whole table.
+      const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 200);
+      const offset = Math.max(Number(req.query.offset) || 0, 0);
+
       const rows = await withTenant(propertyId, async (tenantDb) => {
         return await tenantDb
-          .select()
+          .select({
+            id: portalDocumentsTable.id,
+            titleAr: portalDocumentsTable.titleAr,
+            titleEn: portalDocumentsTable.titleEn,
+            fileName: portalDocumentsTable.fileName,
+            fileType: portalDocumentsTable.fileType,
+            category: portalDocumentsTable.category,
+            createdAt: portalDocumentsTable.createdAt,
+          })
           .from(portalDocumentsTable)
-          .orderBy(desc(portalDocumentsTable.createdAt));
+          .orderBy(desc(portalDocumentsTable.createdAt))
+          .limit(limit)
+          .offset(offset);
       });
 
       return res.json(rows);
+    } catch (err) {
+      return next(err);
+    }
+  },
+);
+
+// Fetch a single document's binary payload on demand (download/preview).
+router.get(
+  "/:id",
+  requirePermission("documents", "view"),
+  validate({ params: IdParams }),
+  async (req, res, next) => {
+    try {
+      const propertyId = getTenantId(req);
+      if (!propertyId)
+        return res
+          .status(400)
+          .json({ success: false, message: "propertyId required" });
+
+      const id = Number(req.params.id);
+      const [doc] = await withTenant(propertyId, async (tenantDb) => {
+        return await tenantDb
+          .select()
+          .from(portalDocumentsTable)
+          .where(eq(portalDocumentsTable.id, id))
+          .limit(1);
+      });
+
+      if (!doc)
+        return res
+          .status(404)
+          .json({ success: false, message: "المستند غير موجود" });
+
+      return res.json(doc);
     } catch (err) {
       return next(err);
     }

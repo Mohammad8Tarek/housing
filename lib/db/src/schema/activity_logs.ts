@@ -42,6 +42,7 @@ export const activityLogsTable = pgTable(
       table.module,
       table.timestamp,
     ),
+    index("idx_activity_logs_entity").on(table.entityType, table.entityId),
   ],
 );
 
