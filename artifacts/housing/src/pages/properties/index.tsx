@@ -22,6 +22,7 @@ import { renderAdminTab } from "./components/AdminTab";
 import { renderContactsTab } from "./components/ContactsTab";
 import { renderHousingConfigTab } from "./components/HousingConfigTab";
 import { renderPropertyDetailsDialog } from "./components/PropertyDetailsDialog";
+import { PropertyBackupDialog } from "./components/PropertyBackupDialog";
 
 export default function Properties() {
   const s = usePropertiesState();
@@ -227,6 +228,15 @@ export default function Properties() {
 
       {/* Property Details Modal */}
       {renderPropertyDetailsDialog(s)}
+
+      {/* Backup and restore (System Super Admin only) */}
+      {s.isSuperAdmin && (
+        <PropertyBackupDialog
+          property={s.backupProp}
+          ar={ar}
+          onClose={() => s.setBackupProp(null)}
+        />
+      )}
     </div>
   );
 }

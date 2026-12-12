@@ -118,6 +118,22 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     needs: [typecheck-and-build]
+    services:
+      # Scratch database for the property backup/restore tests. They create
+      # and drop their own throwaway database here; no real data involved.
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PROPERTY_BACKUP_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
     steps:
       - name: Checkout
         uses: actions/checkout@v4

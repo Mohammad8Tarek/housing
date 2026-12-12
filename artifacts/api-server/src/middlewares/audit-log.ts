@@ -30,6 +30,7 @@ function sanitize(obj: any, depth = 0): any {
     "secret",
     "newpassword",
     "currentpassword",
+    "passphrase",
     "refreshtoken",
     "apikey",
     "authorization",

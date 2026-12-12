@@ -38,7 +38,7 @@ async function loadSettings(
   return row;
 }
 
-function invalidateSettings(propertyId: number): void {
+export function invalidateSettings(propertyId: number): void {
   settingsCache.delete(propertyId);
 }
 

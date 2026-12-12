@@ -36,8 +36,15 @@ DBNAME="${DBNAME%%\?*}"
 [[ -n "$CONFIRM" ]] || { echo "restore.sh: re-run with --confirm ${DBNAME} to proceed" >&2; exit 2; }
 [[ "$CONFIRM" == "$DBNAME" ]] || { echo "restore.sh: --confirm (${CONFIRM}) does not match target database (${DBNAME})" >&2; exit 2; }
 
+# Read the archive's table of contents first: a damaged dump stops here.
+# (Piping pg_restore straight into `head` made the whole script exit with
+# SIGPIPE under `set -o pipefail` before it restored anything.)
+LIST=$(pg_restore --list "$DUMP")
 echo "restore.sh: archive contents (first objects):"
-pg_restore --list "$DUMP" | grep -E "SCHEMA -|TABLE DATA" | head -20
+printf '%s\n' "$LIST" | grep -E "SCHEMA -|TABLE DATA" | head -20 || true
 echo "restore.sh: restoring ${DUMP} into database ${DBNAME}"
-pg_restore --dbname "$TARGET" --no-owner --no-privileges --clean --if-exists "$DUMP"
+# One transaction: if any object fails to restore, nothing is dropped or
+# changed and the database stays exactly as it was before the restore.
+pg_restore --dbname "$TARGET" --no-owner --no-privileges --clean --if-exists \
+  --single-transaction --exit-on-error "$DUMP"
 echo "restore.sh: done."

@@ -46,7 +46,7 @@ async function loadLookupValues(
   return rows;
 }
 
-function invalidateLookupValues(propertyId: number): void {
+export function invalidateLookupValues(propertyId: number): void {
   lookupCache.delete(propertyId);
 }
 

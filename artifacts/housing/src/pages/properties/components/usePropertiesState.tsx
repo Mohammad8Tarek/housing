@@ -20,6 +20,7 @@ import { useRef } from "react";
 import { useColumnVisibility } from "@/components/ui/column-chooser";
 import { PropertyForm, EMPTY_FORM } from "./index.constants";
 import { useAllRows } from "@/lib/use-all-rows";
+import { useProperty } from "@/context/PropertyContext";
 
 export function usePropertiesState() {
   const { language } = useLanguage();
@@ -40,6 +41,12 @@ export function usePropertiesState() {
   const [selectedPropForDetails, setSelectedPropForDetails] = useState<
     any | null
   >(null);
+  // Backup / restore dialog (System Super Admin only).
+  const { isSuperAdmin } = useProperty();
+  const [backupProp, setBackupProp] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
 
   // Property creation housing import state
   const [housingConfigFile, setHousingConfigFile] = useState<File | null>(null);
@@ -497,6 +504,9 @@ export function usePropertiesState() {
     setSelectedPropForImport,
     selectedPropForDetails,
     setSelectedPropForDetails,
+    isSuperAdmin,
+    backupProp,
+    setBackupProp,
     housingConfigFile,
     setHousingConfigFile,
     housingConfigParsedRows,
