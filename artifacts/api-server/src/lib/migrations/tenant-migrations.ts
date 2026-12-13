@@ -1522,4 +1522,11 @@ We wish you a safe trip and a pleasant stay! ✨';`,
     name: "idx_room_keys_lock_id",
     q: "CREATE INDEX IF NOT EXISTS idx_room_keys_lock_id ON room_keys(lock_id)",
   },
+  {
+    // Residents with no gate scan for N days (lib/gate-absence.ts): the
+    // threshold per property (0 = off), and the per-resident scan lookup.
+    name: "tenant.settings.absence_alert_days",
+    q: `ALTER TABLE settings ADD COLUMN IF NOT EXISTS absence_alert_days INTEGER NOT NULL DEFAULT 7;
+        CREATE INDEX IF NOT EXISTS idx_tenant_gate_logs_profile_scanned ON gate_logs (profile_id, scanned_at);`,
+  },
 ];

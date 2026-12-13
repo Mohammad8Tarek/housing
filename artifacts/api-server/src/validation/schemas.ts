@@ -97,6 +97,7 @@ export const UpdateSettingsBody = z
     hostingRequestSignaturePolicy: optJson,
     curfewEnabled: optBool,
     curfewTime: optText(10),
+    absenceAlertDays: optInt(0, 90),
     housingRulesText: optText(50000),
     familyVisitPolicyText: optText(50000),
     housingPolicyText: optText(50000),
@@ -1024,6 +1025,8 @@ export const GlobalSearchQuery = z.object({
 export const InHouseListQuery = CommonListQuery.extend({
   // Stays ending: already past the expected date, or within N days
   ending: z.enum(["overdue", "7", "14", "30"]).optional(),
+  // Residents with no gate scan for the property's absence_alert_days
+  absent: z.enum(["1", "true"]).optional(),
 });
 
 // Sessions (devices): public session id is a 16-char hex hash

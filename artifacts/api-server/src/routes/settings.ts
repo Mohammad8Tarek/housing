@@ -175,6 +175,7 @@ router.patch(
         // ─── Housing Rules & Regulations ─────────────────────────────
         "curfewEnabled",
         "curfewTime",
+        "absenceAlertDays",
         "housingRulesText",
         "familyVisitPolicyText",
         "housingPolicyText",

@@ -171,6 +171,9 @@ export const settingsTable = pgTable("settings", {
   // ─── Housing Rules & Documentation ─────────────────────────────────
   curfewEnabled: boolean("curfew_enabled").notNull().default(false),
   curfewTime: text("curfew_time").notNull().default("23:00"),
+  // Days without any gate scan before an active resident is listed as
+  // "no gate activity" (bed probably empty). 0 turns the check off.
+  absenceAlertDays: integer("absence_alert_days").notNull().default(7),
   housingRulesText: text("housing_rules_text").default(""),
   familyVisitPolicyText: text("family_visit_policy_text").default(""),
   housingPolicyText: text("housing_policy_text").default(""),

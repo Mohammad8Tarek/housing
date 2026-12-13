@@ -84,6 +84,28 @@ export function renderRulesTab(s: PoliciesSectionState) {
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="absenceAlertDays"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-semibold">
+                    {ar
+                      ? "تنبيه عدم المرور على البوابة بعد (يوم)"
+                      : "No gate activity alert after (days)"}
+                  </FormLabel>
+                  <FormControl>
+                    <Input type="number" min={0} max={90} {...field} />
+                  </FormControl>
+                  <FormDescription className="text-[11px]">
+                    {ar
+                      ? "يظهر المقيم الذي لم يمر على البوابة طوال هذه المدة في تنبيه وقائمة بشاشة المقيمين، للتأكد من أن سريره مشغول فعلاً. القيمة 0 توقف التنبيه."
+                      : "Residents with no gate scan for this many days show in an alert and a list on the in-house page, so you can check whether the bed is really free. 0 turns it off."}
+                  </FormDescription>
+                </FormItem>
+              )}
+            />
           </div>
 
           <FormField
