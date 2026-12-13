@@ -42,6 +42,7 @@ import {
   exceptionColumns,
   isDuplicateActiveStay,
 } from "../../lib/placement-policy.js";
+import { profileHousingBlock } from "./eligibility.js";
 import { validate } from "../../middlewares/validate.js";
 import { IdParams, SendWhatsAppBody } from "../../validation/schemas.js";
 
@@ -189,19 +190,9 @@ router.post(
         .from(profilesTable)
         .where(eq(profilesTable.id, resolvedProfileId))
         .limit(1);
-      if (
-        person &&
-        ["TRANSFERRED", "LEFT", "TERMINATED", "RESIGNED", "ARCHIVED"].includes(
-          String(person.status ?? "").toUpperCase(),
-        )
-      ) {
-        return {
-          error: `لا يمكن تسكين هذا الموظف لأن حالته (${person.status}). حدّث حالته أولاً من ملفه الشخصي.`,
-          errorEn: `This employee cannot be housed while their status is ${person.status}. Update their profile first.`,
-          code: "PROFILE_NOT_ELIGIBLE",
-          status: 409,
-        };
-      }
+      // A checked-out resident (LEFT) may come back; the new stay sets ACTIVE.
+      const block = person ? profileHousingBlock(person.status) : null;
+      if (block) return block;
       const requestedBed = parsed.data.bedNumber;
       if (
         requestedBed != null &&
