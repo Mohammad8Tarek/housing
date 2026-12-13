@@ -11,6 +11,30 @@ import { TENANT_MIGRATIONS } from "./tenant-migrations.js";
 export { MIGRATIONS, TENANT_MIGRATIONS };
 export type { Migration } from "./public-migrations.js";
 
+// Schemas that hosted Postgres providers (Supabase, Neon, …) create for their
+// own services. They are never tenants: running tenant DDL there only fails
+// with "permission denied" and, on a remote database, adds a network round
+// trip per migration per schema — enough to push boot past the healthcheck.
+export const PLATFORM_SCHEMAS = [
+  "auth",
+  "extensions",
+  "graphql",
+  "graphql_public",
+  "pgbouncer",
+  "pgsodium",
+  "pgsodium_masks",
+  "realtime",
+  "_realtime",
+  "storage",
+  "vault",
+  "net",
+  "cron",
+  "supabase_functions",
+  "supabase_migrations",
+  "_analytics",
+  "neon_auth",
+];
+
 async function runForAllTenants(query: string): Promise<number> {
   const client = await pool.connect();
   try {
@@ -19,15 +43,19 @@ async function runForAllTenants(query: string): Promise<number> {
     // the catalog query — otherwise `FROM properties` can resolve to an
     // EMPTY tenant.properties table and every migration silently skips.
     await client.query("SET search_path TO public");
-    const { rows: properties } = await client.query(`
+    const { rows: properties } = await client.query(
+      `
       SELECT DISTINCT s_name AS schema_name FROM (
         SELECT schema_name AS s_name FROM public.properties WHERE schema_name IS NOT NULL AND schema_name <> ''
         UNION
         SELECT schema_name AS s_name FROM information_schema.schemata 
         WHERE schema_name NOT IN ('information_schema', 'pg_catalog', 'pg_toast', 'public') 
           AND schema_name NOT LIKE 'pg_%'
+          AND schema_name <> ALL($1::text[])
       ) t
-    `);
+    `,
+      [PLATFORM_SCHEMAS],
+    );
     let count = 0;
     for (const prop of properties) {
       try {
