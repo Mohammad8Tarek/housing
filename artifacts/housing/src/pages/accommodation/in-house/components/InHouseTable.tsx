@@ -29,6 +29,8 @@ type Props = LookupMaps & {
   visibleColumns: Set<string>;
   isIHVisible: (key: string) => boolean;
   actions: RowActions;
+  /** Rows show their last gate scan (no-gate-activity list). */
+  showGateActivity?: boolean;
 };
 
 export function InHouseTable({
@@ -51,6 +53,7 @@ export function InHouseTable({
   buildingMap,
   floorMap,
   actions,
+  showGateActivity = false,
 }: Props) {
   if (isLoading) {
     return <TableSkeleton rows={6} columns={8} />;
@@ -118,6 +121,7 @@ export function InHouseTable({
               buildingMap={buildingMap}
               floorMap={floorMap}
               actions={actions}
+              showGateActivity={showGateActivity}
             />
           ))}
           {assignments.length === 0 && (

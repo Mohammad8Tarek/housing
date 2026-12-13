@@ -11,6 +11,11 @@ import { requireAuth, hasPermission } from "../middlewares/permissions.js";
 import { validate } from "../middlewares/validate.js";
 import { CommonListQuery } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
+import {
+  ABSENCE_DAYS_SETTING_SQL,
+  absentResidentsCountSql,
+  normalizeAbsenceDays,
+} from "../lib/gate-absence.js";
 
 const router: Router = Router();
 
@@ -368,6 +373,25 @@ router.get(
           queryLabels.push("hrDepartures");
         }
 
+        // 15. Residents with no gate scan for N days (bed probably empty) —
+        // accommodation.view required. Off when the property sets 0 days.
+        if (canViewAccommodation) {
+          queries.push(
+            (async () => {
+              const setting: any = await tenantDb.execute(
+                sql.raw(ABSENCE_DAYS_SETTING_SQL),
+              );
+              const days = normalizeAbsenceDays(setting?.rows?.[0]?.days);
+              if (days <= 0) return { days, count: 0 };
+              const res: any = await tenantDb.execute(
+                sql.raw(absentResidentsCountSql(days)),
+              );
+              return { days, count: Number(res?.rows?.[0]?.count ?? 0) };
+            })().catch(() => ({ days: 0, count: 0 })),
+          );
+          queryLabels.push("absentResidents");
+        }
+
         // ── Execute all permitted queries in parallel ─────────────────────
         const results = await Promise.all(queries);
         const byLabel: Record<string, any> = {};
@@ -634,6 +658,27 @@ router.get(
             entityId: unassignedRows[0].id,
             entityType: "profile",
             targetUrl: "/accommodation/in-house",
+            createdAt: new Date().toISOString(),
+          });
+        }
+
+        // Accommodation: residents with no gate activity for N days
+        const absent = byLabel.absentResidents as
+          | { days: number; count: number }
+          | undefined;
+        if (absent && absent.count > 0) {
+          notifications.push({
+            id: `no-gate-activity-${absent.count}-${absent.days}`,
+            type: "NO_GATE_ACTIVITY",
+            category: "accommodation",
+            priority: "medium",
+            title: `${absent.count} Resident(s) With No Gate Activity for ${absent.days}+ Days`,
+            titleAr: `${absent.count} مقيم لم يمروا على البوابة منذ ${absent.days} يوم أو أكثر`,
+            description: `${absent.count} checked-in resident(s) have not passed the gate for ${absent.days} days or more. Their beds may be empty.`,
+            descriptionAr: `يوجد ${absent.count} مقيم مسكّن لم يمر على البوابة منذ ${absent.days} يوم أو أكثر، وقد تكون أسرّتهم شاغرة فعلياً.`,
+            entityId: 0,
+            entityType: "assignment",
+            targetUrl: "/accommodation/in-house?absent=1",
             createdAt: new Date().toISOString(),
           });
         }

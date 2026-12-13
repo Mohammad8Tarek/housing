@@ -281,7 +281,11 @@ const APP_ROUTES: AppRouteDef[] = [
 function UnprefixedRedirect({ targetPath }: { targetPath: string }) {
   const { propertySlug } = useProperty();
   const slug = propertySlug || "all";
-  return <Redirect to={`/${slug}${targetPath}`} />;
+  // Keep the query string (e.g. a notification's ?absent=1) through the
+  // redirect, so filter links opened without a property prefix still land
+  // on the filtered list.
+  const query = typeof window !== "undefined" ? window.location.search : "";
+  return <Redirect to={`/${slug}${targetPath}${query}`} />;
 }
 
 /** Dynamically redirects user to their first available module based on permissions */
