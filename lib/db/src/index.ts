@@ -39,6 +39,26 @@ function getDatabaseUrl(): string {
 
 const DATABASE_URL = getDatabaseUrl();
 
+/**
+ * Pool size from env, so a small hosted database (e.g. a free Supabase
+ * project behind its session pooler, which only allows a few server
+ * connections) can be given a small pool. Defaults keep today's behaviour.
+ */
+export function poolSizeFromEnv(
+  value: string | undefined,
+  fallback: number,
+): number {
+  if (value === undefined || value.trim() === "") return fallback;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+const POOL_MAX = Math.max(1, poolSizeFromEnv(process.env["DB_POOL_MAX"], 50));
+const POOL_MIN = Math.min(
+  POOL_MAX,
+  poolSizeFromEnv(process.env["DB_POOL_MIN"], 2),
+);
+
 // ─── Create pool (singleton) ───────────────────────────────────────────────
 if (!globalThis.__sunrise_pg_pool__) {
   const isLocalhost =
@@ -47,8 +67,8 @@ if (!globalThis.__sunrise_pg_pool__) {
   globalThis.__sunrise_pg_pool__ = new Pool({
     connectionString: DATABASE_URL,
     ssl: isLocalhost ? false : { rejectUnauthorized: false },
-    max: 50, // 🚀 OPTIMIZATION: Increased from 20 to handle 1000+ concurrent users
-    min: 2, // Maintain minimum connections ready
+    max: POOL_MAX, // DB_POOL_MAX, default 50
+    min: POOL_MIN, // DB_POOL_MIN, default 2
     idleTimeoutMillis: 30_000, // release idle connections after 30s
     connectionTimeoutMillis: 10_000, // fail after 10s if DB unreachable
     allowExitOnIdle: false,
@@ -92,8 +112,8 @@ export function getPoolStats() {
     totalConnections: pool.totalCount,
     availableConnections: pool.idleCount,
     waitingRequests: pool.waitingCount,
-    max: 50,
-    min: 10,
+    max: POOL_MAX,
+    min: POOL_MIN,
   };
 }
 

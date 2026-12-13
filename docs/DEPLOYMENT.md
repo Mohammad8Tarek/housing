@@ -11,6 +11,9 @@ Browser ──► Vercel: admin (artifacts/housing)          ──/api/*──�
                                    Railway: Redis (optional, queues)
 ```
 
+Moving the API to Render and the database to Supabase (free plans): see
+[MIGRATE-FREE-HOSTING.md](MIGRATE-FREE-HOSTING.md).
+
 The API is a long-running server (WebSocket, BullMQ workers, Hotek lock TCP
 listener on port 10006), so it runs on Railway, not on Vercel functions.
 

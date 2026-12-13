@@ -1,0 +1,86 @@
+name: DB Migrate (copy to new host)
+
+# Manual only. Copies the whole database from OLD_DATABASE_URL (Railway) to
+# NEW_DATABASE_URL (Supabase) on the runner, then compares the row count of
+# every table. Nothing is uploaded: no artifact, and the logs show only table
+# names, counts and restore messages, never row data.
+# See docs/MIGRATE-FREE-HOSTING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type COPY to copy the old database into the new one"
+        required: true
+        type: string
+      clean:
+        description: "Drop the new database's existing app objects first (use for the final copy after a trial copy)"
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    name: Dump old, restore new, compare counts
+    if: ${{ inputs.confirm == 'COPY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OLD_DATABASE_URL: ${{ secrets.OLD_DATABASE_URL }}
+      NEW_DATABASE_URL: ${{ secrets.NEW_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        run: |
+          [ -n "$OLD_DATABASE_URL" ] || { echo "::error::Secret OLD_DATABASE_URL is not set"; exit 1; }
+          [ -n "$NEW_DATABASE_URL" ] || { echo "::error::Secret NEW_DATABASE_URL is not set"; exit 1; }
+          [ "$OLD_DATABASE_URL" != "$NEW_DATABASE_URL" ] || { echo "::error::OLD and NEW are the same database"; exit 1; }
+
+      - name: Install PostgreSQL 18 client
+        run: |
+          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18
+
+      - name: Server versions
+        run: |
+          echo "old: $(psql "$OLD_DATABASE_URL" -XAtc 'SHOW server_version')  size: $(psql "$OLD_DATABASE_URL" -XAtc 'SELECT pg_size_pretty(pg_database_size(current_database()))')"
+          echo "new: $(psql "$NEW_DATABASE_URL" -XAtc 'SHOW server_version')"
+
+      - name: Dump old database
+        run: |
+          pg_dump "$OLD_DATABASE_URL" --format=custom --no-owner --no-privileges --file="$RUNNER_TEMP/migrate.dump"
+          ls -lh "$RUNNER_TEMP/migrate.dump"
+
+      - name: Restore into new database
+        run: |
+          CLEAN=""
+          if [ "${{ inputs.clean }}" = "true" ]; then CLEAN="--clean --if-exists"; fi
+          # Not --exit-on-error: a hosted Postgres refuses a few owner-only
+          # statements (e.g. COMMENT ON SCHEMA public) that do not matter.
+          # The row-count comparison below is the real check.
+          set +e
+          pg_restore --dbname "$NEW_DATABASE_URL" --no-owner --no-privileges $CLEAN "$RUNNER_TEMP/migrate.dump" 2> "$RUNNER_TEMP/restore.log"
+          code=$?
+          set -e
+          echo "pg_restore exit code: $code"
+          # Only the first line of each message (DETAIL lines can hold row
+          # values), with any value quoted after "for type ..." hidden; the
+          # repository and its logs are public.
+          grep -E "^pg_restore: (error|warning)" "$RUNNER_TEMP/restore.log" \
+            | sed -E 's/(for type [A-Za-z0-9 _]+): .*/\1: [value hidden]/' \
+            | cut -c1-240 | head -50 || true
+
+      - name: Compare row counts
+        run: scripts/db/compare-counts.sh --from "$OLD_DATABASE_URL" --to "$NEW_DATABASE_URL"
+
+      - name: Delete dump from runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/migrate.dump" "$RUNNER_TEMP/restore.log"

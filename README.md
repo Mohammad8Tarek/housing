@@ -42,6 +42,7 @@ pnpm run deadcode       # fails on unused files or dependencies
 ```
 
 Deploying (API + PostgreSQL on Railway, web apps on Vercel): see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Moving to free hosting (API on Render, database on Supabase): see [docs/MIGRATE-FREE-HOSTING.md](docs/MIGRATE-FREE-HOSTING.md).
 
 On Windows, double-click `scripts\windows\start-all-fast.bat` (see [docs/STARTUP.md](docs/STARTUP.md)).
 
