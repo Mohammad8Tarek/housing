@@ -2,13 +2,28 @@
 // passed the gate, and in which direction. The API sends lastGateScanAt
 // (ISO time or null when never scanned) and lastGateDirection ('IN' | 'OUT').
 
+/**
+ * Milliseconds for a time the API may send as ISO or as Postgres text
+ * ("2026-12-10 08:00:00.123+00"), which Safari can't parse as is.
+ */
+export function parseScanTime(at: string): number {
+  const direct = new Date(at).getTime();
+  if (Number.isFinite(direct)) return direct;
+  const m =
+    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2}(?:\.\d+)?)([+-]\d{2})(?::?(\d{2}))?$/.exec(
+      at.trim(),
+    );
+  if (!m) return NaN;
+  return new Date(`${m[1]}T${m[2]}${m[3]}:${m[4] ?? "00"}`).getTime();
+}
+
 /** Whole days since `at` (0 for less than a day), or null when never. */
 export function daysSinceScan(
   at: string | null | undefined,
   now: Date = new Date(),
 ): number | null {
   if (!at) return null;
-  const t = new Date(at).getTime();
+  const t = parseScanTime(at);
   if (!Number.isFinite(t)) return null;
   return Math.max(0, Math.floor((now.getTime() - t) / 86_400_000));
 }

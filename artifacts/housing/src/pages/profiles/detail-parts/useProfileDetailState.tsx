@@ -184,6 +184,44 @@ export function useProfileDetailState() {
     }
   };
 
+  const [reactivateOpen, setReactivateOpen] = useState(false);
+  const [reactivating, setReactivating] = useState(false);
+
+  // Rehired employee: set a profile that left the company back to ACTIVE.
+  const handleReactivate = async () => {
+    setReactivating(true);
+    try {
+      const url = effectivePropId
+        ? `/api/profiles/${id}/reactivate?propertyId=${effectivePropId}`
+        : `/api/profiles/${id}/reactivate`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error((ar ? body?.error : body?.errorEn) || "");
+      }
+      toast.success(
+        ar
+          ? "تم رجوع الموظف للعمل ويمكن تسكينه الآن"
+          : "Employee is back to work and can be housed again",
+      );
+      setReactivateOpen(false);
+      queryClient.invalidateQueries({
+        queryKey: ["profile", profileId, activePropertyId],
+      });
+      queryClient.invalidateQueries({ queryKey: ["/api/profiles"] });
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          (ar ? "تعذر رجوع الموظف للعمل" : "Could not return employee to work"),
+      );
+    } finally {
+      setReactivating(false);
+    }
+  };
+
   const { data: _pData } = useListProperties();
   const properties: any[] = Array.isArray(_pData)
     ? _pData
@@ -571,6 +609,10 @@ export function useProfileDetailState() {
     vacationDurationDays,
     handleConfirmVacationFromDetail,
     handleReturnFromVacationDetail,
+    reactivateOpen,
+    setReactivateOpen,
+    reactivating,
+    handleReactivate,
     _pData,
     properties,
     activeProp,

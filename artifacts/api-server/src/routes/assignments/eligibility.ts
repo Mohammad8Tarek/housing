@@ -11,6 +11,8 @@ const BLOCKED_STATUSES: Record<string, { ar: string; en: string }> = {
     en: "transferred to another property",
   },
   TERMINATED: { ar: "انتهت خدمته", en: "terminated" },
+  // HR sync writes DEPARTED when the employee leaves the company.
+  DEPARTED: { ar: "غادر الشركة", en: "left the company" },
   RESIGNED: { ar: "مستقيل", en: "resigned" },
   ARCHIVED: { ar: "ملفه مؤرشف", en: "archived" },
 };

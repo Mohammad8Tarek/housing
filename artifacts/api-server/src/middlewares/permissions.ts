@@ -59,6 +59,7 @@ export const PERMISSION_ACTIONS = [
   "manage_security",
   "manage_email",
   "config",
+  "reactivate",
 ] as const;
 
 export type PermissionModule = (typeof PERMISSION_MODULES)[number];
@@ -76,6 +77,7 @@ export const MODULE_ACTIONS: Record<PermissionModule, PermissionAction[]> = {
     "export",
     "reset_password",
     "view_sensitive",
+    "reactivate",
   ],
   accommodation: [
     "view",
