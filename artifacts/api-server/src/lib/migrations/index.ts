@@ -43,7 +43,8 @@ async function runForAllTenants(query: string): Promise<number> {
     // the catalog query — otherwise `FROM properties` can resolve to an
     // EMPTY tenant.properties table and every migration silently skips.
     await client.query("SET search_path TO public");
-    const { rows: properties } = await client.query(`
+    const { rows: properties } = await client.query(
+      `
       SELECT DISTINCT s_name AS schema_name FROM (
         SELECT schema_name AS s_name FROM public.properties WHERE schema_name IS NOT NULL AND schema_name <> ''
         UNION
@@ -52,7 +53,9 @@ async function runForAllTenants(query: string): Promise<number> {
           AND schema_name NOT LIKE 'pg_%'
           AND schema_name <> ALL($1::text[])
       ) t
-    `, [PLATFORM_SCHEMAS]);
+    `,
+      [PLATFORM_SCHEMAS],
+    );
     let count = 0;
     for (const prop of properties) {
       try {
