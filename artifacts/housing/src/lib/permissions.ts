@@ -55,7 +55,8 @@ export type Action =
   | "manage_security"
   | "manage_email"
   | "config"
-  | "assign";
+  | "assign"
+  | "reactivate";
 
 export const ACTIONS: Action[] = [
   "view",
@@ -85,6 +86,7 @@ export const ACTIONS: Action[] = [
   "manage_email",
   "config",
   "assign",
+  "reactivate",
 ];
 
 export const MODULE_ACTIONS: Record<Module, Action[]> = {
@@ -99,6 +101,7 @@ export const MODULE_ACTIONS: Record<Module, Action[]> = {
     "export",
     "reset_password",
     "view_sensitive",
+    "reactivate",
   ],
   accommodation: [
     "view",
@@ -605,6 +608,10 @@ export const ACTION_LABELS: Record<Action, { en: string; ar: string }> = {
   manage_permissions: {
     en: "Manage Permission Matrix",
     ar: "إدارة وتخصيص مصفوفة الصلاحيات",
+  },
+  reactivate: {
+    en: "Return Employee to Work",
+    ar: "إرجاع موظف للعمل بعد مغادرة الشركة",
   },
   view_sensitive: {
     en: "View Sensitive Data",

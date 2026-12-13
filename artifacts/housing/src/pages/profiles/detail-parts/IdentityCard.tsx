@@ -2,7 +2,18 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Camera, Pencil } from "lucide-react";
+import { Camera, Pencil, UserCheck } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { canReactivateStatus } from "@/lib/reactivation";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import {
   getProfileDisplayName,
@@ -19,8 +30,19 @@ export function renderIdentityCard(
   s: ProfileDetailState,
   v: ProfileDetailView,
 ) {
-  const { ar, fileRef, setEditProfileOpen, uploading, handlePhotoUpload } = s;
+  const {
+    ar,
+    fileRef,
+    setEditProfileOpen,
+    uploading,
+    handlePhotoUpload,
+    reactivateOpen,
+    setReactivateOpen,
+    reactivating,
+    handleReactivate,
+  } = s;
   const { emp, infoItems } = v;
+  const leftCompany = canReactivateStatus(emp.status);
   return (
     <Card className="border-0 shadow-md overflow-hidden">
       <div className="h-20 bg-gradient-to-r from-primary/20 via-primary/10 to-transparent" />
@@ -141,6 +163,19 @@ export function renderIdentityCard(
                     <span>{ar ? "تعديل الملف" : "Edit Profile"}</span>
                   </Button>
                 </PermissionGate>
+                {leftCompany && (
+                  <PermissionGate module="profiles" action="reactivate">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setReactivateOpen(true)}
+                      className="gap-1.5 shadow-xs font-semibold h-8"
+                    >
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{ar ? "رجوع للعمل" : "Back to Work"}</span>
+                    </Button>
+                  </PermissionGate>
+                )}
                 <div
                   className={`h-8 font-semibold text-xs rounded-full px-3 flex items-center gap-2 border shadow-xs ${
                     emp.status === "ACTIVE"
@@ -176,9 +211,13 @@ export function renderIdentityCard(
                           ? ar
                             ? "مغادر"
                             : "Checked Out"
-                          : ar
-                            ? "غير مسكّن"
-                            : "Unassigned"}
+                          : leftCompany
+                            ? ar
+                              ? "غادر الشركة"
+                              : "Left the Company"
+                            : ar
+                              ? "غير مسكّن"
+                              : "Unassigned"}
                   </span>
                 </div>
               </div>
@@ -205,6 +244,40 @@ export function renderIdentityCard(
           ))}
         </div>
       </CardContent>
+      <AlertDialog open={reactivateOpen} onOpenChange={setReactivateOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {ar ? "رجوع الموظف للعمل" : "Return Employee to Work"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {ar
+                ? "سيتم إرجاع حالة الموظف إلى نشط، ويمكن تسكينه مرة أخرى. استخدمها فقط عند عودته للعمل فعلاً."
+                : "The employee's status goes back to Active so they can be housed again. Use this only when they have really rejoined."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={reactivating}>
+              {ar ? "إلغاء" : "Cancel"}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleReactivate();
+              }}
+              disabled={reactivating}
+            >
+              {reactivating
+                ? ar
+                  ? "جاري العمل..."
+                  : "Working..."
+                : ar
+                  ? "تأكيد الرجوع"
+                  : "Confirm"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   );
 }
