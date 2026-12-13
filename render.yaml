@@ -1,15 +1,69 @@
+# Render Blueprint: API server (artifacts/api-server) on Render's free plan.
+# Builds the same root Dockerfile Railway uses. The database is NOT here:
+# it lives on Supabase (free), see docs/MIGRATE-FREE-HOSTING.md.
+#
+# Free plan limits that matter for this app:
+# - 512 MB RAM, 0.1 CPU.
+# - Spins down after 15 minutes with no inbound request. The in-process
+#   schedules (midnight housekeeping, nightly report emails, hourly vacation
+#   return, 10-minute report schedules) only run while it is awake, so an
+#   external pinger must call /api/healthz every 10 minutes.
+# - No persistent disk: the WhatsApp link (storage/whatsapp_sessions) is lost
+#   on every restart or redeploy and needs scanning again.
+# - Outbound SMTP ports 25, 465 and 587 are blocked: use a mail provider that
+#   accepts port 2525.
+# - Only the HTTP port is public, so the Hotek PMS TCP listener (10006) is
+#   not reachable from outside.
 services:
   - type: web
     name: sunrise-api
-    env: node
-    buildCommand: pnpm install && pnpm build
-    startCommand: cd artifacts/api-server && pnpm start
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/healthz
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
+      - key: COOKIE_SECURE
+        value: "true"
+      # Leave room under the 512 MB limit for buffers and native memory.
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      # The Supabase session pooler gives a free project only a few server
+      # connections; keep the pool below the pool size shown in Supabase.
+      - key: DB_POOL_MAX
+        value: "10"
+      - key: DB_POOL_MIN
+        value: "1"
+      # Copied by hand from Railway's Variables (never commit the values):
       - key: DATABASE_URL
         sync: false
       - key: SESSION_SECRET
-        generateValue: true
+        sync: false
       - key: ALLOWED_ORIGINS
+        sync: false
+      - key: PORTAL_URL
+        sync: false
+      - key: GATE_SECRET
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_EMAIL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
         sync: false

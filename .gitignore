@@ -53,6 +53,8 @@ postgres_bin/
 
 postgres.zip
 local_backup.dump
+# Any pg_dump file (real resident data): never commit
+*.dump
 postgres_bin/
 artifacts/api-server/storage/
 
