@@ -1,19 +1,28 @@
 name: DB Migrate (copy to new host)
 
-# Manual only. Copies the whole database from OLD_DATABASE_URL (Railway) to
-# NEW_DATABASE_URL (Supabase) on the runner, then compares the row count of
-# every table. Nothing is uploaded: no artifact, and the logs show only table
+# Manual only. Copies the whole database into NEW_DATABASE_URL (Supabase) on
+# the runner, then compares the row count of every table. The source is
+# either OLD_DATABASE_URL (Railway) or the plain-SQL dump kept in the repo
+# (database/dumps/staff-housing.sql, taken 2026-11-09). Nothing is uploaded: no artifact, and the logs show only table
 # names, counts and restore messages, never row data.
 # See docs/MIGRATE-FREE-HOSTING.md.
 on:
   workflow_dispatch:
     inputs:
+      source:
+        description: "Where to copy from"
+        required: true
+        type: choice
+        default: railway
+        options:
+          - railway
+          - repo-dump-2026-11-09
       confirm:
         description: "Type COPY to copy the old database into the new one"
         required: true
         type: string
       clean:
-        description: "Drop the new database's existing app objects first (use for the final copy after a trial copy)"
+        description: "railway only: drop the new database's existing app objects first (final copy after a trial copy)"
         required: false
         type: boolean
         default: false
@@ -33,14 +42,20 @@ jobs:
     env:
       OLD_DATABASE_URL: ${{ secrets.OLD_DATABASE_URL }}
       NEW_DATABASE_URL: ${{ secrets.NEW_DATABASE_URL }}
+      SOURCE: ${{ inputs.source }}
+      REPO_DUMP: database/dumps/staff-housing.sql
     steps:
       - uses: actions/checkout@v4
 
       - name: Check secrets
         run: |
-          [ -n "$OLD_DATABASE_URL" ] || { echo "::error::Secret OLD_DATABASE_URL is not set"; exit 1; }
           [ -n "$NEW_DATABASE_URL" ] || { echo "::error::Secret NEW_DATABASE_URL is not set"; exit 1; }
-          [ "$OLD_DATABASE_URL" != "$NEW_DATABASE_URL" ] || { echo "::error::OLD and NEW are the same database"; exit 1; }
+          if [ "$SOURCE" = "railway" ]; then
+            [ -n "$OLD_DATABASE_URL" ] || { echo "::error::Secret OLD_DATABASE_URL is not set"; exit 1; }
+            [ "$OLD_DATABASE_URL" != "$NEW_DATABASE_URL" ] || { echo "::error::OLD and NEW are the same database"; exit 1; }
+          else
+            [ -f "$REPO_DUMP" ] || { echo "::error::$REPO_DUMP is missing"; exit 1; }
+          fi
 
       - name: Install PostgreSQL 18 client
         run: |
@@ -51,15 +66,19 @@ jobs:
 
       - name: Server versions
         run: |
-          echo "old: $(psql "$OLD_DATABASE_URL" -XAtc 'SHOW server_version')  size: $(psql "$OLD_DATABASE_URL" -XAtc 'SELECT pg_size_pretty(pg_database_size(current_database()))')"
+          if [ "$SOURCE" = "railway" ]; then
+            echo "old: $(psql "$OLD_DATABASE_URL" -XAtc 'SHOW server_version')  size: $(psql "$OLD_DATABASE_URL" -XAtc 'SELECT pg_size_pretty(pg_database_size(current_database()))')"
+          fi
           echo "new: $(psql "$NEW_DATABASE_URL" -XAtc 'SHOW server_version')"
 
       - name: Dump old database
+        if: ${{ inputs.source == 'railway' }}
         run: |
           pg_dump "$OLD_DATABASE_URL" --format=custom --no-owner --no-privileges --file="$RUNNER_TEMP/migrate.dump"
           ls -lh "$RUNNER_TEMP/migrate.dump"
 
       - name: Restore into new database
+        if: ${{ inputs.source == 'railway' }}
         run: |
           CLEAN=""
           if [ "${{ inputs.clean }}" = "true" ]; then CLEAN="--clean --if-exists"; fi
@@ -78,8 +97,29 @@ jobs:
             | sed -E 's/(for type [A-Za-z0-9 _]+): .*/\1: [value hidden]/' \
             | cut -c1-240 | head -50 || true
 
+      - name: Restore repo dump into new database
+        if: ${{ inputs.source == 'repo-dump-2026-11-09' }}
+        run: |
+          # Only into an empty database: never mix the old dump into live data.
+          existing=$(psql "$NEW_DATABASE_URL" -XAtc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'properties'")
+          [ "$existing" = "0" ] || { echo "::error::The new database already has the app's tables; restore the repo dump only into a fresh project"; exit 1; }
+          set +e
+          psql "$NEW_DATABASE_URL" -X -q -v ON_ERROR_STOP=0 -f "$REPO_DUMP" > /dev/null 2> "$RUNNER_TEMP/restore.log"
+          code=$?
+          set -e
+          echo "psql exit code: $code"
+          # First line of each error only, values hidden (public logs).
+          grep -E "ERROR:" "$RUNNER_TEMP/restore.log" \
+            | sed -E 's/(for type [A-Za-z0-9 _]+): .*/\1: [value hidden]/' \
+            | cut -c1-240 | head -50 || true
+
       - name: Compare row counts
-        run: scripts/db/compare-counts.sh --from "$OLD_DATABASE_URL" --to "$NEW_DATABASE_URL"
+        run: |
+          if [ "$SOURCE" = "railway" ]; then
+            scripts/db/compare-counts.sh --from "$OLD_DATABASE_URL" --to "$NEW_DATABASE_URL"
+          else
+            scripts/db/compare-counts.sh --from-sql-dump "$REPO_DUMP" --to "$NEW_DATABASE_URL"
+          fi
 
       - name: Delete dump from runner
         if: always()

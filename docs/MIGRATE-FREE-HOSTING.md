@@ -77,6 +77,21 @@ scripts/db/compare-counts.sh --from "$OLD_DATABASE_URL" --to "$NEW_DATABASE_URL"
 
 ملف `housing.dump` فيه بيانات السكان الحقيقية: امسحه بعد ما تخلص، وما ترفعوش على git (`*.dump` متجاهل في `.gitignore`).
 
+## الخطوة 2 (بديل): من نسخة 9 نوفمبر اللي في الريبو
+
+لو داتابيز Railway مش متاحة (الفترة التجريبية خلصت)، فيه نسخة كاملة في
+`database/dumps/staff-housing.sql` من يوم 9 نوفمبر 2026 (حوالي 61 ميجا بعد
+الاسترجاع، 202 جدول). أي حاجة اتسجلت بعدها مش موجودة فيها.
+
+1. سر واحد بس في GitHub: `NEW_DATABASE_URL` = رابط Supabase session pooler.
+2. **Actions → DB Migrate (copy to new host) → Run workflow**: اختار source
+   `repo-dump-2026-11-09` واكتب `COPY`.
+3. بيرفض لو مشروع Supabase فيه جداول السيستم بالفعل، عشان ما يخلطش الداتا.
+   الخطوة الأخيرة لازم تقول `OK: 202 tables, every row count matches`.
+
+بعدها كمّل من الخطوة 3، ومن الخطوة 5 كمّل من رقم 3 (مفيش Railway توقفه
+ومفيش نسخة نهائية).
+
 ## الخطوة 3: السيرفر على Render
 
 1. افتح حساب على render.com واربطه بـ GitHub.
