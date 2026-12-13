@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { useSearch } from "wouter";
 import {
   useListInHouseAssignments,
   useListBuildings,
@@ -58,6 +59,7 @@ import {
   EndingStayFilter,
   type EndingFilter,
 } from "./components/EndingStayFilter";
+import { NoGateActivityFilter } from "./components/NoGateActivityFilter";
 import {
   VacationDialog,
   type VacationDialogState,
@@ -103,6 +105,24 @@ export default function InHouse() {
     const v = new URLSearchParams(window.location.search).get("ending");
     return v === "overdue" || v === "7" || v === "14" || v === "30" ? v : null;
   });
+  // "No gate activity" list: residents who haven't passed the gate for the
+  // number of days set in policies. Opened from the notification bell via
+  // ?absent=1.
+  const [absent, setAbsent] = useState<boolean>(() => {
+    const v = new URLSearchParams(window.location.search).get("absent");
+    return v === "1" || v === "true";
+  });
+  // A notification clicked while this page is already open changes only the
+  // query string, so the page doesn't remount: pick ?absent=1 up here too.
+  const urlSearch = useSearch();
+  useEffect(() => {
+    const v = new URLSearchParams(urlSearch).get("absent");
+    if (v === "1" || v === "true") {
+      setAbsent(true);
+      setEnding(null);
+      setCurrentPage(1);
+    }
+  }, [urlSearch]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -302,6 +322,7 @@ export default function InHouse() {
       limit: pageSize,
       search: search || undefined,
       ...(ending ? { ending } : {}),
+      ...(absent ? { absent: "1" } : {}),
     } as any,
     {
       query: {
@@ -311,11 +332,18 @@ export default function InHouse() {
           limit: pageSize,
           search: search || undefined,
           ...(ending ? { ending } : {}),
+          ...(absent ? { absent: "1" } : {}),
         } as any),
         enabled: !!numericPropertyId,
       },
     },
   );
+  // The property turned the check off (0 days): drop the filter so the list
+  // isn't left empty with no chip to clear it.
+  const absenceDays = (assignmentsRes as any)?.absence?.days;
+  useEffect(() => {
+    if (absent && absenceDays === 0) setAbsent(false);
+  }, [absent, absenceDays]);
   const assignments: any[] = Array.isArray(assignmentsRes)
     ? assignmentsRes
     : ((assignmentsRes as any)?.data as any[]) || [];
@@ -1085,6 +1113,18 @@ export default function InHouse() {
         counts={(assignmentsRes as any)?.endingCounts}
         onChange={(v) => {
           setEnding(v);
+          if (v) setAbsent(false);
+          setCurrentPage(1);
+        }}
+      />
+
+      <NoGateActivityFilter
+        ar={ar}
+        absence={(assignmentsRes as any)?.absence}
+        active={absent}
+        onChange={(v) => {
+          setAbsent(v);
+          if (v) setEnding(null);
           setCurrentPage(1);
         }}
       />
@@ -1106,6 +1146,7 @@ export default function InHouse() {
         isIHVisible={isIHVisible}
         {...lookupMaps}
         actions={rowActions}
+        showGateActivity={absent}
       />
 
       {/* WhatsApp Welcome / Check-in Notification Dialog */}

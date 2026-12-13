@@ -34,6 +34,7 @@ import {
 } from "@/lib/profile-display-utils";
 import { EmpAvatar } from "./EmpAvatar";
 import { buildProfileObj, type LookupMaps } from "../utils/profile-helpers";
+import { gateActivityLabel } from "@/lib/gate-activity";
 
 export type RowActions = {
   onOpenProfile: (profileId: number) => void;
@@ -55,6 +56,8 @@ type Props = LookupMaps & {
   onToggleRow: (id: number) => void;
   isIHVisible: (key: string) => boolean;
   actions: RowActions;
+  /** Show when the resident last passed the gate (no-gate-activity list). */
+  showGateActivity?: boolean;
 };
 
 export function InHouseTableRow({
@@ -68,6 +71,7 @@ export function InHouseTableRow({
   buildingMap,
   floorMap,
   actions,
+  showGateActivity = false,
 }: Props) {
   const emp = empMap[a.profileId];
   const room = roomMap[a.roomId];
@@ -161,6 +165,15 @@ export function InHouseTableRow({
                   </>
                 )}
               </div>
+              {showGateActivity && (
+                <span className="mt-0.5 text-[11px] font-medium text-orange-700 dark:text-orange-400">
+                  {gateActivityLabel(
+                    a.lastGateScanAt ?? null,
+                    a.lastGateDirection ?? null,
+                    ar,
+                  )}
+                </span>
+              )}
             </div>
           </div>
         </TableCell>

@@ -3,7 +3,9 @@
 // transfers), who checked out — plus everyone currently living in breach of
 // the housing policy (same engine the screens use), flagging whether each
 // breach has an approved exception, and stays kept past their expected
-// check-out date. Sent as a bilingual HTML email with a CSV attachment.
+// check-out date, and residents with no gate scan for the number of days set
+// in policies (their bed may really be free). Sent as a bilingual HTML email
+// with a CSV attachment.
 import cron from "node-cron";
 import { sql } from "drizzle-orm";
 import { db, propertiesTable, settingsTable, withTenant } from "@workspace/db";
@@ -23,6 +25,17 @@ import {
   type ReportLang,
 } from "./maintenance-daily-report.js";
 import { logger } from "./logger.js";
+import {
+  LAST_GATE_DIRECTION_SQL,
+  LAST_GATE_SCAN_AT_SQL,
+  absentResidentConditionSql,
+  absentResidentsCountSql,
+  daysSince,
+  normalizeAbsenceDays,
+} from "./gate-absence.js";
+
+/** Most no-gate-activity rows listed in the email (the CSV gets the same). */
+const NO_GATE_EMAIL_ROWS = 50;
 
 export interface MovementRow {
   name: string;
@@ -45,6 +58,17 @@ export interface ViolationRow {
   approvedBy: string | null;
 }
 
+export interface NoGateRow {
+  name: string;
+  nameEn: string;
+  code: string;
+  room: string;
+  building: string;
+  lastScanAt: string | null; // ISO, null when never scanned since check-in
+  daysSinceScan: number | null;
+  direction: string | null; // 'IN' | 'OUT'
+}
+
 export interface HousingDailyReport {
   propertyName: string;
   date: string; // YYYY-MM-DD (Cairo)
@@ -52,6 +76,11 @@ export interface HousingDailyReport {
   transfers: MovementRow[];
   checkOuts: MovementRow[];
   violations: ViolationRow[];
+  /**
+   * Residents with no gate scan for `days` days (policies setting). Absent
+   * when the check is off (0 days); `total` can exceed `rows.length`.
+   */
+  noGate?: { days: number; total: number; rows: NoGateRow[] };
   summary: {
     checkIns: number;
     transfers: number;
@@ -154,7 +183,53 @@ export async function buildHousingDailyReport(
       .from(settingsTable)
       .limit(1)) as any[];
 
-    return { checkIns, transfers, checkOuts, active, settings };
+    // No gate activity: housed residents with no gate scan for the number of
+    // days set in policies (0 = off). A property that doesn't use the gate
+    // flags nobody (see gate-absence.ts).
+    const absenceDays = normalizeAbsenceDays(settings?.absenceAlertDays);
+    let noGate: { days: number; total: number; list: any[] } | null = null;
+    if (absenceDays > 0) {
+      try {
+        const cond = absentResidentConditionSql(absenceDays, date);
+        const total = Number(
+          rows(
+            await tenantDb.execute(
+              sql.raw(absentResidentsCountSql(absenceDays, date)),
+            ),
+          )[0]?.count ?? 0,
+        );
+        const list = total
+          ? rows(
+              await tenantDb.execute(
+                sql.raw(`
+              SELECT profiles.profile_id AS code,
+                     profiles.first_name, profiles.last_name,
+                     profiles.first_name_ar, profiles.last_name_ar,
+                     rooms.room_number, buildings.name AS building_name,
+                     ${LAST_GATE_SCAN_AT_SQL} AS last_scan_at,
+                     ${LAST_GATE_DIRECTION_SQL} AS last_direction
+              FROM assignments
+              JOIN profiles ON profiles.id = assignments.profile_id
+              LEFT JOIN rooms ON rooms.id = assignments.room_id
+              LEFT JOIN buildings ON buildings.id = rooms.building_id
+              WHERE assignments.status = 'ACTIVE' AND ${cond}
+              ORDER BY last_scan_at ASC NULLS FIRST,
+                       assignments.check_in_date ASC
+              LIMIT ${NO_GATE_EMAIL_ROWS}`),
+              ),
+            )
+          : [];
+        noGate = { days: absenceDays, total, list };
+      } catch (err) {
+        // The rest of the report still goes out if this section fails.
+        logger.warn(
+          { err, propertyId },
+          "housing report: no-gate section failed",
+        );
+      }
+    }
+
+    return { checkIns, transfers, checkOuts, active, settings, noGate };
   });
 
   // Shared shapes for the policy engine (built once).
@@ -286,6 +361,32 @@ export async function buildHousingDailyReport(
       by: "",
     })),
     violations,
+    ...(data.noGate
+      ? {
+          noGate: {
+            days: data.noGate.days,
+            total: data.noGate.total,
+            rows: data.noGate.list.map((r: any) => {
+              const at = r.last_scan_at
+                ? new Date(r.last_scan_at).toISOString()
+                : null;
+              return {
+                name: fullName(
+                  `${r.first_name_ar ?? ""} ${r.last_name_ar ?? ""}`.trim(),
+                  `${r.first_name ?? ""} ${r.last_name ?? ""}`,
+                ),
+                nameEn: fullName(`${r.first_name ?? ""} ${r.last_name ?? ""}`),
+                code: r.code ?? "",
+                room: r.room_number ?? "—",
+                building: r.building_name ?? "",
+                lastScanAt: at,
+                daysSinceScan: at ? daysSince(at) : null,
+                direction: r.last_direction ?? null,
+              };
+            }),
+          },
+        }
+      : {}),
     summary: {
       checkIns: data.checkIns.length,
       transfers: data.transfers.length,
@@ -339,6 +440,18 @@ const HSG_T = {
     ar: "لا توجد مخالفات حالية 🎉",
     en: "No current violations 🎉",
   },
+  noGate: { ar: "بلا مرور على البوابة", en: "No gate activity" },
+  lastGateScan: { ar: "آخر مرور", en: "Last gate scan" },
+  noGateEmpty: {
+    ar: "كل المقيمين مروا على البوابة خلال المدة المحددة",
+    en: "Every resident passed the gate within the set period",
+  },
+  neverScanned: {
+    ar: "لم يمر منذ التسكين",
+    en: "Not since check-in",
+  },
+  dirIn: { ar: "دخول", en: "in" },
+  dirOut: { ar: "خروج", en: "out" },
   approved: { ar: "معتمد", en: "Approved" },
   notApprovedVal: { ar: "بدون اعتماد", en: "Not approved" },
   footer: {
@@ -405,6 +518,46 @@ export function renderHousingDailyHtml(
         .join("")
     : `<tr><td colspan="6" style="padding:10px;color:#6b7280">${tl("noViolations")}</td></tr>`;
 
+  const ng = r.noGate;
+  const ngWhen = (x: NoGateRow) => {
+    if (x.daysSinceScan === null) return HSG_T.neverScanned[lang];
+    const dirTxt =
+      x.direction === "OUT"
+        ? HSG_T.dirOut[lang]
+        : x.direction === "IN"
+          ? HSG_T.dirIn[lang]
+          : "";
+    const ago = ar
+      ? `منذ ${x.daysSinceScan} يوم`
+      : `${x.daysSinceScan} days ago`;
+    return dirTxt ? `${ago} (${dirTxt})` : ago;
+  };
+  const noGateSection = ng
+    ? `<h3 style="font-size:14px;margin:18px 0 6px">🚪 ${esc(
+        ar
+          ? `مقيمون لم يمروا على البوابة منذ ${ng.days} يوم أو أكثر (${ng.total})`
+          : `Residents with no gate scan for ${ng.days}+ days (${ng.total})`,
+      )}</h3>
+      <table style="border-collapse:collapse;font-size:12px;width:100%;margin-bottom:4px">
+        <tr>${th(tl("name"))}${th(tl("code"))}${th(tl("room"))}${th(tl("building"))}${th(tl("lastGateScan"))}</tr>
+        ${
+          ng.rows.length
+            ? ng.rows
+                .map(
+                  (x) =>
+                    `<tr>${td(ar ? x.name : x.nameEn)}${td(x.code)}${td(x.room)}${td(x.building)}${td(ngWhen(x))}</tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="5" style="padding:10px;color:#6b7280">${tl("noGateEmpty")}</td></tr>`
+        }
+      </table>
+      <p style="font-size:11px;color:#6b7280;margin:0 0 8px">${esc(
+        ar
+          ? `قد تكون أسرّة هؤلاء شاغرة فعلياً: يُرجى التأكد وتسجيل الخروج أو الإجازة.${ng.total > ng.rows.length ? ` يظهر أول ${ng.rows.length} فقط، والقائمة كاملة في شاشة المقيمين.` : ""}`
+          : `These beds may really be free: please check and record a check-out or vacation.${ng.total > ng.rows.length ? ` Showing the first ${ng.rows.length}; the full list is on the in-house page.` : ""}`,
+      )}</p>`
+    : "";
+
   return `<!doctype html><html dir="${dir}"><body style="margin:0;background:#f3f4f6;font-family:Tahoma,Arial,sans-serif;color:#111827;direction:${dir}">
   <div style="max-width:1100px;margin:0 auto;padding:20px">
     <div style="background:#0F2A44;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0">
@@ -419,6 +572,7 @@ export function renderHousingDailyHtml(
         ${card("inHouse", r.summary.occupied)}
         ${card("violations", r.summary.violations, r.summary.violations ? "#dc2626" : "#059669")}
         ${card("notApproved", r.summary.unapprovedViolations, r.summary.unapprovedViolations ? "#dc2626" : "#059669")}
+        ${ng ? card("noGate", ng.total, ng.total ? "#ea580c" : "#059669") : ""}
       </tr></table>
 
       <h3 style="font-size:14px;margin:18px 0 6px">🟢 ${tl("checkedInToday")}</h3>
@@ -435,6 +589,7 @@ export function renderHousingDailyHtml(
         <tr>${th(tl("name"))}${th(tl("code"))}${th(tl("room"))}${th(tl("building"))}${th(tl("violation"))}${th(tl("exception"))}</tr>
         ${violRows}
       </table>
+      ${noGateSection}
       <p style="font-size:11px;color:#9ca3af;margin-top:16px">${tl("footer")}</p>
     </div>
   </div></body></html>`;
@@ -461,6 +616,7 @@ export function renderHousingDailyCsv(
     approved: HSG_T.approved[lang],
     notApproved: ar ? "بدون اعتماد" : "NOT APPROVED",
     byWord: ar ? "بواسطة" : "by",
+    noGate: HSG_T.noGate[lang],
   };
   const header = [
     C.type,
@@ -471,7 +627,8 @@ export function renderHousingDailyCsv(
     C.detail,
     C.byApproval,
   ];
-  const nm = (x: MovementRow | ViolationRow) => (ar ? x.name : x.nameEn);
+  const nm = (x: MovementRow | ViolationRow | NoGateRow) =>
+    ar ? x.name : x.nameEn;
   const lines: string[] = [];
   for (const x of r.checkIns)
     lines.push(
@@ -503,6 +660,22 @@ export function renderHousingDailyCsv(
         v.approved
           ? `${C.approved}${v.approvedBy ? ` ${C.byWord} ${v.approvedBy}` : ""}`
           : C.notApproved,
+      ]
+        .map(cell)
+        .join(","),
+    );
+  for (const x of r.noGate?.rows ?? [])
+    lines.push(
+      [
+        C.noGate,
+        nm(x),
+        x.code,
+        x.room,
+        x.building,
+        x.lastScanAt
+          ? `${x.lastScanAt.slice(0, 10)}${x.direction ? ` ${x.direction}` : ""}`
+          : HSG_T.neverScanned[lang],
+        "",
       ]
         .map(cell)
         .join(","),

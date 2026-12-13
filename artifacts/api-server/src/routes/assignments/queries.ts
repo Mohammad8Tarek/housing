@@ -20,6 +20,13 @@ import { fmtAssignment } from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
 import { CommonListQuery, InHouseListQuery } from "../../validation/schemas.js";
 import { cairoToday } from "../../lib/maintenance-daily-report.js";
+import {
+  ABSENCE_DAYS_SETTING_SQL,
+  LAST_GATE_DIRECTION_SQL,
+  LAST_GATE_SCAN_AT_SQL,
+  absentResidentConditionSql,
+  normalizeAbsenceDays,
+} from "../../lib/gate-absence.js";
 
 const router: Router = Router();
 
@@ -81,7 +88,20 @@ router.get(
       }
     }
 
+    // Residents with no gate scan for the property's absence_alert_days.
+    const wantAbsent = query.absent === "1" || query.absent === "true";
+
     const result = await withTenant(propertyId, async (tenantDb) => {
+      const settingRes: any = await tenantDb
+        .execute(sql.raw(ABSENCE_DAYS_SETTING_SQL))
+        .catch(() => null);
+      const absenceDays = normalizeAbsenceDays(settingRes?.rows?.[0]?.days);
+      const absentSql =
+        absenceDays > 0
+          ? sql.raw(absentResidentConditionSql(absenceDays, today))
+          : null;
+      if (wantAbsent) conditions.push(absentSql ?? sql`false`);
+
       const baseQuery = tenantDb
         .select({
           id: assignmentsTable.id,
@@ -109,6 +129,13 @@ router.get(
           floorId: roomsTable.floorId,
           buildingName: buildingsTable.name,
           floorNumber: floorsTable.floorNumber,
+          // Only looked up for the "no gate activity" list.
+          lastGateScanAt: wantAbsent
+            ? sql<string | null>`${sql.raw(LAST_GATE_SCAN_AT_SQL)}`
+            : sql<string | null>`NULL`,
+          lastGateDirection: wantAbsent
+            ? sql<string | null>`${sql.raw(LAST_GATE_DIRECTION_SQL)}`
+            : sql<string | null>`NULL`,
         })
         .from(assignmentsTable)
         .leftJoin(
@@ -144,11 +171,33 @@ router.get(
         .from(assignmentsTable)
         .where(eq(assignmentsTable.status, "ACTIVE"));
 
+      // How many residents have no gate scan for `absenceDays` days.
+      let absentCount = 0;
+      if (absentSql) {
+        const [row] = await tenantDb
+          .select({ n: sql<number>`count(*)::int` })
+          .from(assignmentsTable)
+          .innerJoin(
+            profilesTable,
+            eq(assignmentsTable.profileId, profilesTable.id),
+          )
+          .where(and(eq(assignmentsTable.status, "ACTIVE"), absentSql));
+        absentCount = Number(row?.n ?? 0);
+      }
+
       const items = await baseQuery
         .orderBy(
-          ...(ending
-            ? [sql`${endDate} ASC NULLS LAST`, desc(assignmentsTable.createdAt)]
-            : [desc(assignmentsTable.createdAt)]),
+          ...(wantAbsent
+            ? [
+                sql`${sql.raw(LAST_GATE_SCAN_AT_SQL)} ASC NULLS FIRST`,
+                desc(assignmentsTable.createdAt),
+              ]
+            : ending
+              ? [
+                  sql`${endDate} ASC NULLS LAST`,
+                  desc(assignmentsTable.createdAt),
+                ]
+              : [desc(assignmentsTable.createdAt)]),
         )
         .limit(limit)
         .offset(offset);
@@ -156,6 +205,7 @@ router.get(
       return {
         total,
         endingCounts,
+        absence: { days: absenceDays, count: absentCount },
         data: items.map((i) => ({
           ...i.assignment,
           profileStatus: i.profileStatus,
@@ -182,6 +232,8 @@ router.get(
           floorId: i.floorId,
           buildingName: i.buildingName,
           floorNumber: i.floorNumber,
+          lastGateScanAt: i.lastGateScanAt,
+          lastGateDirection: i.lastGateDirection,
         })),
       };
     });
@@ -231,6 +283,7 @@ router.get(
         limit,
       },
       endingCounts: result.endingCounts,
+      absence: result.absence,
     });
   },
 );
