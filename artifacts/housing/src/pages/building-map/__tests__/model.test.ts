@@ -214,7 +214,7 @@ describe("classifyRoom", () => {
       }),
     ).toBe("full");
   });
-  it("separates full, partial, dirty and vacant", () => {
+  it("separates full, partial and vacant", () => {
     expect(classifyRoom({ ...base, status: "occupied", occupiedBeds: 2 })).toBe(
       "full",
     );
@@ -229,7 +229,8 @@ describe("classifyRoom", () => {
     expect(classifyRoom({ ...base, status: "occupied", occupiedBeds: 1 })).toBe(
       "partial",
     );
-    expect(classifyRoom({ ...base, status: "dirty" })).toBe("dirty");
+    // The nightly reset marks vacant rooms dirty; they still read as vacant.
+    expect(classifyRoom({ ...base, status: "dirty" })).toBe("vacant");
     expect(classifyRoom({ ...base, status: "available" })).toBe("vacant");
     expect(classifyRoom({ ...base, status: "occupied" })).toBe("vacant");
   });
@@ -277,11 +278,10 @@ describe("buildBuildingMap", () => {
     expect(a.stats.occupancyPct).toBe(36);
     expect(a.stats.checkoutsSoon).toBe(1);
     expect(a.stats.byState).toEqual({
-      vacant: 2,
+      vacant: 3,
       partial: 0,
       full: 1,
       checkout_soon: 1,
-      dirty: 1,
       maintenance: 1,
     });
   });

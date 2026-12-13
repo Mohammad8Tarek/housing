@@ -11,7 +11,6 @@ export type MapRoomState =
   | "partial"
   | "full"
   | "checkout_soon"
-  | "dirty"
   | "maintenance";
 
 /** Order used by the legend and the stats. */
@@ -20,7 +19,6 @@ export const MAP_ROOM_STATES: MapRoomState[] = [
   "partial",
   "full",
   "checkout_soon",
-  "dirty",
   "maintenance",
 ];
 
@@ -34,7 +32,6 @@ const MAINTENANCE_STATUSES = new Set([
   "oos",
   "ooo",
 ]);
-const DIRTY_STATUSES = new Set(["dirty", "vacant_dirty"]);
 
 export type MapOccupant = {
   assignmentId: number;
@@ -188,8 +185,13 @@ export function toOccupant(a: any, todayISO: string): MapOccupant {
 
 /**
  * One state per room, in priority order: maintenance, check-out soon, full,
- * partly occupied, needs cleaning, vacant. `occupiedBeds` is the number of
- * active stays (or the room's stored occupancy when residents are hidden).
+ * partly occupied, vacant. `occupiedBeds` is the number of active stays (or
+ * the room's stored occupancy when residents are hidden).
+ *
+ * Cleaning is deliberately not a map state: the nightly housekeeping job
+ * (api-server lib/housekeeping-cron.ts) marks every vacant room "dirty" at
+ * midnight, so it would paint almost the whole map one colour. The room panel
+ * still shows the room's own status.
  */
 export function classifyRoom(input: {
   status: string | null | undefined;
@@ -213,7 +215,6 @@ export function classifyRoom(input: {
   )
     return "full";
   if (occupied) return "partial";
-  if (DIRTY_STATUSES.has(s)) return "dirty";
   return "vacant";
 }
 
@@ -229,7 +230,6 @@ export function emptyStats(): MapStats {
       partial: 0,
       full: 0,
       checkout_soon: 0,
-      dirty: 0,
       maintenance: 0,
     },
   };
