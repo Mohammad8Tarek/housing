@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { daysSinceScan, gateActivityLabel } from "../gate-activity";
+import {
+  daysSinceScan,
+  gateActivityLabel,
+  parseScanTime,
+} from "../gate-activity";
 
 const now = new Date("2026-12-13T12:00:00Z");
 
@@ -9,6 +13,16 @@ describe("daysSinceScan", () => {
     expect(daysSinceScan("2026-12-13T09:00:00Z", now)).toBe(0);
     expect(daysSinceScan(null, now)).toBeNull();
     expect(daysSinceScan("not a date", now)).toBeNull();
+  });
+
+  it("reads Postgres text times too", () => {
+    expect(parseScanTime("2026-12-10 08:00:00.123+00")).toBe(
+      Date.parse("2026-12-10T08:00:00.123Z"),
+    );
+    expect(parseScanTime("2026-12-10 10:00:00+02")).toBe(
+      Date.parse("2026-12-10T08:00:00Z"),
+    );
+    expect(daysSinceScan("2026-12-01 12:00:00+00", now)).toBe(12);
   });
 });
 

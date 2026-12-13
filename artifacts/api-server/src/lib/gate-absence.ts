@@ -70,7 +70,8 @@ export function absentResidentConditionSql(
   const t = assertDate(today);
   const cutoff = daysBefore(t, n);
   return `(
-    EXISTS (
+    profiles.id IS NOT NULL
+    AND EXISTS (
       SELECT 1 FROM gate_logs gl_any
       WHERE gl_any.scanned_at >= now() - interval '${GATE_ACTIVE_WINDOW_DAYS} days'
     )

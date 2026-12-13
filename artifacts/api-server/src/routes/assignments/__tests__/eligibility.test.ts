@@ -22,11 +22,20 @@ describe("profileHousingBlock", () => {
   });
 
   it("still refuses people who are no longer employees here", () => {
-    for (const s of ["TRANSFERRED", "TERMINATED", "RESIGNED", "ARCHIVED"]) {
+    for (const s of [
+      "TRANSFERRED",
+      "TERMINATED",
+      "DEPARTED",
+      "RESIGNED",
+      "ARCHIVED",
+    ]) {
       const block = profileHousingBlock(s);
       expect(block?.code).toBe("PROFILE_NOT_ELIGIBLE");
       expect(block?.status).toBe(409);
     }
     expect(profileHousingBlock(" resigned ")?.error).toContain("مستقيل");
+    expect(profileHousingBlock("departed")?.errorEn).toContain(
+      "left the company",
+    );
   });
 });
