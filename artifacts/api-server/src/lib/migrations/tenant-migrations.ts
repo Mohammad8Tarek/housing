@@ -276,7 +276,14 @@ export const TENANT_MIGRATIONS: Migration[] = [
   },
   {
     name: "evaluations.make_rating_nullable",
-    q: "ALTER TABLE evaluations ALTER COLUMN rating DROP NOT NULL",
+    q: `DO $$ BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'evaluations' AND column_name = 'rating'
+      ) THEN
+        ALTER TABLE evaluations ALTER COLUMN rating DROP NOT NULL;
+      END IF;
+    END $$`,
   },
   {
     name: "evaluations.survey_template_id",
@@ -484,10 +491,17 @@ export const TENANT_MIGRATIONS: Migration[] = [
     q: "CREATE INDEX IF NOT EXISTS idx_key_audit_log_property ON key_audit_log(property_id)",
   },
 
-  // === Fix duplicate active assignments: checkout the older one for profile 10575 ===
+  // === Retired: one-off fix for one installation's duplicate stay ===
+  // This used to check out older ACTIVE stays of employee 10575 on EVERY
+  // boot, in EVERY tenant, dated "now". On another installation 10575 is a
+  // different person, so it could close a real stay with the wrong date.
+  // Duplicate ACTIVE stays are now handled by
+  // "assignments.one_active_per_profile", which only adds its unique index
+  // when the data is clean and never changes rows. Kept as a no-op so the
+  // name stays in the list.
   {
     name: "fix.duplicate_assignment_10575",
-    q: "UPDATE assignments SET status = 'CHECKED_OUT', check_out_date = NOW()::text WHERE profile_id = '10575' AND status = 'ACTIVE' AND id < (SELECT id FROM assignments WHERE profile_id = '10575' AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1)",
+    q: "SELECT 1",
   },
 
   // === Survey Items (multi-question surveys) ===
@@ -676,15 +690,53 @@ export const TENANT_MIGRATIONS: Migration[] = [
     name: "user_sessions_expire_index",
     q: `CREATE INDEX IF NOT EXISTS idx_user_sessions_expire ON user_sessions ("expire")`,
   },
-  // === Fix existing duplicate portal accounts (keep most recent per profile_id) ===
+  // === Fix existing duplicate portal accounts (one account per profile_id) ===
+  // Needed before uq_portal_accounts_profile_id below can be created. Does
+  // nothing unless duplicates exist (so it is a no-op once the unique index
+  // is in place). When it does act, it keeps the account the employee
+  // actually uses (active, most recent sign-in, most recent password
+  // change, then newest), and copies every removed row, whole, into
+  // profile_portal_accounts_dedup_backup first, so nothing is lost.
+  // last_login_at / password_changed_at are read through to_jsonb so this
+  // also runs on an older database where those columns don't exist yet.
   {
     name: "profile_portal_accounts.dedup_keep_latest",
-    q: `DELETE FROM profile_portal_accounts
-    WHERE id NOT IN (
-      SELECT DISTINCT ON (profile_id) id
-      FROM profile_portal_accounts
-      ORDER BY profile_id, id DESC
-    )`,
+    q: `DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM profile_portal_accounts
+        GROUP BY profile_id HAVING count(*) > 1
+      ) THEN
+        CREATE TABLE IF NOT EXISTS profile_portal_accounts_dedup_backup (
+          id SERIAL PRIMARY KEY,
+          original_id INTEGER NOT NULL,
+          profile_id TEXT,
+          row_data JSONB NOT NULL,
+          backed_up_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TEMP TABLE _portal_dedup_drop ON COMMIT DROP AS
+          SELECT id FROM (
+            SELECT a.id,
+              row_number() OVER (
+                PARTITION BY a.profile_id
+                ORDER BY
+                  (to_jsonb(a)->>'is_active')::boolean DESC NULLS LAST,
+                  (to_jsonb(a)->>'last_login_at')::timestamptz DESC NULLS LAST,
+                  (to_jsonb(a)->>'password_changed_at')::timestamptz DESC NULLS LAST,
+                  a.id DESC
+              ) AS rn
+            FROM profile_portal_accounts a
+          ) ranked
+          WHERE rn > 1;
+        INSERT INTO profile_portal_accounts_dedup_backup (original_id, profile_id, row_data)
+          SELECT a.id, a.profile_id::text, to_jsonb(a)
+          FROM profile_portal_accounts a
+          WHERE a.id IN (SELECT id FROM _portal_dedup_drop);
+        DELETE FROM profile_portal_accounts
+          WHERE id IN (SELECT id FROM _portal_dedup_drop);
+        RAISE NOTICE 'profile_portal_accounts: duplicate accounts moved to profile_portal_accounts_dedup_backup';
+      END IF;
+    END $$`,
   },
   // === Add unique constraint on profile_portal_accounts.profile_id ===
   {
@@ -1154,11 +1206,39 @@ We wish you a safe trip and a pleasant stay! ✨';`,
     CREATE INDEX IF NOT EXISTS idx_maintenance_rated_at ON maintenance(rated_at);`,
   },
   {
+    // Data change: replaces the welcome message with the one that explains
+    // the portal sign-in. Runs ONCE per database (recorded in
+    // public.data_migrations_applied); before, it ran on every boot and put
+    // back the stock message over any welcome message an admin had saved
+    // without that sign-in section.
     name: "property_whatsapp_configs.portal_login_instructions",
-    q: `DO $$
+    q: `CREATE TABLE IF NOT EXISTS public.data_migrations_applied (
+      name TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    DO $$
     DECLARE
       schema_record RECORD;
     BEGIN
+      IF EXISTS (
+        SELECT 1 FROM public.data_migrations_applied
+        WHERE name = 'property_whatsapp_configs.portal_login_instructions'
+      ) THEN
+        RETURN;
+      END IF;
+
+      -- 0. Keep a copy of every welcome message about to be replaced, so an
+      --    admin's own wording can be put back.
+      CREATE TABLE IF NOT EXISTS public.whatsapp_welcome_template_backup (
+        id SERIAL PRIMARY KEY,
+        schema_name TEXT NOT NULL,
+        row_data JSONB NOT NULL,
+        backed_up_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO public.whatsapp_welcome_template_backup (schema_name, row_data)
+        SELECT 'public', to_jsonb(c) FROM public.property_whatsapp_configs c
+        WHERE c.welcome_template_ar NOT LIKE '%بيانات وطريقة تسجيل الدخول%';
+
       -- 1. Update public schema
       UPDATE public.property_whatsapp_configs
       SET welcome_template_ar = 'مرحباً بك أ/ {employee_name} في {property_name} 🌴✨\n\nيسعدنا إبلاغك بأنه تم إتمام إجراءات تسكينك بنجاح:\n🏢 المبنى: {building_name} ({floor_name})\n🚪 رقم الغرفة: {room_number}\n🛏️ السرير: {bed_label}\n📅 تاريخ التسكين: {checkin_date}\n\n🌐 رابط بوابة المقيمين:\n{portal_url}\n\n🔑 بيانات وطريقة تسجيل الدخول:\n• اسم المستخدم: {profile_id} (رقمك الوظيفي)\n• كلمة المرور الافتراضية: 1234\n*(يرجى استخدام كلمة المرور الشخصية إذا قمت بتعيينها مسبقاً، أو سيطلب منك النظام تعيين كلمة مرور جديدة فور أول تسجيل دخول)*\n\n📲 من خلال البوابة يمكنك:\n• تسجيل ومتابعة بلاغات الصيانة والأعطال\n• طلب خدمات النظافة والهاوس كيبنج\n• التقديم على تصاريح استضافة الأقارب والزيارات\n• المحادثة المباشرة مع مشرفي إدارة السكن\n\nنتمنى لك إقامة هانئة ومريحة! ✨',
@@ -1173,6 +1253,13 @@ We wish you a safe trip and a pleasant stay! ✨';`,
           SELECT 1 FROM information_schema.tables 
           WHERE table_schema = schema_record.schema_name AND table_name = 'property_whatsapp_configs'
         ) THEN
+          EXECUTE format(
+            'INSERT INTO public.whatsapp_welcome_template_backup (schema_name, row_data)
+             SELECT %L, to_jsonb(c) FROM %I.property_whatsapp_configs c
+             WHERE c.welcome_template_ar NOT LIKE ''%%بيانات وطريقة تسجيل الدخول%%''',
+            schema_record.schema_name,
+            schema_record.schema_name
+          );
           EXECUTE format('
             UPDATE %I.property_whatsapp_configs
             SET welcome_template_ar = %L,
@@ -1184,6 +1271,10 @@ We wish you a safe trip and a pleasant stay! ✨';`,
           );
         END IF;
       END LOOP;
+
+      INSERT INTO public.data_migrations_applied (name)
+      VALUES ('property_whatsapp_configs.portal_login_instructions')
+      ON CONFLICT (name) DO NOTHING;
     END $$;`,
   },
   {

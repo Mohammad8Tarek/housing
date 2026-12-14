@@ -35,7 +35,12 @@ export const PLATFORM_SCHEMAS = [
   "neon_auth",
 ];
 
-async function runForAllTenants(query: string): Promise<number> {
+async function runForAllTenants(
+  query: string,
+  onFailure?: (schema: string, message: string) => void,
+  // First pass: don't log, the failure is retried (and logged) at the end.
+  quiet = false,
+): Promise<number> {
   const client = await pool.connect();
   try {
     // Pooled clients may carry a tenant search_path left by a previous raw
@@ -70,9 +75,12 @@ async function runForAllTenants(query: string): Promise<number> {
           !err?.message?.includes("duplicate key") &&
           !err?.message?.includes("cannot be dropped")
         ) {
-          console.warn(
-            `[migrations] tenant ${prop.id} (${prop.schema_name}): ${err?.message}`,
-          );
+          if (!quiet) {
+            console.warn(
+              `[migrations] tenant ${prop.schema_name}: ${err?.message}`,
+            );
+          }
+          onFailure?.(prop.schema_name, err?.message ?? String(err));
         }
       }
     }
@@ -92,18 +100,23 @@ async function runForAllTenants(query: string): Promise<number> {
 // generous timeout and never races it against the slow backfills below.
 export async function runSchemaMigrations(): Promise<void> {
   console.info("[migrations] Running startup migrations...");
+  const isExpected = (msg: string | undefined) =>
+    !!msg && (msg.includes("already exists") || msg.includes("duplicate key"));
+
+  // A migration can fail only because one listed after it creates what it
+  // needs (on a database that is many versions behind, or a fresh one).
+  // Those are collected and tried once more after the full pass, so an
+  // older server comes up complete on its FIRST start, not its second.
+  const failedPublic: (typeof MIGRATIONS)[number][] = [];
+  const failedTenant: (typeof TENANT_MIGRATIONS)[number][] = [];
+
   let ok = 0;
   for (const m of MIGRATIONS) {
     try {
       await pool.query(m.q);
       ok++;
     } catch (err: any) {
-      if (
-        !err?.message?.includes("already exists") &&
-        !err?.message?.includes("duplicate key")
-      ) {
-        console.warn(`[migrations] ${m.name}: ${err?.message}`);
-      }
+      if (!isExpected(err?.message)) failedPublic.push(m);
     }
   }
   console.info(
@@ -113,18 +126,58 @@ export async function runSchemaMigrations(): Promise<void> {
   console.info("[migrations] Running tenant schema migrations...");
   let tOk = 0;
   for (const m of TENANT_MIGRATIONS) {
+    let anyFailed = false;
     try {
       const sqlToRun = m.q || (m as any).query;
-      const count = await runForAllTenants(sqlToRun);
+      const count = await runForAllTenants(
+        sqlToRun,
+        () => {
+          anyFailed = true;
+        },
+        true,
+      );
       tOk += count;
       console.info(`[migrations] ${m.name}: applied to ${count} tenants`);
     } catch (err: any) {
-      console.warn(`[migrations] ${m.name}: ${err?.message}`);
+      anyFailed = true;
     }
+    if (anyFailed) failedTenant.push(m);
   }
   console.info(
     `[migrations] Tenant migrations done — ${tOk} total tenant-applications.`,
   );
+
+  // Second try for the ones that failed, now that everything else is in
+  // place. Every migration is idempotent, so running one again is safe.
+  const stillFailing: string[] = [];
+  for (const m of failedPublic) {
+    try {
+      await pool.query(m.q);
+    } catch (err: any) {
+      if (!isExpected(err?.message)) {
+        console.warn(`[migrations] ${m.name}: ${err?.message}`);
+        stillFailing.push(m.name);
+      }
+    }
+  }
+  for (const m of failedTenant) {
+    try {
+      await runForAllTenants(m.q || (m as any).query, (schema) =>
+        stillFailing.push(`${m.name} (${schema})`),
+      );
+    } catch (err: any) {
+      console.warn(`[migrations] ${m.name}: ${err?.message}`);
+      stillFailing.push(m.name);
+    }
+  }
+
+  if (stillFailing.length === 0) {
+    console.info("[migrations] All startup migrations OK.");
+  } else {
+    console.warn(
+      `[migrations] ${stillFailing.length} startup migration(s) failed and will be retried on the next start: ${stillFailing.join(", ")}`,
+    );
+  }
 }
 
 // Best-effort data hygiene that runs AFTER the schema is in place. These loop
