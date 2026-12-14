@@ -52,7 +52,12 @@ router.post(
 
         // Lock the request row
         const lockRes = await client.query(
-          "SELECT id, status, current_step_order, request_number, property_id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
+          // The auto-create of the guest hosting after the final signature
+          // reads the visit hotel, host, dates and room from this row.
+          `SELECT id, status, current_step_order, request_number, property_id,
+                  visit_hotel_id, clock_number, family_members_count,
+                  from_date, to_date, remarks, assigned_room_id
+             FROM public.hosting_requests WHERE id = $1 FOR UPDATE`,
           [requestId],
         );
         if (lockRes.rows.length === 0) {
