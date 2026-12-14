@@ -2,9 +2,25 @@
 // "Checked In" whose check-out date has passed but that hold no bed (no
 // In-House stay). They are not stays, so they are not table rows, but they
 // must not be hidden: someone has to check the guest out or re-house them.
+import { useState } from "react";
 import { Link } from "wouter";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, LogOut } from "lucide-react";
+import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
+import { customFetch } from "@workspace/api-client-react";
 import { formatDate } from "@/lib/date-utils";
+import { usePermission } from "@/hooks/use-permission";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export type StaleReservation = {
   id: number;
@@ -24,7 +40,50 @@ export function StaleReservationsNotice({
   ar: boolean;
   items?: StaleReservation[] | null;
 }) {
+  const { can } = usePermission();
+  const queryClient = useQueryClient();
+  const [closing, setClosing] = useState<StaleReservation | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canClose =
+    can("reservations", "checkout") || can("reservations", "edit");
+
   if (!items || items.length === 0) return null;
+
+  // Closes the reservation through the same checkout as the Reservations
+  // screen (PATCH /reservations/:id/checkout). The stay is already gone, so the
+  // server only marks the reservation COMPLETED; the room is not touched. The
+  // check-out date sent is the reservation's own planned date, the day the
+  // guest left, not today.
+  const confirmClose = async () => {
+    if (!closing) return;
+    setBusy(true);
+    try {
+      await customFetch(`/api/reservations/${closing.id}/checkout`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(closing.checkOutDate
+            ? { checkOutDate: closing.checkOutDate }
+            : {}),
+          reason: "Guest left, reservation closed from In-House review",
+        }),
+      });
+      toast.success(ar ? "تم إغلاق الحجز" : "Reservation closed");
+      setClosing(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/assignments"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reservations"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+    } catch (e: any) {
+      toast.error(
+        e?.data?.error ||
+          e?.message ||
+          (ar ? "تعذر إغلاق الحجز" : "Could not close the reservation"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div
       role="alert"
@@ -59,6 +118,18 @@ export function StaleReservationsNotice({
                   {formatDate(r.checkInDate, "—")} →{" "}
                   {formatDate(r.checkOutDate, "—")}
                 </span>
+                {canClose && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 shrink-0 px-2 text-[11px]"
+                    onClick={() => setClosing(r)}
+                  >
+                    <LogOut className="w-3 h-3 me-1" />
+                    {ar ? "غادر" : "Left"}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -70,6 +141,43 @@ export function StaleReservationsNotice({
           </Link>
         </div>
       </div>
+
+      <AlertDialog
+        open={!!closing}
+        onOpenChange={(open) => {
+          if (!open && !busy) setClosing(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {ar
+                ? "إغلاق الحجز لأن النزيل غادر؟"
+                : "Close the reservation: guest left?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {closing &&
+                (ar
+                  ? `حجز ${`${closing.firstName} ${closing.lastName}`.trim() || `#${closing.id}`} (غرفة ${closing.roomNumber || "—"}) سيصبح "منتهي" بتاريخ خروج ${formatDate(closing.checkOutDate, "—")}. الغرفة والسرير لن يتغيرا لأنهما فارغان بالفعل.`
+                  : `${`${closing.firstName} ${closing.lastName}`.trim() || `#${closing.id}`}'s reservation (room ${closing.roomNumber || "—"}) becomes Completed with check-out ${formatDate(closing.checkOutDate, "—")}. The room and bed are not changed, they are already free.`)}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>
+              {ar ? "إلغاء" : "Cancel"}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmClose();
+              }}
+            >
+              {ar ? "إغلاق الحجز" : "Close reservation"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
