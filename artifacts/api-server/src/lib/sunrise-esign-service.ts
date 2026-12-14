@@ -59,6 +59,42 @@ const hotelIdCache = new Map<string, number>();
 
 const DEFAULT_BASE_URL = "https://signature-backend.sunrise-resorts.com/api";
 
+/** Thrown when the property has no usable Sunrise e-Signature source. */
+export class EsignNotConfiguredError extends Error {
+  constructor() {
+    super(
+      "الربط مع Sunrise e-Signature غير مهيأ لهذا الفندق / Sunrise e-Signature is not configured for this property",
+    );
+    this.name = "EsignNotConfiguredError";
+  }
+}
+
+export const ESIGN_FETCH_TIMEOUT_MS = 20_000;
+
+/** Normalised base URL used for cache keys and saved-config comparisons. */
+export function normalizeEsignBaseUrl(baseUrl?: string | null): string {
+  return (String(baseUrl || "").trim() || DEFAULT_BASE_URL)
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
+interface EsignFetchOptions {
+  /** Refuse redirects (used when testing a caller-supplied server). */
+  noRedirect?: boolean;
+}
+
+function esignFetch(
+  url: string,
+  init: RequestInit,
+  opts: EsignFetchOptions = {},
+): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    redirect: opts.noRedirect ? "error" : "follow",
+    signal: AbortSignal.timeout(ESIGN_FETCH_TIMEOUT_MS),
+  });
+}
+
 /**
  * Load ALL Sunrise e-Signature configs for a property (multi-source support).
  * Backward-compatible: converts old single-object format to array automatically.
@@ -67,21 +103,16 @@ export async function getEsignConfigs(
   propertyId?: number | null,
 ): Promise<SunriseEsignConfig[]> {
   try {
+    if (!propertyId) return [];
     const client = await pool.connect();
     try {
-      let res;
-      if (propertyId) {
-        res = await client.query(
-          "SELECT esign_config FROM public.hr_sync_config WHERE property_id = $1 LIMIT 1",
-          [propertyId],
-        );
-      }
-      if (!res || res.rows.length === 0 || !res.rows[0]?.esign_config) {
-        res = await client.query(
-          "SELECT esign_config FROM public.hr_sync_config WHERE esign_config IS NOT NULL AND esign_config != '{}'::jsonb ORDER BY id ASC LIMIT 1",
-        );
-      }
-      if (res && res.rows.length > 0 && res.rows[0]?.esign_config) {
+      // Strictly property-scoped: a property without its own e-sign config
+      // gets none (never another property's credentials).
+      const res = await client.query(
+        "SELECT esign_config FROM public.hr_sync_config WHERE property_id = $1 LIMIT 1",
+        [propertyId],
+      );
+      if (res.rows.length > 0 && res.rows[0]?.esign_config) {
         const raw = res.rows[0].esign_config;
         // Backward compat: old format was single object, new format is array
         if (Array.isArray(raw)) {
@@ -143,9 +174,15 @@ export async function fetchEmployeeFromAllSources(
   const active = configs.filter(
     (c) => c.isActive !== false && c.username && c.password,
   );
+  if (active.length === 0) throw new EsignNotConfiguredError();
   for (const cfg of active) {
     try {
-      const emp = await fetchEmployeeByCode(cfg, clockNo);
+      const emp = await fetchEmployeeByCode(
+        cfg,
+        clockNo,
+        undefined,
+        propertyId,
+      );
       if (emp) {
         return { employee: emp, sourceId: cfg.id || "default" };
       }
@@ -165,6 +202,7 @@ export async function fetchEmployeeFromAllSources(
 export async function authenticateEsign(
   config: SunriseEsignConfig,
   forceRefresh = false,
+  fetchOpts: EsignFetchOptions = {},
 ): Promise<string> {
   const baseUrl = (config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const username = (config.username || "").trim();
@@ -188,14 +226,18 @@ export async function authenticateEsign(
   }
 
   const loginUrl = `${baseUrl}/login`;
-  const res = await fetch(loginUrl, {
-    method: "POST",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
+  const res = await esignFetch(
+    loginUrl,
+    {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ email: username, password }),
     },
-    body: JSON.stringify({ email: username, password }),
-  });
+    fetchOpts,
+  );
 
   const body = (await res.json().catch(() => ({}))) as any;
 
@@ -226,6 +268,7 @@ export async function resolveHotelId(
   config: SunriseEsignConfig,
   token: string,
   hotelCodeOverride?: string,
+  fetchOpts: EsignFetchOptions = {},
 ): Promise<{ id: number; name: string; code: string }> {
   const baseUrl = (config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const hotelCode = (hotelCodeOverride || config.hotelCode || "")
@@ -246,13 +289,17 @@ export async function resolveHotelId(
   }
 
   const url = `${baseUrl}/hotels/getbycode/${encodeURIComponent(hotelCode)}`;
-  const res = await fetch(url, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-      Authorization: `Bearer ${token}`,
+  const res = await esignFetch(
+    url,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${token}`,
+      },
     },
-  });
+    fetchOpts,
+  );
 
   const body = (await res.json().catch(() => ({}))) as any;
 
@@ -475,6 +522,7 @@ export async function fetchEmployeeByCode(
   config: SunriseEsignConfig,
   clockNo: string | number,
   hotelCodeOverride?: string,
+  propertyId?: number | null,
 ): Promise<NormalizedEsignEmployee | null> {
   const cleanCode = String(clockNo).trim();
   if (!cleanCode) return null;
@@ -485,7 +533,7 @@ export async function fetchEmployeeByCode(
   let hotel = await resolveHotelId(config, token, hotelCodeOverride);
   const url = `${baseUrl}/hotels/getEmploye/${hotel.id}/${encodeURIComponent(cleanCode)}`;
 
-  let res = await fetch(url, {
+  let res = await esignFetch(url, {
     method: "GET",
     headers: {
       Accept: "application/json",
@@ -497,7 +545,7 @@ export async function fetchEmployeeByCode(
   if (res.status === 401) {
     token = await authenticateEsign(config, true);
     hotel = await resolveHotelId(config, token, hotelCodeOverride);
-    res = await fetch(
+    res = await esignFetch(
       `${baseUrl}/hotels/getEmploye/${hotel.id}/${encodeURIComponent(cleanCode)}`,
       {
         method: "GET",
@@ -523,33 +571,27 @@ export async function fetchEmployeeByCode(
 
   const normalized = normalizeEsignRecord(body.data, hotel, config);
 
-  // If National ID is not provided by e-Sign API, check if it was previously saved in any property
-  if (!normalized.nationalId) {
+  // If National ID is not provided by e-Sign API, reuse the one already saved
+  // on this property's profile with the same clock number. Only the calling
+  // property is searched: other properties' records are not read here.
+  if (!normalized.nationalId && propertyId) {
     try {
-      const client = await pool.connect();
-      try {
-        const propsRes = await client.query(
-          "SELECT id FROM public.properties ORDER BY id ASC",
-        );
-        for (const p of propsRes.rows) {
-          try {
-            const found = await withTenant(p.id, async (tenantDb) => {
-              return await tenantDb
-                .select({ nationalId: profilesTable.nationalId })
-                .from(profilesTable)
-                .where(eq(profilesTable.profileId, cleanCode))
-                .limit(1);
-            });
-            if (found?.[0]?.nationalId && found[0].nationalId !== cleanCode) {
-              normalized.nationalId = found[0].nationalId;
-              break;
-            }
-          } catch {}
-        }
-      } finally {
-        client.release();
+      const found = await withTenant(propertyId, async (tenantDb) => {
+        return await tenantDb
+          .select({ nationalId: profilesTable.nationalId })
+          .from(profilesTable)
+          .where(eq(profilesTable.profileId, cleanCode))
+          .limit(1);
+      });
+      if (found?.[0]?.nationalId && found[0].nationalId !== cleanCode) {
+        normalized.nationalId = found[0].nationalId;
       }
-    } catch {}
+    } catch (err) {
+      logger.warn(
+        { err },
+        "[SunriseEsignService] National ID lookup on this property failed",
+      );
+    }
   }
 
   return normalized;
@@ -566,8 +608,11 @@ export async function testEsignConnection(config: SunriseEsignConfig): Promise<{
   hotelCode?: string;
   user?: any;
 }> {
-  const token = await authenticateEsign(config, true);
-  const hotel = await resolveHotelId(config, token);
+  // Testing may target a caller-supplied server: no redirects, bounded time.
+  const token = await authenticateEsign(config, true, { noRedirect: true });
+  const hotel = await resolveHotelId(config, token, undefined, {
+    noRedirect: true,
+  });
 
   return {
     success: true,

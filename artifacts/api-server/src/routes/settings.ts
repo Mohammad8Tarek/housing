@@ -302,30 +302,54 @@ router.post(
         });
       }
 
-      let resolvedPass = smtpPass;
-      if (!resolvedPass || resolvedPass === "••••••••") {
+      const MASK = "••••••••";
+      const norm = (v: unknown) =>
+        v === undefined || v === null ? "" : String(v).trim().toLowerCase();
+      const portOf = (v: unknown, fallback: number) =>
+        v === undefined || v === null || v === "" ? fallback : Number(v);
+
+      // The test connects to the host the caller sends. Never fall back to
+      // environment secrets here, and reuse the saved password only when the
+      // test targets exactly the saved server and account; otherwise a caller
+      // could have the saved password sent to a host of their choosing.
+      const effectiveHost = smtpHost || savedSettings?.smtpHost || "";
+      const effectiveUser = smtpUser || savedSettings?.smtpUser || "";
+      const savedPort = portOf(savedSettings?.smtpPort, 587);
+      const effectivePort = portOf(smtpPort, savedPort);
+      const matchesSaved =
+        Boolean(savedSettings?.smtpHost) &&
+        norm(effectiveHost) === norm(savedSettings?.smtpHost) &&
+        effectivePort === savedPort &&
+        norm(effectiveUser) === norm(savedSettings?.smtpUser);
+
+      let resolvedPass: string | undefined = smtpPass;
+      if (!resolvedPass || resolvedPass === MASK) {
         resolvedPass =
-          savedSettings?.smtpPass ||
-          process.env.SMTP_PASS ||
-          process.env.SMTP_PASSWORD;
+          matchesSaved && savedSettings?.smtpPass
+            ? String(savedSettings.smtpPass)
+            : undefined;
+        if (!resolvedPass) {
+          res.status(400).json({
+            error:
+              "اكتب كلمة مرور البريد لاختبار خادم أو حساب مختلف عن المحفوظ / Enter the SMTP password to test a server or account other than the saved one",
+          });
+          return;
+        }
       }
 
       const config = {
-        smtpHost: smtpHost || savedSettings?.smtpHost || process.env.SMTP_HOST,
-        smtpPort: smtpPort
-          ? Number(smtpPort)
-          : savedSettings?.smtpPort
-            ? Number(savedSettings.smtpPort)
-            : Number(process.env.SMTP_PORT || 587),
+        smtpHost: effectiveHost,
+        smtpPort: effectivePort,
         smtpSecure:
           smtpSecure !== undefined
             ? Boolean(smtpSecure)
-            : savedSettings?.smtpSecure !== undefined
+            : savedSettings?.smtpSecure !== undefined &&
+                savedSettings?.smtpSecure !== null
               ? Boolean(savedSettings.smtpSecure)
               : undefined,
-        smtpUser: smtpUser || savedSettings?.smtpUser || process.env.SMTP_USER,
+        smtpUser: effectiveUser,
         smtpPass: resolvedPass,
-        smtpFrom: smtpFrom || savedSettings?.smtpFrom || process.env.SMTP_FROM,
+        smtpFrom: smtpFrom || savedSettings?.smtpFrom || undefined,
       };
 
       if (!config.smtpHost || !config.smtpUser || !config.smtpPass) {
@@ -345,16 +369,22 @@ router.post(
           messageId: result.messageId,
         });
       } else {
+        // The detailed SMTP error is logged by sendTestEmail. Only a test of
+        // the saved server gets the categorised reason; for any other host
+        // the response stays generic so the endpoint cannot probe hosts.
         res.status(400).json({
           success: false,
           error:
-            result.error ||
-            "فشل إرسال البريد التجريبي / Failed to send test email",
+            matchesSaved && result.error
+              ? result.error
+              : "فشل إرسال البريد التجريبي — راجع بيانات الخادم والحساب / Failed to send test email — check the SMTP server and account settings",
         });
       }
     } catch (err: any) {
       logger.error({ err }, "[settings/email/test] Error");
-      res.status(500).json({ error: err?.message || "Internal server error" });
+      res.status(500).json({
+        error: "فشل إرسال البريد التجريبي / Failed to send test email",
+      });
     }
   },
 );
