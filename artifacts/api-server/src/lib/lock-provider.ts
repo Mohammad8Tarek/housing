@@ -26,12 +26,12 @@
 import * as net from "net";
 import { pool } from "@workspace/db";
 import { logger } from "./logger.js";
-import { resolveCardDeparture } from "./lock-card-expiry.js";
 import {
   issueCardViaHotek,
   checkoutViaHotek,
   getHotekStatus,
 } from "./pms-server.js";
+import { resolveCardDeparture } from "./lock-card-expiry.js";
 
 export type LockProtocol = "fidelio" | "onity";
 
