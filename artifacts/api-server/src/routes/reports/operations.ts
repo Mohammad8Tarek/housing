@@ -23,6 +23,7 @@ import {
 import { getTenantId } from "../../lib/request-utils.js";
 import { reportPropertyCondition } from "../../lib/report-property-scope.js";
 import { withTableFallback } from "../../lib/with-table-fallback.js";
+import { filterSensitive } from "../../lib/sensitive-fields.js";
 
 const router: Router = Router();
 
@@ -383,7 +384,8 @@ router.get(
         [],
       );
 
-      res.json({ success: true, data: result });
+      // National ID / phone only for profiles.view_sensitive.
+      res.json({ success: true, data: filterSensitive(result, req) });
     } catch (err) {
       next(err);
     }
@@ -464,13 +466,15 @@ router.get(
                 .where(whereClause);
 
               totalCount = countRes.count;
-              data = await tenantDb
+              const profileRows = await tenantDb
                 .select()
                 .from(profilesTable)
                 .where(whereClause)
                 .limit(limit)
                 .offset(offset)
                 .orderBy(desc(profilesTable.createdAt));
+              // Same masking as the profile list (profiles.view_sensitive).
+              data = filterSensitive(profileRows, req);
             } else if (tab === "assignments") {
               let conditions: any[] = [];
               if (search) {

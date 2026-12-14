@@ -15,6 +15,7 @@ import { withTableFallback } from "../lib/with-table-fallback.js";
 import { getTenantId } from "../lib/request-utils.js";
 import { validate } from "../middlewares/validate.js";
 import { IdParams } from "../validation/schemas.js";
+import { filterSensitive } from "../lib/sensitive-fields.js";
 
 const router: Router = Router();
 
@@ -344,7 +345,8 @@ router.get(
         }));
       });
 
-      return res.json(result);
+      // National ID only for profiles.view_sensitive.
+      return res.json(filterSensitive(result, req));
     } catch (err) {
       return next(err);
     }

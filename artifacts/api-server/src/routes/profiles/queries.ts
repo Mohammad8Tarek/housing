@@ -452,32 +452,38 @@ router.get(
           .orderBy(asc(profilesTable.id)); // deterministic order for the Excel import duplicate check
       });
 
+      // Sensitive identifiers (national ID, phone, address) are masked for
+      // users without profiles.view_sensitive, like the profile list; the
+      // import still matches on them server-side (POST /profiles/bulk).
       res.json({
-        profiles: rows.map((r) => ({
-          id: r.id,
-          profileId: r.profileId?.trim() || "",
-          nationalId: r.nationalId?.trim() || "",
-          phone: r.phone?.trim() || "",
-          firstName: r.firstName || "",
-          lastName: r.lastName || "",
-          thirdName: r.thirdName || "",
-          fourthName: r.fourthName || "",
-          department: r.department || "",
-          jobTitle: r.jobTitle || "",
-          level: r.level || "",
-          nationality: r.nationality || "",
-          gender: r.gender || "M",
-          employmentType: r.employmentType || "INTERNAL",
-          companyName: r.companyName || "",
-          email: r.email || "",
-          emergencyContact: r.emergencyContact || "",
-          dateOfBirth: r.dateOfBirth || "",
-          hireDate: r.hireDate || "",
-          contractEndDate: r.contractEndDate || "",
-          address: r.address || "",
-          status: r.status || "UNASSIGNED",
-          name: [r.firstName, r.lastName].filter(Boolean).join(" ").trim(),
-        })),
+        profiles: filterSensitive(
+          rows.map((r) => ({
+            id: r.id,
+            profileId: r.profileId?.trim() || "",
+            nationalId: r.nationalId?.trim() || "",
+            phone: r.phone?.trim() || "",
+            firstName: r.firstName || "",
+            lastName: r.lastName || "",
+            thirdName: r.thirdName || "",
+            fourthName: r.fourthName || "",
+            department: r.department || "",
+            jobTitle: r.jobTitle || "",
+            level: r.level || "",
+            nationality: r.nationality || "",
+            gender: r.gender || "M",
+            employmentType: r.employmentType || "INTERNAL",
+            companyName: r.companyName || "",
+            email: r.email || "",
+            emergencyContact: r.emergencyContact || "",
+            dateOfBirth: r.dateOfBirth || "",
+            hireDate: r.hireDate || "",
+            contractEndDate: r.contractEndDate || "",
+            address: r.address || "",
+            status: r.status || "UNASSIGNED",
+            name: [r.firstName, r.lastName].filter(Boolean).join(" ").trim(),
+          })),
+          req,
+        ),
       });
     } catch (err: any) {
       res.status(500).json({

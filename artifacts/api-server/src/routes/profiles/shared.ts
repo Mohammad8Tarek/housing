@@ -1,7 +1,6 @@
 // Helpers shared by the profiles route modules.
 import { withTenant, profilesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { hasPermission } from "../../middlewares/permissions.js";
 import { findProfileAcrossAllProperties } from "../../lib/cross-property-service.js";
 
 export const MAX_PROFILE_LIST_ROWS = Number(
@@ -30,37 +29,9 @@ export async function resolveProfileTenant(
   return await findProfileAcrossAllProperties(profileId);
 }
 
-// Fields considered personally identifiable / sensitive
-const SENSITIVE_FIELDS = [
-  "nationalId",
-  "national_id",
-  "phone",
-  "address",
-  "idImage",
-  "id_image",
-  "photoUrl",
-  "photo_url",
-];
-
-export function filterSensitive(
-  records: Record<string, any> | Record<string, any>[],
-  req: any,
-): Record<string, any> | Record<string, any>[] {
-  const authUser = (req as any).authUser;
-  const canView =
-    authUser && hasPermission(authUser, "profiles", "view_sensitive");
-  if (canView) return records;
-
-  const mask = (obj: Record<string, any>) => {
-    const out = { ...obj };
-    for (const field of SENSITIVE_FIELDS) {
-      if (field in out && out[field]) out[field] = "***";
-    }
-    return out;
-  };
-
-  return Array.isArray(records) ? records.map(mask) : mask(records);
-}
+// Masks the personally identifiable fields (see lib/sensitive-fields.ts) for
+// users without profiles.view_sensitive.
+export { filterSensitive } from "../../lib/sensitive-fields.js";
 
 export const MAX_PHOTO_DATA_LENGTH = Number(
   process.env["PROFILE_PHOTO_MAX_DATA_LENGTH"] ?? 3 * 1024 * 1024,
