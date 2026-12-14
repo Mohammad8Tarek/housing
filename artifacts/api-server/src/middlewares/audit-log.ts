@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { logActivity, AUDIT_SELF_LOGGED } from "../lib/activity-logger.js";
+import { redactSensitive, redactUrlQuery } from "../lib/redact-sensitive.js";
 
 const MUTATING = new Set(["POST", "PATCH", "PUT", "DELETE"]);
 
@@ -16,39 +17,9 @@ const SKIP_PATTERNS = [
   /^\/api\/auth(\/|$)/,
 ];
 
-function sanitize(obj: any, depth = 0): any {
-  if (depth > 6 || obj == null) return obj;
-  if (typeof obj !== "object") return obj;
-  if (Array.isArray(obj)) {
-    return obj.slice(0, 30).map((item) => sanitize(item, depth + 1));
-  }
-
-  const SENSITIVE_KEYS = new Set([
-    "password",
-    "passwordhash",
-    "token",
-    "secret",
-    "newpassword",
-    "currentpassword",
-    "passphrase",
-    "refreshtoken",
-    "apikey",
-    "authorization",
-    "cookie",
-  ]);
-
-  const clean: Record<string, any> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (SENSITIVE_KEYS.has(k.toLowerCase())) {
-      clean[k] = "[REDACTED]";
-    } else if (typeof v === "object" && v !== null) {
-      clean[k] = sanitize(v, depth + 1);
-    } else {
-      clean[k] = v;
-    }
-  }
-  return clean;
-}
+// Recursive, case-insensitive pattern redaction (smtpPass, otp, pin,
+// nationalId, apiKey, ...) — see lib/redact-sensitive.ts.
+const sanitize = (obj: unknown): any => redactSensitive(obj);
 
 function extractPropertyId(req: Request, resBody: any): number | null {
   const candidates = [
@@ -323,9 +294,9 @@ export function auditLogMiddleware(
           summary: analysis.summary,
           ...(roomNum ? { roomNumber: roomNum } : {}),
           method: req.method,
-          endpoint: req.originalUrl || req.url,
-          params: req.params,
-          query: req.query,
+          endpoint: redactUrlQuery(req.originalUrl || req.url),
+          params: sanitize(req.params),
+          query: sanitize(req.query),
           requestPayload: sanitizedReqBody,
           responsePayload: sanitizedResBody,
           changedFields:

@@ -52,8 +52,8 @@
     "user": "hr_reader",
     "password": "YOUR_PASSWORD",
     "port": 1433,
-    "encrypt": false,
-    "trust_server_certificate": true,
+    "encrypt": true,
+    "trust_server_certificate": false,
     "query": "SELECT EmployeeNo, FirstName, LastName, Email, Mobile, Department, JobTitle, Nationality, NationalId, Gender, Status, HireDate FROM HR_Employees WHERE Status = 'Active'",
     "field_map": {
       "employeeId": "EmployeeNo",

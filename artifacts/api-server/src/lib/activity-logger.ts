@@ -1,4 +1,5 @@
 import { logger } from "./logger.js";
+import { redactSensitive } from "./redact-sensitive.js";
 import { db, activityLogsTable } from "@workspace/db";
 import { auditQueue } from "@workspace/queue";
 import type { Request } from "express";
@@ -123,7 +124,8 @@ function prepareLogRecord(opts: ActivityLogOptions): {
   if (opts.details) {
     if (typeof opts.details === "object") {
       try {
-        detailsValue = JSON.stringify(opts.details);
+        // Secrets and personal identifiers never reach activity_logs.
+        detailsValue = JSON.stringify(redactSensitive(opts.details, 0, 10));
       } catch {
         detailsValue = String(opts.details);
       }

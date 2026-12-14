@@ -23,7 +23,8 @@ export interface SendOtpEmailParams {
 export interface SendEmailResult {
   success: boolean;
   messageId?: string;
-  mode: "smtp" | "console";
+  /** "console" = non-production with no SMTP (nothing sent); "none" = not sent. */
+  mode: "smtp" | "console" | "none";
   error?: string;
 }
 
@@ -310,7 +311,8 @@ function escapeHtml(text: string): string {
 
 /**
  * Sends the OTP reset email to the recipient.
- * Falls back to console output if SMTP is not configured or fails in development.
+ * Never logs the code. Without SMTP it fails in production; outside
+ * production it reports success without sending (mode "console").
  */
 export async function sendOtpEmail({
   toEmail,
@@ -328,17 +330,21 @@ export async function sendOtpEmail({
         ? "دقيقتين"
         : `${minutes} دقائق`;
 
+  // The OTP code itself is never written to the logs.
   if (!isConfigured) {
-    logger.info("\n" + "=".repeat(65));
-    logger.info(
-      "📨 [AUTH OTP SIMULATION] (SMTP not configured in environment or settings)",
+    if (process.env.NODE_ENV === "production") {
+      logger.error(
+        "[AUTH OTP] SMTP is not configured — password-reset OTP email was not sent",
+      );
+      return {
+        success: false,
+        mode: "none",
+        error: "SMTP is not configured",
+      };
+    }
+    logger.warn(
+      `[AUTH OTP] SMTP is not configured — OTP email not sent (non-production; valid ${expiresInSeconds}s)`,
     );
-    logger.info(`👤 Recipient : ${recipientName} <${toEmail}>`);
-    logger.info(`🔑 OTP Code  : >>> ${otpCode} <<<`);
-    logger.info(
-      `⏱️ Validity  : ${expiresInSeconds} seconds (${minutes} minutes)`,
-    );
-    logger.info("=".repeat(65) + "\n");
     return { success: true, mode: "console" };
   }
 
@@ -367,14 +373,7 @@ export async function sendOtpEmail({
       { err },
       `[AUTH OTP ERROR] Failed to send email via SMTP to ${toEmail}`,
     );
-    logger.info("\n" + "=".repeat(65));
-    logger.info(
-      "⚠️ [AUTH OTP FALLBACK] (Failed to send via SMTP, code logged for recovery)",
-    );
-    logger.info(`👤 Recipient : ${recipientName} <${toEmail}>`);
-    logger.info(`🔑 OTP Code  : >>> ${otpCode} <<<`);
-    logger.info("=".repeat(65) + "\n");
-    return { success: true, mode: "console", error: err?.message };
+    return { success: false, mode: "smtp", error: describeSmtpError(err) };
   }
 }
 

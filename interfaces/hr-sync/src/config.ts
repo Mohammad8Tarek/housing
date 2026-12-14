@@ -33,8 +33,10 @@ export interface SqlServerConfig {
   user: string;
   password: string;
   port: number;
-  encrypt: boolean;
-  trust_server_certificate: boolean;
+  /** Encrypt the connection (default true). Set false only for a server without TLS. */
+  encrypt?: boolean;
+  /** Skip certificate verification (default false). Set true for a self-signed cert. */
+  trust_server_certificate?: boolean;
   query: string;
   field_map: Record<string, string>;
 }

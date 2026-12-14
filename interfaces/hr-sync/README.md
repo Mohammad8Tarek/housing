@@ -105,5 +105,5 @@ In your `config.json`, the `field_map` section maps Housing field names → your
 - **`config.json not found`** → Make sure `config.json` is in the same folder as the `.exe`
 - **`Housing API error: 401`** → Check your `api_key` in config
 - **`Housing API error: 404`** → Check your `url` — should point to the Housing server
-- **SQL Server connection failed** → Check firewall, credentials, and `trust_server_certificate: true`
+- **SQL Server connection failed** → Check firewall and credentials. The connection is encrypted and the server certificate is verified by default. For a server with a self-signed certificate set `"trust_server_certificate": true`; for an on-prem server without TLS set `"encrypt": false` (or the env vars `HR_SYNC_SQL_TRUST_SERVER_CERT=true` / `HR_SYNC_SQL_ENCRYPT=false`). Both lower the connection's protection, so use them only on a trusted network
 - **CSV: columns not matching** → Check `field_map` — the right side must match your actual column headers
