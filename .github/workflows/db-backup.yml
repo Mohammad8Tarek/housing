@@ -1,9 +1,10 @@
 name: DB Backup
 
 on:
-  schedule:
-    # 03:00 Africa/Cairo (UTC+2, Egypt has no DST) = 01:00 UTC, nightly
-    - cron: "0 1 * * *"
+  # The nightly schedule (03:00 Cairo, cron "0 1 * * *") is switched off: every
+  # scheduled run failed because the BACKUP_DATABASE_URL secret is not set.
+  # To turn it back on, set the secret and restore the schedule trigger.
+  # Manual runs (Actions -> DB Backup -> Run workflow) still work.
   workflow_dispatch:
     inputs:
       property_id:
@@ -65,7 +66,7 @@ jobs:
         run: |
           # Tenant tables have FKs into public.*, so a single-schema dump cannot
           # live-restore into an empty scratch database. Verify the archive
-          # reads back and holds the property schema's objects; the nightly
+          # reads back and holds the property schema's objects; a
           # full backup still live-tests restorability of every schema.
           pg_restore --list staff-housing.dump | head -40
           pg_restore --list staff-housing.dump | grep -q "TABLE DATA" && echo "archive integrity OK"
