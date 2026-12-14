@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 import { dataUriToBlob } from "@/components/ui/document-preview-modal";
+import { dataUriMime, openInNewTab, safeMediaSrc } from "@/lib/safe-url";
 
 interface ImageLightboxProps {
   src: string | null;
@@ -29,42 +30,41 @@ export function ImageLightbox({
   const [rotation, setRotation] = useState(0);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
 
-  const isImage = src
-    ? src.startsWith("data:image/") ||
-      /\.(png|jpg|jpeg|gif|webp|svg|bmp)(\?|$)/i.test(src)
+  // Only http(s)/blob:/same-origin URLs and PDF / raster-image data URIs are
+  // ever shown or opened; anything else (javascript:, data:text/html, SVG...)
+  // is treated as no source at all.
+  const safeSrc = safeMediaSrc(src);
+  const dataMime = safeSrc ? dataUriMime(safeSrc) : null;
+
+  const isImage = safeSrc
+    ? dataMime
+      ? dataMime.startsWith("image/")
+      : /\.(png|jpg|jpeg|gif|webp|svg|bmp)(\?|$)/i.test(safeSrc)
     : false;
 
-  const isPdf = src
-    ? src.startsWith("data:application/pdf") || /\.pdf(\?|$)/i.test(src)
+  const isPdf = safeSrc
+    ? dataMime
+      ? dataMime === "application/pdf"
+      : /\.pdf(\?|$)/i.test(safeSrc)
     : false;
 
   useEffect(() => {
     let cleanupUrl: string | null = null;
-    if (!src) {
-      if (blobUrl) {
-        URL.revokeObjectURL(blobUrl);
-        setBlobUrl(null);
-      }
+    if (!safeSrc) {
+      setBlobUrl(null);
       return;
     }
 
-    if (src.startsWith("blob:") || src.startsWith("http")) {
-      setBlobUrl(src);
+    if (!dataMime) {
+      setBlobUrl(safeSrc);
       return;
     }
 
-    if (src.startsWith("data:")) {
-      const mime = isPdf
-        ? "application/pdf"
-        : isImage
-          ? "image/jpeg"
-          : "application/octet-stream";
-      const blob = dataUriToBlob(src, mime);
-      if (blob.size > 0) {
-        const url = URL.createObjectURL(blob);
-        setBlobUrl(url);
-        cleanupUrl = url;
-      }
+    const blob = dataUriToBlob(safeSrc, dataMime);
+    if (blob.size > 0) {
+      const url = URL.createObjectURL(blob);
+      setBlobUrl(url);
+      cleanupUrl = url;
     }
 
     return () => {
@@ -72,7 +72,7 @@ export function ImageLightbox({
         URL.revokeObjectURL(cleanupUrl);
       }
     };
-  }, [src, isPdf, isImage]);
+  }, [safeSrc, dataMime]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -99,31 +99,19 @@ export function ImageLightbox({
   }, [src]);
 
   const handleDownload = () => {
-    if (!src) return;
+    if (!blobUrl) return;
     const a = document.createElement("a");
-    a.href = blobUrl || src;
+    a.href = blobUrl;
     a.download = fileName || (isPdf ? "document.pdf" : "image.jpg");
+    a.rel = "noopener";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   };
 
   const handleOpenNewTab = () => {
-    if (blobUrl) {
-      window.open(blobUrl, "_blank");
-    } else if (src) {
-      if (src.startsWith("data:")) {
-        const blob = dataUriToBlob(
-          src,
-          isPdf ? "application/pdf" : "application/octet-stream",
-        );
-        const url = URL.createObjectURL(blob);
-        window.open(url, "_blank");
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-      } else {
-        window.open(src, "_blank");
-      }
-    }
+    // blobUrl is a blob typed as PDF/raster image, or a vetted http(s) URL.
+    if (blobUrl) openInNewTab(blobUrl);
   };
 
   return (
@@ -232,7 +220,7 @@ export function ImageLightbox({
               <img
                 loading="lazy"
                 decoding="async"
-                src={blobUrl || src || ""}
+                src={blobUrl || undefined}
                 alt={alt}
                 draggable={false}
                 className="rounded-lg shadow-2xl object-contain transition-transform duration-200"
@@ -246,7 +234,7 @@ export function ImageLightbox({
           ) : isPdf ? (
             <div className="w-full max-w-4xl h-[82vh] rounded-xl overflow-hidden shadow-2xl bg-card pointer-events-auto border border-white/10 flex flex-col">
               <iframe
-                src={`${blobUrl || src}#toolbar=1`}
+                src={blobUrl ? `${blobUrl}#toolbar=1` : undefined}
                 title={fileName || "PDF Viewer"}
                 className="w-full h-full border-0 bg-background"
               />

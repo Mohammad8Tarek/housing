@@ -4,6 +4,10 @@
  */
 import { z } from "zod";
 import {
+  IMAGE_REFERENCE_ERROR,
+  isSafeImageReference,
+} from "../lib/upload-validation.js";
+import {
   zId,
   zOptionalId,
   zText,
@@ -633,7 +637,9 @@ export const UpdateMaintenanceTicketBody = z.object({
   description: o(bText(5000)),
   notes: o(bText(20000)),
   problemType: o(bText(100)),
-  photoUrl: o(bDataUrl),
+  photoUrl: o(
+    bDataUrl.refine(isSafeImageReference, { message: IMAGE_REFERENCE_ERROR }),
+  ),
   workerId: o(bId),
   assignedTo: o(bId),
   startedAt: bDateInput,

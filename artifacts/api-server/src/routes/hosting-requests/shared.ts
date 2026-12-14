@@ -241,6 +241,30 @@ export function canAccessProperty(
   return userPropertyIds.includes(requestPropertyId);
 }
 
+/**
+ * The hotel ids a create/edit body points at (home hotel and visit residence)
+ * that the user may not access. Empty when all are allowed.
+ */
+export function inaccessibleHotelIds(
+  user: ReturnType<typeof su>,
+  ids: Array<number | null | undefined>,
+): number[] {
+  return ids
+    .filter((id): id is number => id != null && Number(id) > 0)
+    .map(Number)
+    .filter(
+      (id) =>
+        !canAccessProperty(
+          id,
+          (user.propertyIds ?? []).map(Number),
+          user.isSystemAdmin,
+        ),
+    );
+}
+
+export const HOTEL_ACCESS_DENIED_MESSAGE =
+  "لا يمكنك إنشاء أو تعديل طلب استضافة لفندق ليس لديك صلاحية عليه / You cannot create or edit a hosting request for a hotel you cannot access";
+
 export function userMatchesApprovalRole(
   user: ReturnType<typeof su>,
   requiredRole: string,

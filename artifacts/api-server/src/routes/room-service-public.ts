@@ -17,6 +17,12 @@ import { logActivity } from "../lib/activity-logger.js";
 import { validate } from "../middlewares/validate.js";
 import { CommonListQuery } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
+import {
+  IMAGE_MIME_TYPES,
+  MAX_PUBLIC_PHOTO_BYTES,
+  PUBLIC_PHOTO_ERROR,
+  parseBase64DataUri,
+} from "../lib/upload-validation.js";
 
 const router: Router = Router();
 
@@ -136,7 +142,25 @@ const RoomRequestSchema = z.object({
   priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
   reporterName: z.string().optional().default(""),
   reporterPhone: z.string().optional().default(""),
-  photoUrl: z.string().optional().nullable(),
+  // Unauthenticated upload: only an inline PNG/JPEG/WEBP photo within the
+  // size limit the page enforces; staff later open it in the admin UI.
+  photoUrl: z
+    .string()
+    .optional()
+    .nullable()
+    .transform((v, ctx) => {
+      if (!v) return null;
+      const parsed = parseBase64DataUri(
+        v,
+        IMAGE_MIME_TYPES,
+        MAX_PUBLIC_PHOTO_BYTES,
+      );
+      if (!parsed.ok) {
+        ctx.addIssue({ code: "custom", message: PUBLIC_PHOTO_ERROR });
+        return z.NEVER;
+      }
+      return parsed.dataUri;
+    }),
   preferredTime: z.string().optional().nullable(),
 });
 

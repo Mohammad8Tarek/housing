@@ -688,7 +688,7 @@ export const buildAnalyticsReportHtml = async (
       <hr class="gold-line" />
       <h1 class="rep-title">${isAr ? "تقرير التحليلات والإحصائيات الشاملة لسكن العاملين" : "Executive Housing Analytics & Performance Insights"}</h1>
       <div class="rep-sub">
-        ${isAr ? "الفرع:" : "Property:"} <strong>${escapeHtml(propName || (isAr ? "كافة الفروع" : "All Properties"))}</strong> ${propAddress ? `(${propAddress})` : ""} · ${isAr ? "تاريخ الإصدار:" : "Date:"} ${escapeHtml(today)} · ${isAr ? "صفحة 1 من 2" : "Page 1 of 2"}
+        ${isAr ? "الفرع:" : "Property:"} <strong>${escapeHtml(propName || (isAr ? "كافة الفروع" : "All Properties"))}</strong> ${propAddress ? `(${escapeHtml(propAddress)})` : ""} · ${isAr ? "تاريخ الإصدار:" : "Date:"} ${escapeHtml(today)} · ${isAr ? "صفحة 1 من 2" : "Page 1 of 2"}
       </div>
 
       <!-- 8 KPI CARDS -->

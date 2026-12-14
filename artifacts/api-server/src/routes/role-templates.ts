@@ -254,6 +254,15 @@ router.post(
         return;
       }
       const { templateId, preview } = req.body;
+      // Linking a template rewrites the permission list: a non-root user may
+      // not do that to their own account.
+      if (!preview && !isRootUser(actor) && Number(actor?.id) === target.id) {
+        res.status(403).json({
+          error: "لا يمكنك تعديل صلاحياتك بنفسك",
+          errorEn: "You cannot change your own permissions",
+        });
+        return;
+      }
 
       if (templateId === null) {
         if (!preview) {

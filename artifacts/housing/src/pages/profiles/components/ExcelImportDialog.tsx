@@ -27,6 +27,9 @@ import {
 } from "lucide-react";
 import { loadXlsx } from "@/lib/lazy-xlsx";
 
+/** Value the API returns for sensitive fields the user may not see. */
+const MASKED_VALUE = "***";
+
 const MAX_PROFILE_IMPORT_FILE_SIZE = 25 * 1024 * 1024;
 const PROFILE_IMPORT_EXTENSIONS = [".xlsx", ".xls"];
 
@@ -183,7 +186,8 @@ export function ExcelImportDialog({
     const byNationalId = new Map<string, any>();
     for (const r of existingProfiles) {
       if (r.profileId) byProfileId.set(r.profileId.trim().toLowerCase(), r);
-      if (r.nationalId) byNationalId.set(r.nationalId.trim(), r);
+      if (r.nationalId && r.nationalId !== MASKED_VALUE)
+        byNationalId.set(r.nationalId.trim(), r);
     }
     return { byProfileId, byNationalId };
   }, [existingProfiles]);
@@ -831,6 +835,9 @@ export function ExcelImportDialog({
             extVal !== undefined && extVal !== null
               ? String(extVal).trim()
               : "";
+          // "***": a sensitive field hidden from this user; it can't be
+          // compared here (the server still applies the update).
+          if (ext === MASKED_VALUE) return;
           if (inc && inc !== "—" && inc !== ext) {
             diffs.push({
               field,
@@ -995,7 +1002,11 @@ export function ExcelImportDialog({
           existing.address,
         );
 
-        if (nid && nid !== existing.nationalId) {
+        if (
+          nid &&
+          existing.nationalId !== MASKED_VALUE &&
+          nid !== existing.nationalId
+        ) {
           diffs.push({
             field: "nationalId",
             labelAr: "الرقم القومي",

@@ -48,7 +48,7 @@ export function renderDocumentsCard(
           ref={idFileRef}
           type="file"
           multiple
-          accept="image/*,.pdf"
+          accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
           className="hidden"
           onChange={handleIdImageUpload}
         />

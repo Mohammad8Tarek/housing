@@ -1,5 +1,9 @@
 // Helpers shared by the portal-data route modules.
 import { z } from "zod";
+import {
+  IMAGE_REFERENCE_ERROR,
+  isSafeImageReference,
+} from "../../lib/upload-validation.js";
 
 export const CreateMaintenanceSchema = z.object({
   category: z
@@ -10,8 +14,15 @@ export const CreateMaintenanceSchema = z.object({
     .string()
     .min(5, "Please describe the issue (min 5 characters)"),
   priority: z.enum(["low", "medium", "high"]).default("medium"),
-  photoUrl: z.string().optional(),
-  photoUrls: z.array(z.string()).max(6).optional(),
+  // Raster image uploads or http(s) links only: the admin UI opens these.
+  photoUrl: z
+    .string()
+    .refine(isSafeImageReference, IMAGE_REFERENCE_ERROR)
+    .optional(),
+  photoUrls: z
+    .array(z.string().refine(isSafeImageReference, IMAGE_REFERENCE_ERROR))
+    .max(6)
+    .optional(),
 });
 
 export const RateMaintenanceSchema = z.object({

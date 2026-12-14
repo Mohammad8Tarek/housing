@@ -25,6 +25,10 @@ import {
 } from "../../validation/schemas.js";
 import { getTenantId } from "../../lib/request-utils.js";
 import { withTableFallback } from "../../lib/with-table-fallback.js";
+import {
+  canViewSensitive,
+  maskSensitiveDeep,
+} from "../../lib/sensitive-fields.js";
 import { logger } from "../../lib/logger.js";
 
 const router: Router = Router();
@@ -223,6 +227,9 @@ router.post(
         sortOrder = "asc",
         fetchAll = false,
       } = req.body;
+      // National ID / phone / address (and guest / companion ID numbers) are
+      // masked, and not searchable, without profiles.view_sensitive.
+      const showSensitive = canViewSensitive(req);
 
       const result = await withTableFallback(
         async () => {
@@ -366,8 +373,7 @@ router.post(
                       r.firstNameAr,
                       r.lastNameAr,
                       r.employeeId,
-                      r.nationalId,
-                      r.phone,
+                      ...(showSensitive ? [r.nationalId, r.phone] : []),
                       r.roomNumber,
                       r.buildingName,
                       r.department,
@@ -515,8 +521,7 @@ router.post(
                       p.firstNameAr,
                       p.lastNameAr,
                       p.profileId,
-                      p.nationalId,
-                      p.phone,
+                      ...(showSensitive ? [p.nationalId, p.phone] : []),
                       p.department,
                       p.jobTitle,
                       p.companyName,
@@ -734,7 +739,7 @@ router.post(
                       occDepts,
                       occJobs,
                       occIds,
-                      occPhones,
+                      showSensitive ? occPhones : "",
                     ]
                       .filter(Boolean)
                       .join(" ")
@@ -947,8 +952,9 @@ router.post(
                       r.profileCode,
                       r.department,
                       r.jobTitle,
-                      r.guestPhone,
-                      r.guestIdCardNumber,
+                      ...(showSensitive
+                        ? [r.guestPhone, r.guestIdCardNumber]
+                        : []),
                       r.roomNumber,
                       r.buildingName,
                       r.status,
@@ -1180,7 +1186,7 @@ router.post(
                       r.employeeId,
                       r.department,
                       r.jobTitle,
-                      r.phone,
+                      showSensitive ? r.phone : "",
                       r.status,
                     ]
                       .filter(Boolean)
@@ -1296,7 +1302,7 @@ router.post(
                       comp?.name,
                       hostName,
                       r.employeeId,
-                      comp?.idNumber,
+                      showSensitive ? comp?.idNumber : "",
                       comp?.relation,
                       r.roomNumber,
                       r.buildingName,
@@ -1383,7 +1389,11 @@ router.post(
         },
       );
 
-      res.json(result);
+      res.json(
+        showSensitive
+          ? result
+          : { ...result, data: maskSensitiveDeep(result.data) },
+      );
     } catch (err) {
       next(err);
     }

@@ -17,6 +17,14 @@ import {
   File,
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
+import {
+  dataUriMime,
+  documentPreviewMime,
+  openInNewTab,
+  pickPreviewMime,
+  safeNavigableUrl,
+  safePreviewMime,
+} from "@/lib/safe-url";
 
 export interface PreviewableDocument {
   fileName: string;
@@ -31,8 +39,22 @@ interface DocumentPreviewModalProps {
   onClose: () => void;
 }
 
+function base64ToBytes(base64: string): Uint8Array {
+  const byteCharacters = atob(base64);
+  const bytes = new Uint8Array(byteCharacters.length);
+  for (let i = 0; i < byteCharacters.length; i++) {
+    bytes[i] = byteCharacters.charCodeAt(i);
+  }
+  return bytes;
+}
+
+const hasUrlScheme = (v: string) => /^[a-z][a-z0-9+.-]*:/i.test(v.trim());
+
 /**
- * Converts a base64 Data URI or raw base64 string to a native browser Blob
+ * Converts a base64 Data URI or raw base64 string to a native browser Blob.
+ * The Blob's type is never taken blindly from the data: only PDF and common
+ * raster image types are kept, anything else (HTML, SVG, ...) becomes
+ * application/octet-stream so the browser downloads it instead of running it.
  */
 export function dataUriToBlob(
   dataUri: string,
@@ -44,24 +66,18 @@ export function dataUriToBlob(
     }
 
     if (!dataUri.startsWith("data:")) {
-      const byteCharacters = atob(dataUri);
-      const byteNumbers = new Uint8Array(byteCharacters.length);
-      for (let i = 0; i < byteCharacters.length; i++) {
-        byteNumbers[i] = byteCharacters.charCodeAt(i);
-      }
-      return new Blob([byteNumbers], { type: defaultMime });
+      return new Blob([base64ToBytes(dataUri) as BlobPart], {
+        type: safePreviewMime(defaultMime),
+      });
     }
 
-    const parts = dataUri.split(",");
-    const mimeMatch = parts[0].match(/:(.*?);/);
-    const mime = mimeMatch ? mimeMatch[1] : defaultMime;
-    const base64Data = parts[1] || "";
-    const byteCharacters = atob(base64Data);
-    const byteNumbers = new Uint8Array(byteCharacters.length);
-    for (let i = 0; i < byteCharacters.length; i++) {
-      byteNumbers[i] = byteCharacters.charCodeAt(i);
-    }
-    return new Blob([byteNumbers], { type: mime });
+    const comma = dataUri.indexOf(",");
+    const header = dataUri.slice(0, comma < 0 ? undefined : comma);
+    if (!/;base64$/i.test(header)) return new Blob([]);
+    const mime = pickPreviewMime(dataUriMime(dataUri), defaultMime);
+    return new Blob([base64ToBytes(dataUri.slice(comma + 1)) as BlobPart], {
+      type: mime,
+    });
   } catch (err) {
     console.error("Failed to parse document data to Blob", err);
     return new Blob([]);
@@ -69,33 +85,40 @@ export function dataUriToBlob(
 }
 
 /**
- * Robust document download handler
+ * Robust document download handler. Always downloads (never navigates), and
+ * only follows http(s)/blob: links.
  */
 export function downloadDocument(doc: PreviewableDocument) {
   if (!doc.fileData) return;
 
   try {
-    let url = doc.fileData;
+    let url: string | null;
     let shouldRevoke = false;
 
-    if (doc.fileData.startsWith("data:")) {
-      const blob = dataUriToBlob(
-        doc.fileData,
-        doc.fileType || "application/octet-stream",
+    if (doc.fileData.startsWith("data:") || !hasUrlScheme(doc.fileData)) {
+      const blob = dataUriToBlob(doc.fileData, "application/octet-stream");
+      if (blob.size === 0) return;
+      // Download as an opaque binary: the file keeps its name/extension.
+      url = URL.createObjectURL(
+        new Blob([blob], { type: "application/octet-stream" }),
       );
-      url = URL.createObjectURL(blob);
       shouldRevoke = true;
+    } else {
+      url = safeNavigableUrl(doc.fileData);
     }
+    if (!url) return;
 
     const link = document.createElement("a");
     link.href = url;
     link.download = doc.fileName || "document";
+    link.rel = "noopener";
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
     if (shouldRevoke) {
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const toRevoke = url;
+      setTimeout(() => URL.revokeObjectURL(toRevoke), 1500);
     }
   } catch (err) {
     console.error("Download failed", err);
@@ -113,30 +136,20 @@ export function DocumentPreviewModal({
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
 
   // Determine file type and extension
+  // Only PDF and common raster images are ever rendered; the type comes from
+  // the data itself (see documentPreviewMime), never from an untrusted label.
   const { isImage, isPdf, ext, mime } = useMemo(() => {
     if (!doc) return { isImage: false, isPdf: false, ext: "", mime: "" };
 
     const name = (doc.fileName || "").toLowerCase();
     const extension = name.split(".").pop() || "";
-    const rawData = doc.fileData || "";
-    const rawType = (doc.fileType || "").toLowerCase();
-
-    const imageExts = ["jpg", "jpeg", "png", "webp", "gif", "svg", "bmp"];
-    const detectedIsImage =
-      rawData.startsWith("data:image") ||
-      rawType.startsWith("image/") ||
-      imageExts.includes(extension);
-
-    const detectedIsPdf =
-      rawData.startsWith("data:application/pdf") ||
-      rawType === "application/pdf" ||
-      extension === "pdf";
+    const safeMime = documentPreviewMime(doc);
 
     return {
-      isImage: detectedIsImage,
-      isPdf: detectedIsPdf,
+      isImage: safeMime.startsWith("image/"),
+      isPdf: safeMime === "application/pdf",
       ext: extension,
-      mime: rawType,
+      mime: safeMime,
     };
   }, [doc]);
 
@@ -150,18 +163,16 @@ export function DocumentPreviewModal({
       return;
     }
 
-    if (doc.fileData.startsWith("blob:") || doc.fileData.startsWith("http")) {
-      setBlobUrl(doc.fileData);
+    if (hasUrlScheme(doc.fileData) && !doc.fileData.startsWith("data:")) {
+      setBlobUrl(safeNavigableUrl(doc.fileData));
       return;
     }
 
-    if (doc.fileData.startsWith("data:")) {
-      const defaultMime = isPdf
-        ? "application/pdf"
-        : isImage
-          ? "image/jpeg"
-          : "application/octet-stream";
-      const blob = dataUriToBlob(doc.fileData, defaultMime);
+    if (isPdf || isImage) {
+      // Re-type the bytes with the vetted MIME so the blob can only ever be
+      // shown by the image decoder or the PDF viewer.
+      const raw = dataUriToBlob(doc.fileData, mime);
+      const blob = new Blob([raw], { type: mime });
       if (blob.size > 0) {
         const url = URL.createObjectURL(blob);
         setBlobUrl(url);
@@ -173,19 +184,13 @@ export function DocumentPreviewModal({
     }
 
     return undefined;
-  }, [isOpen, doc, isPdf, isImage]);
+  }, [isOpen, doc, isPdf, isImage, mime]);
 
   if (!doc) return null;
 
   const handleOpenNewTab = () => {
-    if (blobUrl) {
-      window.open(blobUrl, "_blank");
-    } else if (doc.fileData) {
-      const blob = dataUriToBlob(doc.fileData, doc.fileType);
-      const url = URL.createObjectURL(blob);
-      window.open(url, "_blank");
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    }
+    // blobUrl is either a blob we typed as PDF/image or a vetted http(s) URL.
+    if (blobUrl && (isPdf || isImage)) openInNewTab(blobUrl);
   };
 
   const handlePrint = () => {
@@ -280,7 +285,7 @@ export function DocumentPreviewModal({
               <img
                 loading="lazy"
                 decoding="async"
-                src={blobUrl || doc.fileData}
+                src={blobUrl || undefined}
                 alt={doc.fileName}
                 className="max-h-[72vh] max-w-full object-contain rounded-lg shadow-sm"
               />

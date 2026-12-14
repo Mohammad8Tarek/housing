@@ -28,6 +28,10 @@ import {
 import { broadcastToProperty } from "../../lib/websocket.js";
 import { roomStatusAfterDeparture } from "../../lib/room-status.js";
 import { enrichProfileBilingual } from "../../lib/bilingual-translator.js";
+import {
+  sanitizeProfileDocuments,
+  type ProfileDocumentRow,
+} from "../../lib/upload-validation.js";
 import { resolveProfileTenant, normalizePhotoData } from "./shared.js";
 import { shrinkImageDataUrl } from "../../lib/image-resize.js";
 import { validate } from "../../middlewares/validate.js";
@@ -156,6 +160,39 @@ router.patch(
       }
     }
 
+    // Documents are validated up front (allowed types + size) so a bad file
+    // rejects the whole update before anything is written. Documents already
+    // stored for this profile are resent unchanged by the UI and kept as is.
+    let idDocuments: ProfileDocumentRow[] | undefined;
+    const rawDocuments = (parsed.data as any).idDocuments;
+    if (rawDocuments !== undefined && rawDocuments !== null) {
+      const storedDocs = await withTenant(propertyId, (tenantDb) =>
+        tenantDb
+          .select({
+            fileName: profileDocumentsTable.fileName,
+            fileType: profileDocumentsTable.fileType,
+            fileData: profileDocumentsTable.fileData,
+          })
+          .from(profileDocumentsTable)
+          .where(eq(profileDocumentsTable.profileId, params.data.id)),
+      );
+      const checked = sanitizeProfileDocuments(
+        rawDocuments,
+        storedDocs.map((d) => ({
+          fileName: d.fileName ?? "",
+          fileType: d.fileType ?? "",
+          fileData: d.fileData ?? "",
+        })),
+      );
+      if (!checked.ok) {
+        res
+          .status(400)
+          .json({ error: checked.error, code: "INVALID_DOCUMENT" });
+        return;
+      }
+      idDocuments = checked.docs;
+    }
+
     const { previous, updated } = await withTenant(
       propertyId,
       async (tenantDb) => {
@@ -165,8 +202,6 @@ router.patch(
           .where(eq(profilesTable.id, params.data.id))
           .limit(1);
         if (!existing) return { previous: null, updated: null };
-
-        const { idDocuments } = parsed.data as any;
 
         const allowedProfileColumns = [
           "profileId",
@@ -289,14 +324,10 @@ router.patch(
           await tenantDb
             .delete(profileDocumentsTable)
             .where(eq(profileDocumentsTable.profileId, params.data.id));
-          const validDocs = idDocuments
-            .filter((doc: any) => doc && (doc.fileData || doc.fileName))
-            .map((doc: any) => ({
-              profileId: params.data.id,
-              fileName: doc.fileName || "document",
-              fileType: doc.fileType || "application/octet-stream",
-              fileData: doc.fileData || "",
-            }));
+          const validDocs = idDocuments.map((doc) => ({
+            profileId: params.data.id,
+            ...doc,
+          }));
           if (validDocs.length > 0) {
             await tenantDb.insert(profileDocumentsTable).values(validDocs);
           }

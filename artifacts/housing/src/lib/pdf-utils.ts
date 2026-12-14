@@ -736,7 +736,7 @@ async function generateArabicHousingLetterPdf(
     </div>
     <hr class="gold" />
     <h1>خطاب تسكين</h1>
-    ${resolvedPropAr ? `<div class="sub">الفرع: ${escapeHtml(resolvedPropAr)}${propAddress ? ` — ${propAddress}` : ""}</div>` : ""}
+    ${resolvedPropAr ? `<div class="sub">الفرع: ${escapeHtml(resolvedPropAr)}${propAddress ? ` — ${escapeHtml(propAddress)}` : ""}</div>` : ""}
     <hr class="gray" />
 
     <table>

@@ -8,6 +8,8 @@ import {
   su,
   resolveRequestId,
   canAccessProperty,
+  inaccessibleHotelIds,
+  HOTEL_ACCESS_DENIED_MESSAGE,
 } from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
@@ -44,7 +46,7 @@ router.put(
         await client.query("BEGIN");
 
         const lockRes = await client.query(
-          "SELECT id, status, property_id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
+          "SELECT id, status, property_id, hotel_id, visit_hotel_id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
           [requestId],
         );
         if (lockRes.rows.length === 0) {
@@ -71,6 +73,23 @@ router.put(
             success: false,
             message: "Request not found or access denied",
           });
+          return;
+        }
+
+        // A changed home hotel / visit residence must be one this user may
+        // access (values already on the request are left as they are).
+        const current = lockRes.rows[0];
+        const changedHotels = [
+          body.hotelId !== Number(current.hotel_id) ? body.hotelId : null,
+          body.visitHotelId !== Number(current.visit_hotel_id)
+            ? body.visitHotelId
+            : null,
+        ];
+        if (inaccessibleHotelIds(user, changedHotels).length > 0) {
+          await client.query("ROLLBACK");
+          res
+            .status(403)
+            .json({ success: false, message: HOTEL_ACCESS_DENIED_MESSAGE });
           return;
         }
 

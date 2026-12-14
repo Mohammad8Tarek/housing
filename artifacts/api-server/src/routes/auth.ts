@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { revokeUserSessions } from "../lib/session-revoke.js";
+import { invalidateAuthUserCache } from "../middlewares/permissions.js";
 import { decryptSecret, matchRecoveryCode, verifyTotp } from "../lib/mfa.js";
 import { Router, type Request, type Response } from "express";
 import crypto from "node:crypto";
@@ -685,6 +686,7 @@ router.post(
 
     // Sign out every other session of this user (keep this one).
     await revokeUserSessions(req, userId, req.sessionID);
+    invalidateAuthUserCache(userId);
 
     // Clear passwordExpired flag from session
     const session = req.session as any;
@@ -1008,7 +1010,6 @@ router.post(
       expiresInSeconds: TTL_SECONDS,
       cooldownSeconds: nextCooldownSeconds,
       resendCount,
-      debugOtp: process.env.NODE_ENV !== "production" ? otpCode : undefined,
     });
   },
 );
@@ -1240,6 +1241,11 @@ router.post(
     await db
       .delete(userPasswordResetOtpsTable)
       .where(eq(userPasswordResetOtpsTable.id, otpRecord.id));
+
+    // The password was reset because it may be known to someone else: end
+    // every existing session of the account and drop its cached auth data.
+    await revokeUserSessions(req, user.id);
+    invalidateAuthUserCache(user.id);
 
     // Log security event
     await logActivity({

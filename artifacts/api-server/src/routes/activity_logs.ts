@@ -7,6 +7,11 @@ import { getTenantId } from "../lib/request-utils.js";
 import { validate } from "../middlewares/validate.js";
 import { CommonListQuery } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
+import {
+  activityLogDeletePredicate,
+  activityLogLoginPredicate,
+  activityLogSearchCondition,
+} from "../lib/activity-log-conditions.js";
 
 const router: Router = Router();
 
@@ -110,9 +115,8 @@ router.get(
         }
 
         if (searchFilter && searchFilter.trim()) {
-          const searchPattern = `%${searchFilter.trim()}%`;
           conditions.push(
-            sql`${activityLogsTable.username} ILIKE ${searchPattern} OR ${activityLogsTable.action} ILIKE ${searchPattern} OR ${activityLogsTable.details}::text ILIKE ${searchPattern} OR ${activityLogsTable.ipAddress} ILIKE ${searchPattern} OR ${activityLogsTable.entityType} ILIKE ${searchPattern} OR ${activityLogsTable.userRole} ILIKE ${searchPattern}`,
+            activityLogSearchCondition(activityLogsTable, searchFilter.trim()),
           );
         }
 
@@ -420,9 +424,8 @@ router.get(
         base.push(eq(activityLogsTable.entityId, entityIdFilter));
       }
       if (searchFilter && searchFilter.trim()) {
-        const searchPattern = `%${searchFilter.trim()}%`;
         base.push(
-          sql`${activityLogsTable.username} ILIKE ${searchPattern} OR ${activityLogsTable.action} ILIKE ${searchPattern} OR ${activityLogsTable.details}::text ILIKE ${searchPattern} OR ${activityLogsTable.ipAddress} ILIKE ${searchPattern} OR ${activityLogsTable.entityType} ILIKE ${searchPattern} OR ${activityLogsTable.userRole} ILIKE ${searchPattern}`,
+          activityLogSearchCondition(activityLogsTable, searchFilter.trim()),
         );
       }
       if (dateFrom) {
@@ -441,11 +444,11 @@ router.get(
       // the page's stat cards show real totals.
       const loginsWhere = and(
         ...base,
-        sql`UPPER(${activityLogsTable.actionType}) = 'LOGIN' OR UPPER(${activityLogsTable.action}) = 'LOGIN'`,
+        activityLogLoginPredicate(activityLogsTable),
       );
       const deletionsWhere = and(
         ...base,
-        sql`UPPER(${activityLogsTable.actionType}) = 'DELETE' OR UPPER(${activityLogsTable.action}) LIKE '%DELETE%'`,
+        activityLogDeletePredicate(activityLogsTable),
       );
       // One definition of "security event", used everywhere so the numbers are
       // consistent: an alert-level severity, OR the SECURITY category (login

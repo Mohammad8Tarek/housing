@@ -21,6 +21,10 @@ import { getTenantId } from "../../lib/request-utils.js";
 import { isDirtyRoomStatus } from "../../lib/room-status.js";
 import { safeCount, safeSelect, statusEq } from "./shared.js";
 import { logger } from "../../lib/logger.js";
+import {
+  canViewSensitive,
+  maskSensitiveRecord,
+} from "../../lib/sensitive-fields.js";
 
 const router: Router = Router();
 
@@ -677,6 +681,8 @@ router.get(
           ]);
 
         const profileMap = new Map<number, any>();
+        // National ID / phone / address only for profiles.view_sensitive.
+        const showSensitive = canViewSensitive(req);
         for (const p of profiles) {
           const fullName =
             `${p.firstName || ""} ${p.lastName || ""}`.trim() ||
@@ -685,7 +691,7 @@ router.get(
             `Staff #${p.profileId || p.id}`;
           const fullNameAr =
             `${(p as any).firstNameAr || ""} ${(p as any).lastNameAr || ""}`.trim();
-          profileMap.set(p.id, {
+          const entry = {
             id: p.id,
             profileId: p.profileId || (p as any).code || String(p.id),
             fullName,
@@ -703,7 +709,11 @@ router.get(
             address: (p as any).address || "",
             companyName: (p as any).companyName || "",
             employeeNumber: p.profileId || (p as any).code || String(p.id),
-          });
+          };
+          profileMap.set(
+            p.id,
+            showSensitive ? entry : maskSensitiveRecord(entry),
+          );
         }
 
         // Map active assignments by roomId
