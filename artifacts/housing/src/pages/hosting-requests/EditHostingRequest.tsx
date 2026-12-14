@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLanguage } from "@/context/LanguageContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -33,11 +33,25 @@ type ProfileResult = {
   accommodationFloor?: string | null;
 };
 
+// Values the "Family Members Included" dropdown offers. A saved value outside
+// this list is added as an extra option so the form still shows it.
+const FAMILY_MEMBERS_OPTIONS = [
+  { value: "Spouse", en: "Spouse", ar: "الزوج/الزوجة" },
+  { value: "Children", en: "Children", ar: "الأبناء" },
+  { value: "Parents", en: "Parents", ar: "الوالدين" },
+  {
+    value: "Spouse & Children",
+    en: "Spouse & Children",
+    ar: "الزوج/الزوجة والأبناء",
+  },
+];
+
 export default function EditHostingRequest() {
   const { language } = useLanguage();
   const ar = language === "ar";
   const [, setLocation] = useLocation();
   const { properties, activePropertyId } = useProperty();
+  const queryClient = useQueryClient();
 
   const [form, setForm] = useState({
     hotelId: "",
@@ -66,9 +80,29 @@ export default function EditHostingRequest() {
     enabled: !!requestId,
   });
 
+  const saved = requestRes?.data as
+    | {
+        id: number;
+        requestNumber?: string;
+        hotelId?: number | null;
+        hotelName?: string | null;
+        visitHotelId?: number | null;
+        visitHotelName?: string | null;
+        profileName?: string | null;
+        clockNumber?: string | null;
+        department?: string | null;
+        position?: string | null;
+        familyMembersIncluded?: string | null;
+      }
+    | undefined;
+
+  // Fill the form from the saved request once per request. Re-running this on
+  // every refetch (e.g. window refocus) would throw away the user's edits.
+  const initializedFor = useRef<number | null>(null);
   useEffect(() => {
-    if (requestRes?.data) {
+    if (requestRes?.data && initializedFor.current !== requestRes.data.id) {
       const r = requestRes.data;
+      initializedFor.current = r.id;
       setForm({
         hotelId: r.hotelId ? String(r.hotelId) : "",
         clockNumber: r.clockNumber ? String(r.clockNumber) : "",
@@ -105,17 +139,19 @@ export default function EditHostingRequest() {
     searchTimeoutRef.current = setTimeout(async () => {
       setIsSearchingEmp(true);
       try {
-        const propId = form.hotelId || activePropertyId || "";
+        // The profile lives in the request's home hotel.
+        const propId = form.hotelId || saved?.hotelId || activePropertyId || "";
         const resp = await fetch(
           `/api/profiles/search?q=${encodeURIComponent(form.clockNumber)}&propertyId=${propId}`,
         );
         const data = await resp.json();
         if (Array.isArray(data) && data.length > 0) {
-          // Find exact match or first result
+          // Only the profile with this exact clock number: a partial match
+          // (e.g. "1290" for "129") would show another employee's data.
           const exact = data.find(
             (e) => String(e.profileId) === String(form.clockNumber),
           );
-          setProfile(exact || data[0]);
+          setProfile(exact || null);
         } else {
           setProfile(null);
         }
@@ -129,7 +165,7 @@ export default function EditHostingRequest() {
     return () => {
       if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
     };
-  }, [form.clockNumber, form.hotelId, activePropertyId]);
+  }, [form.clockNumber, form.hotelId, saved?.hotelId, activePropertyId]);
 
   const updateField = (field: string, value: any) => {
     setForm((prev) => {
@@ -165,24 +201,26 @@ export default function EditHostingRequest() {
             : undefined,
           numberOfRooms: parseInt(form.numberOfRooms),
           familyMembersCount: parseInt(form.familyMembersCount),
+          // Left out when empty: the server then keeps the saved value.
           familyMembersIncluded: form.familyMembersIncluded || undefined,
           fromDate: form.fromDate,
           toDate: form.toDate,
           consumedDays: form.consumedDays,
-          remarks: form.remarks || undefined,
+          // Always sent, so clearing the remarks ("") still clears them.
+          remarks: form.remarks,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Failed to create");
-      return data.data;
+      if (!res.ok) throw new Error(data.message || "Failed to update");
+      return data;
     },
-    onSuccess: (updated) => {
-      toast.success(
-        ar
-          ? `تم تحديث الطلب ${updated.request_number}`
-          : `Request ${updated.request_number} updated`,
-      );
-      setLocation(`/hosting-requests/${updated.request_number || updated.id}`);
+    onSuccess: () => {
+      // The PUT answers without the request, so name it from what we loaded.
+      const ref = saved?.requestNumber || requestId;
+      queryClient.invalidateQueries({ queryKey: ["/api/hosting-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["hosting-requests"] });
+      toast.success(ar ? `تم تحديث الطلب ${ref}` : `Request ${ref} updated`);
+      setLocation(`/hosting-requests/${ref}`);
     },
     onError: (err: Error) => {
       toast.error(err.message);
@@ -209,6 +247,45 @@ export default function EditHostingRequest() {
   };
 
   if (isLoadingRequest) return <FormSkeleton fields={8} className="m-4" />;
+
+  // Dropdown options that always include the saved value, so a hotel this
+  // user's property list lacks (or a legacy family value) still shows.
+  const propertyOptions = (id: string, savedName?: string | null) => {
+    const list = (properties ?? []).map((p) => ({ id: p.id, name: p.name }));
+    return id && !list.some((p) => String(p.id) === id)
+      ? [{ id: Number(id), name: savedName || `#${id}` }, ...list]
+      : list;
+  };
+  const hotelOptions = propertyOptions(form.hotelId, saved?.hotelName);
+  const visitHotelOptions = propertyOptions(
+    form.visitHotelId,
+    saved?.visitHotelName,
+  );
+  const familyOptions =
+    form.familyMembersIncluded &&
+    !FAMILY_MEMBERS_OPTIONS.some((o) => o.value === form.familyMembersIncluded)
+      ? [
+          {
+            value: form.familyMembersIncluded,
+            en: form.familyMembersIncluded,
+            ar: form.familyMembersIncluded,
+          },
+          ...FAMILY_MEMBERS_OPTIONS,
+        ]
+      : FAMILY_MEMBERS_OPTIONS;
+
+  // Radix reports "" when the value it was handed is not (yet) among its
+  // items; never let that wipe a saved value.
+  const onSelect = (field: string) => (v: string) => {
+    if (v) updateField(field, v);
+  };
+
+  // Profile block: the live profile when found, else what the request saved.
+  const shownName = profile
+    ? `${profile.firstName} ${profile.lastName}`
+    : saved?.profileName || "";
+  const shownDepartment = profile?.department || saved?.department || "";
+  const shownPosition = profile?.jobTitle || saved?.position || "";
 
   return (
     <div className="space-y-6 p-1">
@@ -243,17 +320,14 @@ export default function EditHostingRequest() {
           <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6">
             <div className="space-y-2">
               <Label>{ar ? "الفندق *" : "Hotel *"}</Label>
-              <Select
-                value={form.hotelId}
-                onValueChange={(v) => updateField("hotelId", v)}
-              >
+              <Select value={form.hotelId} onValueChange={onSelect("hotelId")}>
                 <SelectTrigger>
                   <SelectValue
                     placeholder={ar ? "اختر الفندق" : "Select Hotel"}
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {properties?.map((p) => (
+                  {hotelOptions.map((p) => (
                     <SelectItem key={p.id} value={String(p.id)}>
                       {p.name}
                     </SelectItem>
@@ -269,10 +343,13 @@ export default function EditHostingRequest() {
                   <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />
                 )}
               </Label>
+              {/* The server keeps the request's employee; editing it here
+                  would only show another profile's data. */}
               <Input
+                readOnly
+                className="bg-muted/50"
                 placeholder="12345"
                 value={form.clockNumber}
-                onChange={(e) => updateField("clockNumber", e.target.value)}
               />
             </div>
 
@@ -280,7 +357,7 @@ export default function EditHostingRequest() {
               <Label>{ar ? "فندق الزيارة *" : "Visit Hotel *"}</Label>
               <Select
                 value={form.visitHotelId}
-                onValueChange={(v) => updateField("visitHotelId", v)}
+                onValueChange={onSelect("visitHotelId")}
               >
                 <SelectTrigger>
                   <SelectValue
@@ -290,7 +367,7 @@ export default function EditHostingRequest() {
                   />
                 </SelectTrigger>
                 <SelectContent>
-                  {properties?.map((p) => (
+                  {visitHotelOptions.map((p) => (
                     <SelectItem key={p.id} value={String(p.id)}>
                       {p.name}
                     </SelectItem>
@@ -317,9 +394,7 @@ export default function EditHostingRequest() {
               <Input
                 readOnly
                 className="bg-muted/50"
-                value={
-                  profile ? `${profile.firstName} ${profile.lastName}` : ""
-                }
+                value={shownName}
                 placeholder={ar ? "الاسم" : "Name"}
               />
             </div>
@@ -328,7 +403,7 @@ export default function EditHostingRequest() {
               <Input
                 readOnly
                 className="bg-muted/50"
-                value={profile?.department || ""}
+                value={shownDepartment}
                 placeholder={ar ? "القسم" : "Department"}
               />
             </div>
@@ -337,7 +412,7 @@ export default function EditHostingRequest() {
               <Input
                 readOnly
                 className="bg-muted/50"
-                value={profile?.jobTitle || ""}
+                value={shownPosition}
                 placeholder={ar ? "المنصب" : "Position"}
               />
             </div>
@@ -419,24 +494,17 @@ export default function EditHostingRequest() {
                 </Label>
                 <Select
                   value={form.familyMembersIncluded}
-                  onValueChange={(v) => updateField("familyMembersIncluded", v)}
+                  onValueChange={onSelect("familyMembersIncluded")}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder={ar ? "اختر" : "Select"} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Spouse">
-                      {ar ? "الزوج/الزوجة" : "Spouse"}
-                    </SelectItem>
-                    <SelectItem value="Children">
-                      {ar ? "الأبناء" : "Children"}
-                    </SelectItem>
-                    <SelectItem value="Parents">
-                      {ar ? "الوالدين" : "Parents"}
-                    </SelectItem>
-                    <SelectItem value="Spouse & Children">
-                      {ar ? "الزوج/الزوجة والأبناء" : "Spouse & Children"}
-                    </SelectItem>
+                    {familyOptions.map((o) => (
+                      <SelectItem key={o.value} value={o.value}>
+                        {ar ? o.ar : o.en}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
