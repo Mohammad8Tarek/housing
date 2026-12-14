@@ -9,7 +9,6 @@ import {
   useCheckoutHosting,
   useDeleteHosting,
   useUpdateHosting,
-  useListRooms,
   getListHostingsQueryKey,
   useGetSettings,
 } from "@workspace/api-client-react";
@@ -166,25 +165,21 @@ export function useGuestHostingState() {
   }, [numericPropertyId, hostings]);
 
   const requestPropertyId = Number(searchPropertyId) || numericPropertyId;
-  const { data: _rData } = useListRooms(
+  // GET /rooms defaults to 25 per page; the room pickers and the room-number
+  // lookup need every room of the property, so load all pages.
+  const { data: _rData } = useAllRows(
+    "/api/rooms",
     { propertyId: numericPropertyId },
-    {
-      query: {
-        queryKey: ["listRooms", numericPropertyId],
-        enabled: !!numericPropertyId,
-      } as any,
-    },
+    { enabled: !!numericPropertyId },
   );
   const rooms: any[] = Array.isArray(_rData)
     ? _rData
     : ((_rData as any)?.data as any[]) || [];
-  const { data: _requestRoomsWrapper } = useListRooms(
+  const { data: _requestRoomsWrapper } = useAllRows(
+    "/api/rooms",
     { propertyId: requestPropertyId },
     {
-      query: {
-        queryKey: ["listRooms", requestPropertyId],
-        enabled: !!requestPropertyId && requestPropertyId !== numericPropertyId,
-      } as any,
+      enabled: !!requestPropertyId && requestPropertyId !== numericPropertyId,
     },
   );
   const requestRooms: any[] = Array.isArray(_requestRoomsWrapper)
@@ -322,6 +317,12 @@ export function useGuestHostingState() {
 
   const handleUpdate = () => {
     if (!editDialog.hosting) return;
+    // Only send the room when it changed: re-sending an unchanged room would
+    // re-run the occupancy check (and fail once someone else lives there).
+    const originalRoomId = editDialog.hosting.roomId
+      ? String(editDialog.hosting.roomId)
+      : "";
+    const roomChanged = editForm.roomId !== originalRoomId;
     updateMutation.mutate({
       id: editDialog.hosting.id,
       data: {
@@ -332,7 +333,9 @@ export function useGuestHostingState() {
           ? new Date(editForm.expectedTo).toISOString()
           : undefined,
         notes: editForm.notes,
-        roomId: editForm.roomId ? parseInt(editForm.roomId) : null,
+        ...(roomChanged
+          ? { roomId: editForm.roomId ? parseInt(editForm.roomId) : null }
+          : {}),
       },
     });
   };
@@ -612,15 +615,32 @@ export function useGuestHostingState() {
 
   const getHostProfile = (h: any) =>
     h.profile ?? profileMap[h.profileId] ?? null;
+  // When the host's profile no longer exists in this property, the API sends
+  // the name / clock number recorded on the hosting request (hostName,
+  // hostClockNumber); with neither, say the profile was deleted.
   const getHostName = (h: any) => {
     const emp = getHostProfile(h);
     const name = emp
       ? `${emp.firstName ?? ""} ${emp.lastName ?? ""}`.trim()
       : "";
-    return name || `#${h.profileId}`;
+    if (name) return name;
+    if (h.hostName) return String(h.hostName);
+    return ar ? "ملف محذوف" : "Deleted profile";
   };
   const getHostCode = (h: any) =>
-    getHostProfile(h)?.profileId ?? `#${h.profileId}`;
+    getHostProfile(h)?.profileId ?? h.hostClockNumber ?? `#${h.profileId}`;
+  const openHostProfile = (h: any) => {
+    const emp = getHostProfile(h);
+    if (emp?.id != null) {
+      setProfileEmpId(Number(emp.id));
+      return;
+    }
+    toast.info(
+      ar
+        ? "ملف الموظف المستضيف لم يعد موجوداً في هذا الفندق"
+        : "The host's profile no longer exists in this property",
+    );
+  };
   const getCompanions = (h: any) =>
     Array.isArray(h.companions) && h.companions.length > 0
       ? h.companions
@@ -647,11 +667,28 @@ export function useGuestHostingState() {
       .map((c: any) => c.idNumber)
       .filter(Boolean)
       .join(", ") || "—";
-  const getRoom = (h: any) => h.room ?? (h.roomId ? roomMap[h.roomId] : null);
-  const getRoomNumber = (h: any) => {
-    const room = getRoom(h);
-    return room?.roomNumber ?? (h.roomId ? `#${h.roomId}` : "—");
+  // externalRoom: a legacy hosting whose room is in the visit hotel's schema.
+  const getRoom = (h: any) =>
+    h.room ?? (h.roomId ? roomMap[h.roomId] : null) ?? h.externalRoom ?? null;
+  const roomLabel = (room: any, fallbackId?: number | null) => {
+    if (!room?.roomNumber) return fallbackId ? `#${fallbackId}` : "—";
+    return room.propertyName
+      ? `${room.roomNumber} (${room.propertyName})`
+      : String(room.roomNumber);
   };
+  const getRoomNumber = (h: any) => roomLabel(getRoom(h), h.roomId);
+  // The hosting's current room when it is not among the pickable rooms (under
+  // maintenance, or in another property for legacy hostings), so the edit
+  // dialog shows it instead of an empty field.
+  const currentEditRoom = (() => {
+    const h = editDialog.hosting;
+    if (!h?.roomId || !editForm.roomId) return null;
+    if (editForm.roomId !== String(h.roomId)) return null;
+    if (filteredEditRooms.some((r: any) => String(r.id) === editForm.roomId))
+      return null;
+    const room = h.room ?? roomMap[h.roomId] ?? h.externalRoom ?? null;
+    return { id: String(h.roomId), label: roomLabel(room, h.roomId) };
+  })();
 
   const guestProfileLines = (h: any) => {
     const companions = getCompanions(h);
@@ -1104,6 +1141,8 @@ export function useGuestHostingState() {
     getGuestDocs,
     getRoom,
     getRoomNumber,
+    openHostProfile,
+    currentEditRoom,
     guestProfileLines,
     exportHostExcel,
     HOSTING_COLS,

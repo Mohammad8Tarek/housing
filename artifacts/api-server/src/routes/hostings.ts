@@ -42,6 +42,11 @@ import { findHostingAcrossAllProperties } from "../lib/cross-property-service.js
 import { roomStatusAfterCheckIn } from "../lib/room-status.js";
 import { validate } from "../middlewares/validate.js";
 import {
+  resolveHostingFallbacks,
+  fallbackFields,
+  type HostingRef,
+} from "../lib/hosting-host-fallback.js";
+import {
   CommonListQuery,
   IdParams,
   IdCompanionIdParams,
@@ -304,28 +309,56 @@ router.get(
           companionMap.set(c.hostingId, arr);
         }
 
-        const data = rows.map((r) => {
-          const h = fmtHosting(r.hosting);
-          return {
-            ...h,
-            profile: r.profile ? fmtRelated(r.profile) : null,
-            room: r.room
-              ? {
-                  ...fmtRelated(r.room),
-                  buildingName: r.building?.name ?? null,
-                  floorNumber: r.floor?.floorNumber ?? null,
-                }
-              : null,
-            companions: companionMap.get(r.hosting.id) ?? [],
-            propertyId,
-          };
-        });
+        return { rows, companionMap, total };
+      });
 
-        return { data, total };
+      // Hostings whose host profile or room no longer resolves here (deleted
+      // profile, or a legacy row whose room is in the visit hotel's schema):
+      // fill in the host and room from the hosting request they came from.
+      const fallbacks = await resolveHostingFallbacks(
+        propertyId,
+        result.rows.map(
+          (r): HostingRef => ({
+            id: r.hosting.id,
+            profileId: r.hosting.profileId,
+            roomId: r.hosting.roomId,
+            expectedFrom: r.hosting.expectedFrom,
+            hasProfile: !!r.profile,
+            hasRoom: !!r.room,
+          }),
+        ),
+        (clocks) =>
+          withTenant(propertyId, (tenantDb) =>
+            tenantDb
+              .select()
+              .from(profilesTable)
+              .where(inArray(profilesTable.profileId, clocks)),
+          ),
+      );
+
+      const { rows, companionMap } = result;
+      const data = rows.map((r) => {
+        const h = fmtHosting(r.hosting);
+        const fb = fallbacks.get(r.hosting.id);
+        const profile = r.profile ?? fb?.profile ?? null;
+        return {
+          ...h,
+          ...fallbackFields(!!r.profile, fb),
+          profile: profile ? fmtRelated(profile) : null,
+          room: r.room
+            ? {
+                ...fmtRelated(r.room),
+                buildingName: r.building?.name ?? null,
+                floorNumber: r.floor?.floorNumber ?? null,
+              }
+            : null,
+          companions: companionMap.get(r.hosting.id) ?? [],
+          propertyId,
+        };
       });
 
       res.json({
-        data: result.data,
+        data,
         pagination: {
           total: Number(result.total),
           page,
@@ -580,7 +613,37 @@ router.get(
         return;
       }
 
-      const { hosting, profile, room, building, floor } = hostings[0];
+      const {
+        hosting,
+        profile: joinedProfile,
+        room,
+        building,
+        floor,
+      } = hostings[0];
+      const tenantId = propertyId;
+      const fb = (
+        await resolveHostingFallbacks(
+          tenantId,
+          [
+            {
+              id: hosting.id,
+              profileId: hosting.profileId,
+              roomId: hosting.roomId,
+              expectedFrom: hosting.expectedFrom,
+              hasProfile: !!joinedProfile,
+              hasRoom: !!room,
+            },
+          ],
+          (clocks) =>
+            withTenant(tenantId, (tenantDb) =>
+              tenantDb
+                .select()
+                .from(profilesTable)
+                .where(inArray(profilesTable.profileId, clocks)),
+            ),
+        )
+      ).get(hosting.id);
+      const profile = joinedProfile ?? fb?.profile ?? null;
       const base = fmtHosting({
         ...hosting,
         propertyId,
@@ -591,6 +654,7 @@ router.get(
         success: true,
         data: {
           ...base,
+          ...fallbackFields(!!joinedProfile, fb),
           companions: companions.map(fmtCompanion),
           profile: profile ? fmtRelated(profile) : null,
           room: room
