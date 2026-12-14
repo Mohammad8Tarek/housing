@@ -645,104 +645,131 @@ export async function executeCrossPropertyTransfer(
       transferType: "PERMANENT",
     });
 
-  // 4. Create the new stay in the target property (room locked, policy checked)
+  // 4-5. Hold the source stay's row lock while the target stay is created and
+  //      the source one closed: a second transfer (double click, retry) of the
+  //      same stay waits here and then finds it already closed, instead of
+  //      creating a second stay in the target hotel.
   const nowStr = new Date().toISOString();
-  const createdInTarget = await withTenant(targetPropertyId, async (tgtDb) => {
-    const [lockedRoom] = await tgtDb
-      .select()
-      .from(roomsTable)
-      .where(eq(roomsTable.id, newRoom.id))
+  const moved = await withTenant(actualSourcePropertyId, async (srcDb) => {
+    const [lockedSource] = await srcDb
+      .select({ status: assignmentsTable.status })
+      .from(assignmentsTable)
+      .where(eq(assignmentsTable.id, oldAssignment.id))
+      .limit(1)
       .for("update");
     if (
-      !lockedRoom ||
-      (lockedRoom.currentOccupancy >= lockedRoom.capacity &&
-        !isTemporaryVacationOverride)
+      !lockedSource ||
+      !["ACTIVE", "VACATION", "OCCUPIED_VACATION"].includes(
+        String(lockedSource.status || "").toUpperCase(),
+      )
     ) {
       return {
-        error: `الغرفة الجديدة امتلأت قبل إتمام النقل.`,
-        code: "ROOM_FULL",
+        error: `لا يمكن نقل الموظف لأن حالة الإقامة الحالية هي (${lockedSource?.status ?? "—"}).`,
+        errorEn: `This stay is ${lockedSource?.status ?? "gone"}; only an active stay can be transferred.`,
+        code: "ASSIGNMENT_NOT_ACTIVE",
         status: 409,
       } as const;
     }
-    const policy = decidePolicy(
-      req,
-      await evaluatePlacementPolicy(tgtDb, {
-        profileId: targetProfile.id,
-        roomId: newRoom.id,
-        isEntireRoom: isEntireRoomRequested,
-      }),
-      { hasPolicyException, policyExceptionReason },
+
+    // 4. Create the new stay in the target property (room locked, policy checked)
+    const createdInTarget = await withTenant(
+      targetPropertyId,
+      async (tgtDb) => {
+        const [lockedRoom] = await tgtDb
+          .select()
+          .from(roomsTable)
+          .where(eq(roomsTable.id, newRoom.id))
+          .for("update");
+        if (
+          !lockedRoom ||
+          (lockedRoom.currentOccupancy >= lockedRoom.capacity &&
+            !isTemporaryVacationOverride)
+        ) {
+          return {
+            error: `الغرفة الجديدة امتلأت قبل إتمام النقل.`,
+            code: "ROOM_FULL",
+            status: 409,
+          } as const;
+        }
+        const policy = decidePolicy(
+          req,
+          await evaluatePlacementPolicy(tgtDb, {
+            profileId: targetProfile.id,
+            roomId: newRoom.id,
+            isEntireRoom: isEntireRoomRequested,
+          }),
+          { hasPolicyException, policyExceptionReason },
+        );
+        if (!policy.ok) {
+          return { ...policy.body, status: policy.status } as const;
+        }
+        const policyCols = exceptionColumns(policy.exception);
+
+        const [newRemaining] = await tgtDb
+          .select({ count: count() })
+          .from(assignmentsTable)
+          .where(
+            and(
+              eq(assignmentsTable.roomId, newRoom.id),
+              sql`lower(${assignmentsTable.status}) = 'active'`,
+            ),
+          );
+
+        const newOcc = isEntireRoomRequested
+          ? newRoom.capacity
+          : isTemporaryVacationOverride
+            ? Number(newRemaining?.count ?? 0)
+            : Number(newRemaining?.count ?? 0) + 1;
+
+        await tgtDb
+          .update(roomsTable)
+          .set({
+            currentOccupancy: newOcc,
+            status: roomStatusAfterCheckIn(lockedRoom.status),
+          })
+          .where(eq(roomsTable.id, newRoom.id));
+
+        const finalNotes = [
+          policyCols.notePrefix || null,
+          `تم النقل بين الفنادق من ${srcName} (الغرفة ${oldRoom?.roomNumber || oldAssignment.roomId})`,
+          transferReason ? `السبب: ${transferReason}` : null,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+
+        const [newAssignment] = await tgtDb
+          .insert(assignmentsTable)
+          .values({
+            profileId: targetProfile.id,
+            roomId: newRoom.id,
+            bedNumber: isEntireRoomRequested
+              ? newBedNumber || 1
+              : (newBedNumber ?? null),
+            isEntireRoom: isEntireRoomRequested,
+            checkInDate: nowStr,
+            expectedCheckOutDate: oldAssignment.expectedCheckOutDate,
+            hasPolicyException: policyCols.hasPolicyException,
+            policyExceptionReason: policyCols.policyExceptionReason,
+            policyApprovedBy: policyCols.policyApprovedBy,
+            notes: finalNotes,
+            status: "ACTIVE",
+          })
+          .returning();
+
+        await tgtDb
+          .update(profilesTable)
+          .set({ status: "ACTIVE" })
+          .where(eq(profilesTable.id, targetProfile.id));
+
+        return { newAssignment, policyException: policy.exception };
+      },
     );
-    if (!policy.ok) {
-      return { ...policy.body, status: policy.status } as const;
+    if ("error" in createdInTarget) {
+      return createdInTarget;
     }
-    const policyCols = exceptionColumns(policy.exception);
 
-    const [newRemaining] = await tgtDb
-      .select({ count: count() })
-      .from(assignmentsTable)
-      .where(
-        and(
-          eq(assignmentsTable.roomId, newRoom.id),
-          sql`lower(${assignmentsTable.status}) = 'active'`,
-        ),
-      );
-
-    const newOcc = isEntireRoomRequested
-      ? newRoom.capacity
-      : isTemporaryVacationOverride
-        ? Number(newRemaining?.count ?? 0)
-        : Number(newRemaining?.count ?? 0) + 1;
-
-    await tgtDb
-      .update(roomsTable)
-      .set({
-        currentOccupancy: newOcc,
-        status: roomStatusAfterCheckIn(lockedRoom.status),
-      })
-      .where(eq(roomsTable.id, newRoom.id));
-
-    const finalNotes = [
-      policyCols.notePrefix || null,
-      `تم النقل بين الفنادق من ${srcName} (الغرفة ${oldRoom?.roomNumber || oldAssignment.roomId})`,
-      transferReason ? `السبب: ${transferReason}` : null,
-    ]
-      .filter(Boolean)
-      .join(" | ");
-
-    const [newAssignment] = await tgtDb
-      .insert(assignmentsTable)
-      .values({
-        profileId: targetProfile.id,
-        roomId: newRoom.id,
-        bedNumber: isEntireRoomRequested
-          ? newBedNumber || 1
-          : (newBedNumber ?? null),
-        isEntireRoom: isEntireRoomRequested,
-        checkInDate: nowStr,
-        expectedCheckOutDate: oldAssignment.expectedCheckOutDate,
-        hasPolicyException: policyCols.hasPolicyException,
-        policyExceptionReason: policyCols.policyExceptionReason,
-        policyApprovedBy: policyCols.policyApprovedBy,
-        notes: finalNotes,
-        status: "ACTIVE",
-      })
-      .returning();
-
-    await tgtDb
-      .update(profilesTable)
-      .set({ status: "ACTIVE" })
-      .where(eq(profilesTable.id, targetProfile.id));
-
-    return { newAssignment, policyException: policy.exception };
-  });
-  if ("error" in createdInTarget) {
-    return createdInTarget;
-  }
-
-  // 5. Close the previous stay in the source property — only now that the
-  //    new one exists, so a refused move never leaves the person without a bed.
-  await withTenant(sourcePropertyId, async (srcDb) => {
+    // 5. Close the previous stay in the source property — only now that the
+    //    new one exists, so a refused move never leaves the person without a bed.
     await srcDb
       .update(assignmentsTable)
       .set({
@@ -790,7 +817,13 @@ export async function executeCrossPropertyTransfer(
         })
         .where(eq(profilesTable.id, oldAssignment.profileId));
     }
+
+    return createdInTarget;
   });
+  if ("error" in moved) {
+    return moved;
+  }
+  const createdInTarget = moved;
 
   // 6. Log activities and emit WebSockets to both source and target properties
   const s = su(req);

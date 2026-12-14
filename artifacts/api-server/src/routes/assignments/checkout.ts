@@ -1,11 +1,6 @@
 import { Router } from "express";
-import {
-  withTenant,
-  assignmentsTable,
-  roomsTable,
-  profilesTable,
-} from "@workspace/db";
-import { eq, and, sql, not, count } from "drizzle-orm";
+import { withTenant, assignmentsTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import {
   CheckoutAssignmentBody,
   CheckoutAssignmentParams,
@@ -17,7 +12,7 @@ import { broadcastToProperty } from "../../lib/websocket.js";
 import { notifyResidentStay } from "../../lib/resident-notify.js";
 import { getTenantId, su } from "../../lib/request-utils.js";
 import { findAssignmentAcrossAllProperties } from "../../lib/cross-property-service.js";
-import { roomStatusAfterDeparture } from "../../lib/room-status.js";
+import { checkoutStayInTx } from "../../lib/stay-checkout.js";
 import { fmtAssignment } from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
 import { IdParams } from "../../validation/schemas.js";
@@ -107,90 +102,30 @@ router.post(
       return;
     }
 
-    const result = await withTenant(propertyId, async (tenantDb) => {
-      const nowStr = new Date().toISOString();
-      const checkoutDateStr = parsed.data.checkOutDate || nowStr;
-      const combinedNotes = parsed.data.notes
-        ? `${assignment.notes ? `${assignment.notes} | ` : ""}${parsed.data.notes}`
-        : assignment.notes || "";
+    // Close the stay in one transaction (assignment row locked first): a
+    // second checkout of the same stay — double click, retry — waits for this
+    // one and then gets 409 instead of decrementing the room twice.
+    const result = await withTenant(propertyId, (tenantDb) =>
+      checkoutStayInTx(tenantDb, {
+        assignmentId: params.data.id,
+        checkOutDate: parsed.data.checkOutDate || new Date().toISOString(),
+        reason: rawReason,
+        notes: parsed.data.notes || null,
+      }),
+    );
 
-      const [updated] = await tenantDb
-        .update(assignmentsTable)
-        .set({
-          status: "CHECKED_OUT",
-          checkOutDate: checkoutDateStr,
-          checkOutReason: rawReason,
-          notes: combinedNotes,
-        })
-        .where(eq(assignmentsTable.id, params.data.id))
-        .returning();
-
-      const [room] = await tenantDb
-        .select()
-        .from(roomsTable)
-        .where(eq(roomsTable.id, assignment.roomId));
-      if (room) {
-        const [remainingCount] = await tenantDb
-          .select({ count: count() })
-          .from(assignmentsTable)
-          .where(
-            and(
-              eq(assignmentsTable.roomId, room.id),
-              sql`upper(${assignmentsTable.status}) IN ('ACTIVE', 'VACATION', 'OCCUPIED_VACATION')`,
-              not(eq(assignmentsTable.id, params.data.id)),
-            ),
-          );
-        const newOcc = assignment.isEntireRoom
-          ? 0
-          : Number(remainingCount?.count ?? 0);
-        let nextRoomStatus: string = roomStatusAfterDeparture(newOcc);
-
-        if (newOcc > 0) {
-          // Check if remaining occupants in this room are on vacation
-          const remaining = await tenantDb
-            .select({
-              profileId: assignmentsTable.profileId,
-              status: profilesTable.status,
-            })
-            .from(assignmentsTable)
-            .leftJoin(
-              profilesTable,
-              eq(assignmentsTable.profileId, profilesTable.id),
-            )
-            .where(
-              and(
-                eq(assignmentsTable.roomId, room.id),
-                sql`upper(${assignmentsTable.status}) IN ('ACTIVE', 'VACATION', 'OCCUPIED_VACATION')`,
-                not(eq(assignmentsTable.id, params.data.id)),
-              ),
-            );
-          if (
-            remaining.length > 0 &&
-            remaining.every((r) => r.status?.toUpperCase() === "VACATION")
-          ) {
-            nextRoomStatus = "occupied_vacation";
-          }
-        }
-
-        await tenantDb
-          .update(roomsTable)
-          .set({
-            currentOccupancy: newOcc,
-            status: nextRoomStatus,
-          })
-          .where(eq(roomsTable.id, room.id));
+    if (!result.ok) {
+      if (result.status === 404) {
+        res.status(404).json({ error: "Assignment not found" });
+        return;
       }
-
-      // Workflow: Checked-out profile becomes "LEFT" (شيكاوت)
-      if (assignment.profileId) {
-        await tenantDb
-          .update(profilesTable)
-          .set({ status: "LEFT" })
-          .where(eq(profilesTable.id, assignment.profileId));
-      }
-
-      return { assignment: updated, room };
-    });
+      res.status(409).json({
+        error: `لا يمكن تسجيل مغادرة للتسكين رقم #${params.data.id} لأن حالته الحالية هي (${result.currentStatus}). تسجيل الخروج متاح فقط للتسكين النشط أو المقيمين في إجازة.`,
+        errorEn: `Assignment #${params.data.id} is ${result.currentStatus}; only an active stay can be checked out.`,
+        code: result.code,
+      });
+      return;
+    }
 
     const s = su(req);
     const roomNum = result.room?.roomNumber ?? "";
@@ -226,6 +161,12 @@ router.post(
         module: "housing",
         action: "updated",
         entityId: result.room.id,
+      });
+    if (result.reservation)
+      broadcastToProperty(propertyId, {
+        module: "reservations",
+        action: "checkout",
+        entityId: result.reservation.id,
       });
     broadcastToProperty(propertyId, { module: "dashboard", action: "sync" });
 

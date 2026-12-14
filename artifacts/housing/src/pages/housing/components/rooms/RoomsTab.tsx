@@ -318,7 +318,9 @@ export function RoomsTab({
         const data = await res
           .json()
           .catch(() => ({ error: "Failed to delete room" }));
-        throw new Error(data.error || "Failed to delete room");
+        throw new Error(
+          (!ar && data.errorEn) || data.error || "Failed to delete room",
+        );
       }
       setDeleteRoom(null);
       toast.success(ar ? "تم حذف الغرفة بنجاح" : "Room Deleted", {
@@ -356,8 +358,8 @@ export function RoomsTab({
       if (data.skippedCount > 0) {
         toast.warning(ar ? "تنبيه الحذف" : "Bulk Delete Notice", {
           description: ar
-            ? `تم حذف ${data.deletedCount} غرفة، وتخطي ${data.skippedCount} غرفة لوجود موظفين مسكنين بها.`
-            : `Deleted ${data.deletedCount} rooms, skipped ${data.skippedCount} with active residents.`,
+            ? `تم حذف ${data.deletedCount} غرفة، وتخطي ${data.skippedCount} غرفة لوجود مقيمين أو حجوزات أو استضافات قائمة بها.`
+            : `Deleted ${data.deletedCount} rooms, skipped ${data.skippedCount} with residents, open reservations or hostings.`,
         });
       } else {
         toast.success(ar ? "تم الحذف بنجاح" : "Deleted Successfully", {

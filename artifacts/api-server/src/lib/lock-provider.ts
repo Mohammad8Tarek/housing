@@ -32,6 +32,7 @@ import {
   checkoutViaHotek,
   getHotekStatus,
 } from "./pms-server.js";
+import { resolveCardDeparture } from "./lock-card-expiry.js";
 
 export type LockProtocol = "fidelio" | "onity";
 
@@ -39,7 +40,7 @@ export interface LockCardData {
   roomNumber: string;
   guestName?: string | null;
   isDuplicate?: boolean;
-  /** ISO date string; omitted → vendor driver uses a far-future default. */
+  /** ISO date string; omitted/past → bounded default (lock-card-expiry.ts). */
   checkOut?: string | null;
   workstationId?: string;
   /** Appended to the printed guest name (employee/job number) where supported. */
@@ -364,7 +365,7 @@ function onityIssue(
         action: "issue",
         roomNumber: data.roomNumber,
         guestName: data.guestName || "GUEST",
-        checkOut: data.checkOut || null,
+        checkOut: resolveCardDeparture(data.checkOut).toISOString(),
         duplicate: Boolean(data.isDuplicate),
         jobNumber: data.jobNumber || null,
         workstation: data.workstationId || lock.workstation,
@@ -376,10 +377,8 @@ function onityIssue(
   const ws = data.workstationId || lock.workstation || "WS1";
   const kc = cfg.encoder || ws.replace("WS", "KC");
   const arrival = fiasDate(new Date());
-  const depDate = data.checkOut
-    ? new Date(data.checkOut)
-    : new Date("2099-12-31");
-  const departure = fiasDate(depDate);
+  // The stay's checkout date, else a bounded default — never open-ended.
+  const departure = fiasDate(resolveCardDeparture(data.checkOut));
   const kt = data.isDuplicate
     ? cfg.keyTypeDuplicate || "KTD"
     : cfg.keyTypeNew || "KTN";

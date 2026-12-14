@@ -6,7 +6,14 @@
 // user reads the data through the normal API, so their current permissions
 // and properties apply. If the creator is deleted or disabled, the schedule
 // fails instead of sending.
+//
+// The internal session is presented as a signed session cookie, the way a
+// browser presents it. (It used to go in X-Session-Id, which the API only
+// honours for the employee portal app, so every list came back 401 and the
+// email went out empty.) If the API does not accept the session, the run
+// fails instead of mailing an empty report.
 import { randomBytes } from "node:crypto";
+import { sign } from "cookie-signature";
 import type { Request } from "express";
 import cron from "node-cron";
 import { eq } from "drizzle-orm";
@@ -34,6 +41,46 @@ import { getSessionStore } from "./session-store-ref.js";
 import { logger } from "./logger.js";
 
 const SESSION_TABLE = process.env["SESSION_TABLE"] ?? "user_sessions";
+// Same cookie name and secret as the session middleware in app.ts.
+const SESSION_COOKIE_NAME = process.env["SESSION_COOKIE_NAME"] ?? "sunrise.sid";
+
+/**
+ * Cookie header that presents session `sid` exactly as express-session expects
+ * it ("s:" + HMAC signature, URL-encoded). Null without SESSION_SECRET (dev
+ * signs with a random per-boot key that only the middleware knows).
+ */
+export function internalSessionCookie(
+  sid: string,
+  secret: string | undefined = process.env["SESSION_SECRET"],
+  cookieName: string = SESSION_COOKIE_NAME,
+): string | null {
+  if (!secret) return null;
+  return `${cookieName}=${encodeURIComponent(`s:${sign(sid, secret)}`)}`;
+}
+
+/** Throws when the API does not accept the run's session (would read nothing). */
+async function assertSessionAccepted(
+  headers: Record<string, string>,
+  propertyId: number,
+): Promise<void> {
+  let status = 0;
+  try {
+    const r = await fetch(
+      `http://127.0.0.1:${process.env.PORT || 4000}/api/auth/me?propertyId=${propertyId}`,
+      { headers: { accept: "application/json", ...headers } },
+    );
+    status = r.status;
+  } catch (err: any) {
+    throw new Error(`Report API unreachable: ${err?.message ?? err}`);
+  }
+  if (status === 401 || status === 403) {
+    throw new Error(
+      `Report API refused the scheduler's session (HTTP ${status})${
+        process.env["SESSION_SECRET"] ? "" : " — SESSION_SECRET is not set"
+      }`,
+    );
+  }
+}
 const PREVIEW_ROWS = 30;
 
 /** Cairo calendar parts of an instant. */
@@ -257,12 +304,14 @@ async function rowsAsCreator(
     ),
   );
   try {
-    const req = {
-      headers: {
-        "x-session-id": runId,
-        "user-agent": "Sunrise report scheduler",
-      },
-    } as unknown as Request;
+    const headers: Record<string, string> = {
+      "user-agent": "Sunrise report scheduler",
+    };
+    const cookie = internalSessionCookie(runId);
+    if (cookie) headers.cookie = cookie;
+    else headers["x-session-id"] = runId;
+    await assertSessionAccepted(headers, propertyId);
+    const req = { headers } as unknown as Request;
     const filters = (s.filters ?? {}) as Record<string, string | undefined>;
     const rows = await buildServerReportRows(
       req,
