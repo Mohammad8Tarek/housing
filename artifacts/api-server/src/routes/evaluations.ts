@@ -467,6 +467,9 @@ router.get(
               totalTemplates: templates.length,
               totalResponses: uniqueRespondents.size,
               averageRating: Math.round(avgRating * 10) / 10,
+              // How many rating answers the average comes from (0 = no
+              // ratings yet, so the reports show "—" instead of a score).
+              ratingCount: ratingResponses.length,
               positive: ratingResponses.filter((r) => (r.ratingValue || 0) >= 4)
                 .length,
               negative: ratingResponses.filter((r) => (r.ratingValue || 0) <= 2)
@@ -480,6 +483,7 @@ router.get(
           totalTemplates: 0,
           totalResponses: 0,
           averageRating: 0,
+          ratingCount: 0,
           positive: 0,
           negative: 0,
           templateStats: [],

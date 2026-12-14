@@ -40,13 +40,19 @@ import {
 } from "recharts";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  EMPTY_EVAL_STATS,
+  formatAverageRating,
+  ratingBasisLabel,
+  type ReportEvalStats,
+} from "../utils/eval-stats";
 
 interface AnalyticsTabProps {
   ar: boolean;
   isLoading: boolean;
   rooms: any[];
   analytics: any;
-  evalStats: any;
+  evalStats: ReportEvalStats;
   onPrint?: () => void;
 }
 
@@ -1228,15 +1234,15 @@ export function AnalyticsTab({
             <div className="bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-900/30 rounded-xl p-3 text-center mb-3">
               <div className="text-2xl font-black text-amber-600 dark:text-amber-400 tabular-nums flex items-center justify-center gap-1">
                 <Star className="w-5 h-5 fill-amber-500 text-amber-500" />
-                <span>{evalStats?.average ? evalStats.average : "4.8"}</span>
+                <span>
+                  {formatAverageRating(evalStats ?? EMPTY_EVAL_STATS)}
+                </span>
                 <span className="text-xs text-muted-foreground font-normal">
                   / 5.0
                 </span>
               </div>
               <p className="text-[11px] text-muted-foreground mt-0.5">
-                {ar
-                  ? `بناءً على ${evalStats?.total || 0} استبيان وتقييم مقيم`
-                  : `Based on ${evalStats?.total || 0} resident evaluations`}
+                {ratingBasisLabel(evalStats ?? EMPTY_EVAL_STATS, ar)}
               </p>
             </div>
 

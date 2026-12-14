@@ -3,6 +3,12 @@ import { loadStyledXlsx, writeSunriseWorkbook } from "@/lib/xlsx-brand";
 import { toast } from "sonner";
 import { getExportFileName } from "@/lib/date-utils";
 import {
+  EMPTY_EVAL_STATS,
+  formatAverageRating,
+  ratingShare,
+  type ReportEvalStats,
+} from "./eval-stats";
+import {
   printLuxuryReport,
   REPORT_TAB_TITLES,
   generateAutoKpis,
@@ -185,7 +191,7 @@ export interface AnalyticsReportOptions {
   profiles: any[];
   buildings?: any[];
   floors?: any[];
-  evalStats: any;
+  evalStats: ReportEvalStats | null | undefined;
   properties: any[];
   propId: number | undefined;
   activePropertyId: number | undefined;
@@ -223,6 +229,7 @@ export const buildAnalyticsReportHtml = async (
     embed = false,
   } = opts;
   const isAr = language === "ar";
+  const ev: ReportEvalStats = evalStats ?? EMPTY_EVAL_STATS;
   const propObj = properties.find(
     (p: any) => p.id === (propId ?? activePropertyId),
   );
@@ -1034,24 +1041,24 @@ export const buildAnalyticsReportHtml = async (
             <tbody>
               <tr>
                 <td>${isAr ? "إجمالي الاستبيانات المستلمة" : "Total Surveys Received"}</td>
-                <td style="text-align:center; font-weight:700;">${evalStats?.total || 0}</td>
+                <td style="text-align:center; font-weight:700;">${ev.total}</td>
               </tr>
               <tr>
                 <td>${isAr ? "متوسط التقييم العام" : "Overall Average Rating"}</td>
                 <td style="text-align:center; font-weight:700; color:#d97706;">
-                  ${evalStats?.average ? evalStats.average : "4.8"} / 5.0
+                  ${ev.average == null ? (isAr ? "لا توجد تقييمات بعد" : "No ratings yet") : `${formatAverageRating(ev)} / 5.0`}
                 </td>
               </tr>
               <tr>
                 <td>${isAr ? "تقييمات إيجابية (4 - 5 نجوم)" : "Positive Feedback (4-5 Stars)"}</td>
                 <td style="text-align:center; color:#15803d; font-weight:700;">
-                  ${evalStats?.positive || 0} (${evalStats?.total ? Math.round(((evalStats?.positive || 0) / evalStats.total) * 100) : 0}%)
+                  ${ev.positive} (${ratingShare(ev.positive, ev)}%)
                 </td>
               </tr>
               <tr>
                 <td>${isAr ? "ملاحظات نقدية (≤ نجمتين)" : "Critical Notes (<= 2 Stars)"}</td>
                 <td style="text-align:center; color:#dc2626; font-weight:700;">
-                  ${evalStats?.negative || 0} (${evalStats?.total ? Math.round(((evalStats?.negative || 0) / evalStats.total) * 100) : 0}%)
+                  ${ev.negative} (${ratingShare(ev.negative, ev)}%)
                 </td>
               </tr>
             </tbody>
