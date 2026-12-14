@@ -218,4 +218,34 @@ describe("mandatory portal password change", () => {
     const after = await fetch(`${base}/api/portal-data/my-room`);
     expect(after.status).toBe(200);
   });
+  it("first-login-reset without the current password is refused once the login grace has passed", async () => {
+    sessionPortal.passwordVerifiedAt = Date.now() - 16 * 60 * 1000;
+    const res = await post("/api/portal-auth/first-login-reset", {
+      newPassword: "Brand-New-1",
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).code).toBe("CURRENT_PASSWORD_REQUIRED");
+    expect(state.updates).toHaveLength(0);
+  });
+
+  it("first-login-reset right after login works without the current password (older app builds)", async () => {
+    sessionPortal.passwordVerifiedAt = Date.now() - 60 * 1000;
+    const res = await post("/api/portal-auth/first-login-reset", {
+      newPassword: "Brand-New-1",
+      confirmPassword: "Brand-New-1",
+    });
+    expect(res.status).toBe(200);
+    expect(state.updates).toHaveLength(1);
+    expect(state.updates[0].mustChangePassword).toBe(false);
+  });
+
+  it("first-login-reset in the grace window still refuses the same password", async () => {
+    sessionPortal.passwordVerifiedAt = Date.now();
+    const res = await post("/api/portal-auth/first-login-reset", {
+      newPassword: CURRENT,
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).code).toBe("PASSWORD_REUSED");
+    expect(state.updates).toHaveLength(0);
+  });
 });

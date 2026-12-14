@@ -23,6 +23,7 @@ import {
   LoginSchema,
   ChangePasswordSchema,
   FirstLoginResetSchema,
+  passwordProvedRecently,
   syncSessionPasswordFlag,
 } from "./shared.js";
 import { logger } from "../../lib/logger.js";
@@ -228,6 +229,9 @@ router.post("/login", loginLimits, async (req, res): Promise<void> => {
       // Copy of the account flag for the global /api gate; the portal routes
       // re-read the account itself on every request.
       mustChangePassword: Boolean(account.mustChangePassword),
+      // The password was checked just now; lets an older app finish the
+      // forced first change without re-sending it (FIRST_LOGIN_GRACE_MS).
+      passwordVerifiedAt: Date.now(),
     };
 
     const userObj = {
@@ -449,10 +453,11 @@ router.post(
   async (req, res): Promise<void> => {
     const sess = portalSession(req)!;
     const parsed = FirstLoginResetSchema.safeParse(req.body);
-    if (!parsed.success) {
-      const missingCurrent = parsed.error.issues.some(
-        (i) => i.path[0] === "currentPassword",
-      );
+    const missingCurrent =
+      parsed.success &&
+      !parsed.data.currentPassword &&
+      !passwordProvedRecently((req.session as any)?.portal);
+    if (!parsed.success || missingCurrent) {
       res.status(400).json(
         missingCurrent
           ? {
@@ -463,7 +468,9 @@ router.post(
             }
           : {
               success: false,
-              message: parsed.error.issues[0]?.message || "Invalid input",
+              message:
+                (!parsed.success && parsed.error.issues[0]?.message) ||
+                "Invalid input",
             },
       );
       return;
@@ -486,7 +493,11 @@ router.post(
         };
       }
 
-      const valid = await bcrypt.compare(currentPassword, account.passwordHash);
+      // No current password only within the post-login grace window (checked
+      // above); otherwise it must match.
+      const valid =
+        currentPassword === undefined ||
+        (await bcrypt.compare(currentPassword, account.passwordHash));
       if (!valid) {
         return {
           status: 401,
@@ -497,7 +508,7 @@ router.post(
       }
 
       if (
-        newPassword === currentPassword ||
+        (currentPassword !== undefined && newPassword === currentPassword) ||
         (await bcrypt.compare(newPassword, account.passwordHash))
       ) {
         return {

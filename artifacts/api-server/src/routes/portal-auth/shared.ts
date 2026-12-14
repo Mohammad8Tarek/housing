@@ -203,11 +203,13 @@ export const ChangePasswordSchema = z
 
 /**
  * Forced first change: the current (default or admin-set) password must be
- * given again, so a session alone can't set a new password.
+ * given again, so a session alone can't set a new password. The one exception
+ * is a session that proved the password at login moments ago (see
+ * FIRST_LOGIN_GRACE_MS): older app builds send no current password.
  */
 export const FirstLoginResetSchema = z
   .object({
-    currentPassword: z.string().min(1, "Current password is required"),
+    currentPassword: z.string().min(1).optional(),
     newPassword: z
       .string()
       .min(6, "Password must be at least 6 characters")
@@ -219,6 +221,26 @@ export const FirstLoginResetSchema = z
       d.confirmPassword === undefined || d.confirmPassword === d.newPassword,
     { message: "Passwords do not match", path: ["confirmPassword"] },
   );
+
+/**
+ * Older Android builds show a first-login screen without a "current password"
+ * field. A resident who typed the password at login within this window has
+ * already proved it, so the change is accepted without it.
+ */
+export const FIRST_LOGIN_GRACE_MS = 15 * 60 * 1000;
+
+export function passwordProvedRecently(
+  portal: { passwordVerifiedAt?: unknown } | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  const at = Number(portal?.passwordVerifiedAt);
+  return (
+    Number.isFinite(at) &&
+    at > 0 &&
+    now - at >= 0 &&
+    now - at <= FIRST_LOGIN_GRACE_MS
+  );
+}
 
 export function toAsciiDigits(str: string): string {
   return (str ?? "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
