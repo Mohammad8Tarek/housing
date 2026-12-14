@@ -12,6 +12,7 @@ const {
   isOpenStayStatus,
   reservationIdFromNotes,
   checkoutStayInTx,
+  completeStayReservationInTx,
 } = await import("../stay-checkout");
 
 describe("reservationIdFromNotes", () => {
@@ -131,5 +132,68 @@ describe("checkoutStayInTx", () => {
     expect(r.room).toMatchObject({ status: "dirty", currentOccupancy: 0 });
     expect(r.reservation).toMatchObject({ id: 44, status: "COMPLETED" });
     expect(calls.filter((c) => c === "for")).toHaveLength(2);
+  });
+
+  it("keeps the profile status the caller set when profileStatus is null (HR departure)", async () => {
+    const assignment = {
+      id: 7,
+      status: "ACTIVE",
+      roomId: 3,
+      profileId: 9,
+      isEntireRoom: false,
+      notes: "حجز رقم #44",
+    };
+    const { db, calls } = fakeDb([
+      [assignment], // select assignment FOR UPDATE
+      [{ id: 3, roomNumber: "101", status: "occupied" }], // room FOR UPDATE
+      [{ ...assignment, status: "CHECKED_OUT" }], // update assignment
+      [{ count: 0 }], // remaining in room
+      [{ id: 3, roomNumber: "101", status: "dirty", currentOccupancy: 0 }], // update room
+      [{ id: 44, status: "COMPLETED" }], // reservation COMPLETED (no profile write)
+    ]);
+    const r = await checkoutStayInTx(db, {
+      assignmentId: 7,
+      checkOutDate: "2026-12-14",
+      reason: "HR Departure",
+      profileStatus: null,
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // assignment, room and reservation are written; the profile is not
+    expect(calls.filter((c) => c === "update")).toHaveLength(3);
+    expect(r.reservation).toMatchObject({ id: 44, status: "COMPLETED" });
+  });
+});
+
+describe("completeStayReservationInTx", () => {
+  it("completes the reservation named in the stay's notes", async () => {
+    const { db, calls } = fakeDb([[{ id: 12, status: "COMPLETED" }]]);
+    const r = await completeStayReservationInTx(db, {
+      notes: "حجز رقم #12 | تم النقل إلى فندق: X",
+      checkOutDate: "2026-12-14",
+    });
+    expect(r).toMatchObject({ id: 12 });
+    expect(calls).toContain("update");
+  });
+
+  it("falls back to the resident's checked-in reservation when the notes name none", async () => {
+    const { db, calls } = fakeDb([[{ id: 5, status: "COMPLETED" }]]);
+    const r = await completeStayReservationInTx(db, {
+      notes: "تصفية من الموارد البشرية (HR Departure)",
+      profileId: 9,
+      checkOutDate: "2026-12-14",
+    });
+    expect(r).toMatchObject({ id: 5 });
+    expect(calls).toContain("update");
+  });
+
+  it("does nothing without a reservation id or a resident", async () => {
+    const { db, calls } = fakeDb([]);
+    const r = await completeStayReservationInTx(db, {
+      notes: "تسكين مباشر",
+      checkOutDate: "2026-12-14",
+    });
+    expect(r).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 });

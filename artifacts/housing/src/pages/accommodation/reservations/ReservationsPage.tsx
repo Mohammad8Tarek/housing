@@ -656,7 +656,8 @@ export default function ReservationsPage() {
       },
       onError: (e: any) => {
         toast.error(
-          e?.data?.error ||
+          (!ar && e?.data?.errorEn) ||
+            e?.data?.error ||
             e?.message ||
             (ar ? "فشل الحذف" : "Failed to delete"),
         );
@@ -717,7 +718,9 @@ export default function ReservationsPage() {
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
         throw new Error(
-          d.error || (ar ? "فشل إلغاء الحجز" : "Failed to cancel reservation"),
+          (!ar && d.errorEn) ||
+            d.error ||
+            (ar ? "فشل إلغاء الحجز" : "Failed to cancel reservation"),
         );
       }
       return res.json();

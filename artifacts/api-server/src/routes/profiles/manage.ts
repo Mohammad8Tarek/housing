@@ -26,7 +26,7 @@ import {
   assertPropertyAccess,
 } from "../../lib/request-utils.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
-import { roomStatusAfterDeparture } from "../../lib/room-status.js";
+import { checkoutStayInTx } from "../../lib/stay-checkout.js";
 import { enrichProfileBilingual } from "../../lib/bilingual-translator.js";
 import {
   sanitizeProfileDocuments,
@@ -399,23 +399,15 @@ router.patch(
                       .where(eq(roomsTable.id, room.id));
                   }
                 } else if (newProfileStatus === "LEFT") {
-                  // Profile marked as checked out -> checkout assignment & mark room dirty
-                  await tenantDb
-                    .update(assignmentsTable)
-                    .set({
-                      status: "CHECKED_OUT",
-                      checkOutDate: new Date().toISOString().split("T")[0],
-                    })
-                    .where(eq(assignmentsTable.id, activeAssign.id));
-
-                  const newOcc = Math.max(0, room.currentOccupancy - 1);
-                  await tenantDb
-                    .update(roomsTable)
-                    .set({
-                      currentOccupancy: newOcc,
-                      status: roomStatusAfterDeparture(newOcc),
-                    })
-                    .where(eq(roomsTable.id, room.id));
+                  // Profile marked as checked out -> the same checkout as the
+                  // In-House screen (lib/stay-checkout.ts): bed released, room
+                  // recounted and flagged dirty, and the reservation the stay
+                  // came from completed, so it no longer shows "Checked In".
+                  await checkoutStayInTx(tenantDb, {
+                    assignmentId: activeAssign.id,
+                    checkOutDate: new Date().toISOString().split("T")[0],
+                    reason: "تغيير حالة الملف إلى مغادر / Profile set to Left",
+                  });
                 }
               }
             }

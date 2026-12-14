@@ -11,7 +11,7 @@ import {
 import { eq, and } from "drizzle-orm";
 import { logActivity } from "../activity-logger.js";
 import { broadcastToProperty } from "../websocket.js";
-import { roomStatusAfterDeparture } from "../room-status.js";
+import { checkoutStayInTx } from "../stay-checkout.js";
 
 // ============================================================================
 // Helper: Sync accommodation and room lifecycle for an employee
@@ -70,33 +70,23 @@ export async function syncEmployeeAccommodationLifecycle({
           ? `تصفية من الموارد البشرية (HR Departure): ${departureReason}`
           : "تصفية من الموارد البشرية (HR Departure) — إنهاء خدمة / استقالة";
 
-        await tenantDb
-          .update(assignmentsTable)
-          .set({
-            status: "CHECKED_OUT",
-            checkOutDate,
-            notes,
-          })
-          .where(eq(assignmentsTable.id, activeAssign.id));
-
-        // Fetch Room & Update status to DIRTY (Rule 5!)
-        const [room] = await tenantDb
-          .select()
-          .from(roomsTable)
-          .where(eq(roomsTable.id, activeAssign.roomId));
+        // Same checkout as the In-House screen (lib/stay-checkout.ts), in this
+        // transaction: the bed is released, the room recounted and flagged for
+        // cleaning, and the reservation the stay came from is completed. Doing
+        // only the assignment and room here left that reservation "Checked In"
+        // with no bed behind it. The profile keeps the status HR gave it
+        // (DEPARTED); the notes are appended, never replaced, so the
+        // reservation link in them survives.
+        const stay = await checkoutStayInTx(tenantDb, {
+          assignmentId: activeAssign.id,
+          checkOutDate,
+          reason: departureReason || "HR Departure",
+          notes,
+          profileStatus: null,
+        });
+        const room = stay.ok ? stay.room : null;
 
         if (room) {
-          const newOcc = Math.max(0, room.currentOccupancy - 1);
-          const newRoomStatus = roomStatusAfterDeparture(newOcc);
-
-          await tenantDb
-            .update(roomsTable)
-            .set({
-              currentOccupancy: newOcc,
-              status: newRoomStatus,
-            })
-            .where(eq(roomsTable.id, room.id));
-
           checkoutResult = {
             assignmentId: activeAssign.id,
             roomId: room.id,
