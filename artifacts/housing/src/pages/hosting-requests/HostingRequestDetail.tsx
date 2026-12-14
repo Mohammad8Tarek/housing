@@ -2,7 +2,7 @@ import { escapeHtml } from "@/lib/html-escape";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, formatDateTime } from "@/lib/date-utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -45,6 +45,50 @@ const stepRoles: Record<string, Record<string, string>> = {
   security_manager: { en: "Security Manager", ar: "مدير الأمن" },
   super_admin: { en: "Super Admin", ar: "مسؤول النظام" },
 };
+
+// Request status → bilingual label, StatusBadge variant and dot colour.
+// "returned" = sent back to the requester for changes (reback at step 1).
+const requestStatusMeta: Record<
+  string,
+  {
+    en: string;
+    ar: string;
+    variant: "success" | "warning" | "danger" | "info" | "muted";
+    dot: string;
+  }
+> = {
+  in_signing: {
+    en: "In Signing",
+    ar: "قيد التوقيع",
+    variant: "warning",
+    dot: "bg-amber-500 animate-pulse",
+  },
+  approved: {
+    en: "Approved",
+    ar: "معتمد",
+    variant: "success",
+    dot: "bg-emerald-500 animate-pulse",
+  },
+  rejected: {
+    en: "Rejected",
+    ar: "مرفوض",
+    variant: "danger",
+    dot: "bg-red-500",
+  },
+  returned: {
+    en: "Returned",
+    ar: "مُعاد للتعديل",
+    variant: "info",
+    dot: "bg-orange-500",
+  },
+};
+
+function requestStatusLabel(status: unknown, ar: boolean): string {
+  const key = String(status ?? "").toLowerCase();
+  const meta = requestStatusMeta[key];
+  if (meta) return ar ? meta.ar : meta.en;
+  return key || "—";
+}
 
 function approvalRoleKey(value: unknown): string {
   return String(value ?? "")
@@ -419,26 +463,56 @@ export default function HostingRequestDetail() {
     return { signed, rejected, returned, active };
   };
 
-  const mainStatusVariant =
-    request.status === "approved"
-      ? "success"
-      : request.status === "rejected"
-        ? "danger"
-        : "warning";
-  const mainStatusLabel = {
-    en:
-      request.status === "approved"
-        ? "Approved"
-        : request.status === "rejected"
-          ? "Rejected"
-          : "In Signing",
-    ar:
-      request.status === "approved"
-        ? "معتمد"
-        : request.status === "rejected"
-          ? "مرفوض"
-          : "قيد التوقيع",
+  const mainStatus = requestStatusMeta[
+    String(request.status ?? "").toLowerCase()
+  ] ?? {
+    en: requestStatusLabel(request.status, false),
+    ar: requestStatusLabel(request.status, true),
+    variant: "muted" as const,
+    dot: "bg-muted-foreground",
   };
+  const mainStatusVariant = mainStatus.variant;
+  const mainStatusLabel = { en: mainStatus.en, ar: mainStatus.ar };
+
+  // Who returned / rejected the request and why: the step that carries the
+  // "returned" / "rejected" status (signer, time, comment), with the
+  // request's own rejection reason as the fallback for the text.
+  const closingStep =
+    request.status === "returned" || request.status === "rejected"
+      ? ((Array.isArray(request.approvalSteps) ? request.approvalSteps : [])
+          .filter(
+            (st: any) =>
+              String(st.status ?? "").toLowerCase() === request.status,
+          )
+          .sort(
+            (x: any, y: any) =>
+              Number(y.stepOrder ?? 0) - Number(x.stepOrder ?? 0),
+          )[0] ??
+        (Array.isArray(request.approvalSteps)
+          ? request.approvalSteps.find(
+              (st: any) =>
+                Number(st.stepOrder) === Number(request.rejectedAtStep),
+            )
+          : undefined))
+      : undefined;
+  const closingInfo =
+    request.status === "returned" || request.status === "rejected"
+      ? {
+          returned: request.status === "returned",
+          by: closingStep?.signerName || null,
+          role: closingStep
+            ? ar
+              ? closingStep.labelAr ||
+                stepRoles[closingStep.roleRequired]?.ar ||
+                closingStep.roleRequired
+              : closingStep.labelEn ||
+                stepRoles[closingStep.roleRequired]?.en ||
+                closingStep.roleRequired
+            : null,
+          at: closingStep?.signedAt || null,
+          reason: closingStep?.comment || request.rejectionReason || null,
+        }
+      : null;
 
   const handlePrintVoucher = () => {
     if (!request) return;
@@ -451,9 +525,13 @@ export default function HostingRequestDetail() {
           ? ar
             ? "مرفوض"
             : "Rejected"
-          : ar
-            ? "قيد التوقيع والاعتماد"
-            : "Under Signature Workflow";
+          : request.status === "returned"
+            ? ar
+              ? "مُعاد للتعديل"
+              : "Returned for Changes"
+            : ar
+              ? "قيد التوقيع والاعتماد"
+              : "Under Signature Workflow";
 
     const companions = Array.isArray(request.companions)
       ? request.companions
@@ -476,7 +554,7 @@ export default function HostingRequestDetail() {
           </div>
           <div>
             <div style="font-size: 11px; color: #64748b; margin-bottom: 2px;">${ar ? "حالة الطلب" : "Request Status"}</div>
-            <div style="font-size: 13px; font-weight: bold; color: ${request.status === "approved" ? "#16a34a" : request.status === "rejected" ? "#dc2626" : "#d97706"};">${escapeHtml(reqStatusText)}</div>
+            <div style="font-size: 13px; font-weight: bold; color: ${request.status === "approved" ? "#16a34a" : request.status === "rejected" ? "#dc2626" : request.status === "returned" ? "#ea580c" : "#d97706"};">${escapeHtml(reqStatusText)}</div>
           </div>
         </div>
 
@@ -622,9 +700,7 @@ export default function HostingRequestDetail() {
             {ar ? "طباعة الاستمارة" : "Print Voucher"}
           </Button>
           <div className="flex items-center gap-2 bg-background/50 p-1.5 pr-4 rounded-full border shadow-sm">
-            <div
-              className={`w-2 h-2 rounded-full ${request.status === "approved" ? "bg-emerald-500 animate-pulse" : request.status === "rejected" ? "bg-red-500" : "bg-amber-500 animate-pulse"}`}
-            ></div>
+            <div className={`w-2 h-2 rounded-full ${mainStatus.dot}`}></div>
             <StatusBadge
               label={ar ? mainStatusLabel.ar : mainStatusLabel.en}
               variant={mainStatusVariant}
@@ -643,6 +719,55 @@ export default function HostingRequestDetail() {
           )}
         </div>
       </div>
+
+      {closingInfo && (
+        <div
+          role="status"
+          className={`rounded-2xl border p-4 flex gap-3 items-start ${closingInfo.returned ? "border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900/50 dark:bg-orange-950/30 dark:text-orange-200" : "border-red-200 bg-red-50 text-red-900 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"}`}
+        >
+          {closingInfo.returned ? (
+            <ArrowLeft className="w-5 h-5 mt-0.5 shrink-0" />
+          ) : (
+            <XCircle className="w-5 h-5 mt-0.5 shrink-0" />
+          )}
+          <div className="space-y-1 text-sm">
+            <p className="font-bold">
+              {closingInfo.returned
+                ? ar
+                  ? "تمت إعادة الطلب للتعديل"
+                  : "This request was returned for changes"
+                : ar
+                  ? "تم رفض الطلب"
+                  : "This request was rejected"}
+            </p>
+            {(closingInfo.by || closingInfo.role || closingInfo.at) && (
+              <p>
+                {closingInfo.returned
+                  ? ar
+                    ? "أعاده"
+                    : "Returned by"
+                  : ar
+                    ? "رفضه"
+                    : "Rejected by"}{" "}
+                <span className="font-semibold">
+                  {closingInfo.by || (ar ? "غير معروف" : "unknown")}
+                </span>
+                {closingInfo.role && <> ({closingInfo.role})</>}
+                {closingInfo.at && (
+                  <>
+                    {" "}
+                    {ar ? "في" : "on"} {formatDateTime(closingInfo.at)}
+                  </>
+                )}
+              </p>
+            )}
+            <p>
+              <span className="font-semibold">{ar ? "السبب:" : "Reason:"}</span>{" "}
+              {closingInfo.reason || (ar ? "لم يُذكر سبب" : "No reason given")}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -912,7 +1037,7 @@ export default function HostingRequestDetail() {
                                   : "secondary"
                               }
                             >
-                              {h.status}
+                              {requestStatusLabel(h.status, ar)}
                             </Badge>
                           </TableCell>
                         </TableRow>

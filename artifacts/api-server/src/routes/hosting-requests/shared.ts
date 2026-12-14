@@ -392,6 +392,8 @@ export async function getRequestWithSteps(
     remarks: row.remarks,
     status: row.status,
     currentStepOrder: row.current_step_order,
+    rejectedAtStep: row.rejected_at_step ?? null,
+    rejectionReason: row.rejection_reason ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     propertyName: row.property_name,
