@@ -20,6 +20,11 @@ import {
   translateHostingStatus,
   translateHostingRelation,
 } from "../value-translators";
+import {
+  reservationOverdue,
+  reservationOverdueLabel,
+  todayISO,
+} from "./stale-stays";
 import type { ReportProcessorContext } from "./context";
 import { matchesRoomType, matchesGender } from "./context";
 
@@ -298,6 +303,7 @@ export function processReservations(ctx: ReportProcessorContext): any[] {
     roomMap,
     applySearchAndDate,
   } = ctx;
+  const today = todayISO();
   const list = reservations
     .filter((r: any) => {
       if (
@@ -319,6 +325,13 @@ export function processReservations(ctx: ReportProcessorContext): any[] {
     })
     .map((r: any) => {
       const room = r.roomId ? roomMap[r.roomId] : null;
+      // A past arrival is not a current one: flag a reservation still
+      // UPCOMING after its arrival date, or still CHECKED_IN after its
+      // check-out date.
+      const overdue = reservationOverdue(r, today);
+      const baseStatus = ar
+        ? translateReservationStatus(r.status, true)
+        : r.status || "UPCOMING";
       return {
         id: r.id,
         guestName:
@@ -338,9 +351,10 @@ export function processReservations(ctx: ReportProcessorContext): any[] {
         roomNumber: room ? room.roomNumber : "—",
         checkInDate: formatDate(r.checkInDate, "—"),
         checkOutDate: formatDate(r.checkOutDate, "—"),
-        status: ar
-          ? translateReservationStatus(r.status, true)
-          : r.status || "UPCOMING",
+        status: overdue
+          ? `${baseStatus} — ${reservationOverdueLabel(overdue, ar)}`
+          : baseStatus,
+        overdue,
         notes: r.notes || "—",
       };
     });

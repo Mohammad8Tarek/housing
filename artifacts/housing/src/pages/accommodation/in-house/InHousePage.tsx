@@ -60,6 +60,7 @@ import {
   type EndingFilter,
 } from "./components/EndingStayFilter";
 import { NoGateActivityFilter } from "./components/NoGateActivityFilter";
+import { StaleReservationsNotice } from "./components/StaleReservationsNotice";
 import {
   VacationDialog,
   type VacationDialogState,
@@ -1111,12 +1112,22 @@ export default function InHouse() {
         ar={ar}
         value={ending}
         counts={(assignmentsRes as any)?.endingCounts}
+        staleReservations={
+          (assignmentsRes as any)?.staleReservations?.length ?? 0
+        }
         onChange={(v) => {
           setEnding(v);
           if (v) setAbsent(false);
           setCurrentPage(1);
         }}
       />
+
+      {ending === "overdue" && (
+        <StaleReservationsNotice
+          ar={ar}
+          items={(assignmentsRes as any)?.staleReservations}
+        />
+      )}
 
       <NoGateActivityFilter
         ar={ar}

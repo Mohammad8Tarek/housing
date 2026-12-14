@@ -135,6 +135,16 @@ export function ReportFilters({
             label: "Vacant Dirty Turnover",
             labelAr: "شاغرة متسخة معلقة",
           },
+          {
+            value: "RESERVATION_WITHOUT_STAY",
+            label: "Checked-In Reservation Without Stay",
+            labelAr: "حجز (تم التسكين) بدون إقامة",
+          },
+          {
+            value: "STAY_WITH_CLOSED_RESERVATION",
+            label: "Active Stay, Reservation Closed",
+            labelAr: "إقامة نشطة وحجزها مغلق",
+          },
         ];
       case "housekeeping":
         return [

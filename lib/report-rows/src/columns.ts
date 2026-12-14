@@ -517,6 +517,7 @@ export const REPORT_COLUMNS: Record<string, ReportColumnDef[]> = {
     },
     { key: "daysOverdue", label: "Days Overdue", labelAr: "أيام التأخير" },
     { key: "companyName", label: "Company", labelAr: "الشركة" },
+    { key: "stayStatus", label: "Stay Status", labelAr: "حالة الإقامة" },
   ],
   checkout_log: [
     {

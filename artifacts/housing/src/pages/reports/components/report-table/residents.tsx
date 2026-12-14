@@ -305,11 +305,13 @@ export function ReservationsCells(c: ReportRowCtx) {
         <Badge
           variant="outline"
           className={
-            row.status === "UPCOMING"
-              ? "bg-amber-50 text-amber-800 border-amber-300"
-              : row.status === "CHECKED_IN"
-                ? "bg-green-50 text-green-800 border-green-300"
-                : "bg-muted text-muted-foreground"
+            row.overdue
+              ? "bg-rose-50 text-rose-800 border-rose-300 font-semibold whitespace-normal"
+              : row.status === "UPCOMING"
+                ? "bg-amber-50 text-amber-800 border-amber-300"
+                : row.status === "CHECKED_IN"
+                  ? "bg-green-50 text-green-800 border-green-300"
+                  : "bg-muted text-muted-foreground"
           }
         >
           {row.status === "UPCOMING"

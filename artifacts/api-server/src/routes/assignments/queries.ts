@@ -12,7 +12,11 @@ import {
   ListAssignmentsQueryParams,
   ListAssignmentsResponse,
 } from "@workspace/api-zod";
-import { requirePermission } from "../../middlewares/permissions.js";
+import {
+  hasPermission,
+  requirePermission,
+} from "../../middlewares/permissions.js";
+import { listStaleCheckedInReservations } from "../../lib/stale-reservations.js";
 import { getTenantId } from "../../lib/request-utils.js";
 import { findProfileAcrossAllProperties } from "../../lib/cross-property-service.js";
 import { buildAssignmentSearchConditions } from "../../lib/search-helper.js";
@@ -87,6 +91,12 @@ router.get(
         conditions.push(searchCond);
       }
     }
+
+    // Reservation names are shown only to users who may read reservations.
+    const authUser = (req as any).authUser;
+    const canSeeReservations = Boolean(
+      authUser && hasPermission(authUser, "reservations", "view"),
+    );
 
     // Residents with no gate scan for the property's absence_alert_days.
     const wantAbsent = query.absent === "1" || query.absent === "true";
@@ -171,6 +181,16 @@ router.get(
         .from(assignmentsTable)
         .where(eq(assignmentsTable.status, "ACTIVE"));
 
+      // Reservations still CHECKED_IN past their check-out date with no bed
+      // behind them: the In-House "past check-out date" view lists them so
+      // they are not hidden (they are not stays, so they are not table rows).
+      const staleReservations = canSeeReservations
+        ? await listStaleCheckedInReservations(tenantDb, {
+            pastCheckOutBefore: today,
+            limit: 100,
+          })
+        : [];
+
       // How many residents have no gate scan for `absenceDays` days.
       let absentCount = 0;
       if (absentSql) {
@@ -205,6 +225,7 @@ router.get(
       return {
         total,
         endingCounts,
+        staleReservations,
         absence: { days: absenceDays, count: absentCount },
         data: items.map((i) => ({
           ...i.assignment,
@@ -283,6 +304,7 @@ router.get(
         limit,
       },
       endingCounts: result.endingCounts,
+      staleReservations: result.staleReservations,
       absence: result.absence,
     });
   },

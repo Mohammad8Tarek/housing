@@ -13,6 +13,25 @@ import { translateDepartment } from "../bilingual-hospitality-dict";
 import { translateReservationStatus } from "../value-translators";
 import type { ReportProcessorContext } from "./context";
 import { comparableDate, matchesRoomType, matchesGender } from "./context";
+import {
+  daysPast,
+  isPastCheckOut,
+  linkReservationsToStays,
+  noStayLabel,
+  reservationOverdue,
+  reservationOverdueLabel,
+  todayISO,
+  type ReservationOverdue,
+} from "./stale-stays";
+
+/** A reservation status with its overdue flag appended, when it has one. */
+function withOverdue(
+  label: string,
+  overdue: ReservationOverdue,
+  ar: boolean,
+): string {
+  return overdue ? `${label} — ${reservationOverdueLabel(overdue, ar)}` : label;
+}
 
 // OPERA PMS: MANAGER FLASH REPORT (تقرير المدير الصباحي التنفيذي)
 export function processManagerFlash(ctx: ReportProcessorContext): any[] {
@@ -87,6 +106,7 @@ export function processArrivalsManifest(ctx: ReportProcessorContext): any[] {
     filteredFloorIds,
     applySearchAndDate,
   } = ctx;
+  const today = todayISO();
   const list = reservations
     .filter((r: any) => {
       if (r.status?.toUpperCase() === "CANCELLED") return false;
@@ -121,6 +141,7 @@ export function processArrivalsManifest(ctx: ReportProcessorContext): any[] {
       const fName = room ? floorMap[room.floorId] || "—" : "—";
       const checkInD = comparableDate(r.checkInDate);
       const checkOutD = comparableDate(r.checkOutDate);
+      const overdue = reservationOverdue(r, today);
       let nights = 0;
       if (checkInD && checkOutD) {
         const diffTime = Math.abs(
@@ -145,9 +166,17 @@ export function processArrivalsManifest(ctx: ReportProcessorContext): any[] {
         checkInDate: formatDate(r.checkInDate, "—"),
         checkOutDate: formatDate(r.checkOutDate, "—"),
         nights: nights > 0 ? nights : "—",
-        status: ar
-          ? translateReservationStatus(r.status, true)
-          : r.status || "CONFIRMED",
+        status: withOverdue(
+          ar
+            ? translateReservationStatus(r.status, true)
+            : r.status || "CONFIRMED",
+          overdue,
+          ar,
+        ),
+        overdue,
+        overdueDays: overdue
+          ? daysPast(overdue === "PAST_CHECK_OUT" ? checkOutD : checkInD, today)
+          : 0,
         vipStatus: r.isVip
           ? ar
             ? "هام (VIP)"
@@ -189,6 +218,7 @@ export function processDeparturesManifest(ctx: ReportProcessorContext): any[] {
     filterNationality,
     filterRoomType,
     assignments,
+    reservations,
     buildingMap,
     floorMap,
     roomMap,
@@ -198,7 +228,7 @@ export function processDeparturesManifest(ctx: ReportProcessorContext): any[] {
     applySearchAndDate,
   } = ctx;
   const todayStr = new Date().toISOString().split("T")[0];
-  const list = assignments
+  const stayRows = assignments
     .filter((a: any) => {
       const emp = empMap[a.profileId] || {};
       const room = roomMap[a.roomId];
@@ -300,12 +330,80 @@ export function processDeparturesManifest(ctx: ReportProcessorContext): any[] {
               : "Dirty"
             : room.status || "—",
       };
-    })
-    .sort((a: any, b: any) => {
-      const dA = comparableDate(a.checkOutDate);
-      const dB = comparableDate(b.checkOutDate);
-      return dB.localeCompare(dA);
     });
+
+  // Reservations still CHECKED_IN past their check-out date with no bed
+  // behind them: the stay was ended elsewhere but the reservation was not, so
+  // the guest is due out (or already gone) and must be listed, not hidden.
+  const today = todayISO();
+  const staleRows = linkReservationsToStays(
+    reservations || [],
+    assignments,
+    empMap,
+  )
+    .checkedInWithoutStay.filter((r: any) => isPastCheckOut(r, today))
+    .filter((r: any) => {
+      const room = r.roomId ? roomMap[r.roomId] : null;
+      if (filterBuilding !== "all" && !room) return false;
+      if (
+        filterBuilding !== "all" &&
+        room &&
+        !filteredBuildingIds.has(room.buildingId)
+      )
+        return false;
+      if (filterFloor !== "all" && room && !filteredFloorIds.has(room.floorId))
+        return false;
+      if (filterDepartment !== "all" && r.department !== filterDepartment)
+        return false;
+      if (filterGender !== "all" && !matchesGender(r.gender, filterGender))
+        return false;
+      if (
+        filterNationality !== "all" &&
+        String(r.nationality ?? "").toLowerCase() !==
+          filterNationality.toLowerCase()
+      )
+        return false;
+      if (
+        filterRoomType !== "all" &&
+        room &&
+        !matchesRoomType(room, filterRoomType)
+      )
+        return false;
+      return true;
+    })
+    .map((r: any) => {
+      const room = r.roomId ? roomMap[r.roomId] || {} : {};
+      const days = daysPast(comparableDate(r.checkOutDate), today);
+      return {
+        id: `res-${r.id}`,
+        reservationId: r.id,
+        staleReservation: true,
+        profileName: getProfileDisplayName(r, ar) || `RES-${r.id}`,
+        profileId: r.profileCode || `RES-${r.id}`,
+        nationalId: r.guestIdCardNumber || "—",
+        phone: r.guestPhone || "—",
+        department: getProfileDisplayDepartment(r, ar) || "—",
+        jobTitle: getProfileDisplayJobTitle(r, ar) || "—",
+        roomNumber: room.roomNumber || "—",
+        buildingName: buildingMap[room.buildingId] || "—",
+        floorName: floorMap[room.floorId] || "—",
+        bedNumber: r.bedNumber || "—",
+        checkInDate: formatDate(r.checkInDate, "—"),
+        checkOutDate: formatDate(r.checkOutDate, "—"),
+        status: "CHECKED_IN",
+        departureCategory: ar
+          ? `متأخر ${days} يوم — الحجز ما زال (تم التسكين)`
+          : `Overdue ${days}d — reservation still Checked In`,
+        reason: noStayLabel(ar),
+        roomStatusAfter: room.status || "—",
+      };
+    });
+
+  const list = [...stayRows, ...staleRows].sort((a: any, b: any) => {
+    const dA = comparableDate(a.checkOutDate);
+    const dB = comparableDate(b.checkOutDate);
+    return dB.localeCompare(dA);
+  });
 
   return applySearchAndDate(list, "checkOutDate", (a) => [
     a.profileName,
@@ -474,8 +572,10 @@ export function processRoomDiscrepancy(ctx: ReportProcessorContext): any[] {
     filterRoomType,
     rooms,
     assignments,
+    reservations,
     buildingMap,
     floorMap,
+    roomMap,
     empMap,
     filteredBuildingIds,
     filteredFloorIds,
@@ -644,6 +744,108 @@ export function processRoomDiscrepancy(ctx: ReportProcessorContext): any[] {
       });
     }
   });
+
+  // Reservations vs stays: the Reservations page and the rooms must agree on
+  // who is in the building.
+  const inScope = (room: any): boolean => {
+    if (!room) return filterBuilding === "all" && filterFloor === "all";
+    if (filterBuilding !== "all" && !filteredBuildingIds.has(room.buildingId))
+      return false;
+    if (filterFloor !== "all" && !filteredFloorIds.has(room.floorId))
+      return false;
+    if (filterRoomType !== "all" && !matchesRoomType(room, filterRoomType))
+      return false;
+    return true;
+  };
+  const roomFo = (room: any): string => {
+    const occ = assignments.filter(
+      (a: any) =>
+        a.roomId === room.id &&
+        (a.status === "ACTIVE" || a.status === "VACATION"),
+    ).length;
+    return `${occ}/${room.capacity || 1}`;
+  };
+  const today = todayISO();
+  const links = linkReservationsToStays(
+    reservations || [],
+    assignments,
+    empMap,
+  );
+
+  // 6. Reservation says Checked In, but no stay holds a bed for the guest (the
+  //    room shows vacant and the guest is in no In-House list).
+  for (const r of links.checkedInWithoutStay) {
+    const room = r.roomId ? roomMap[r.roomId] : null;
+    if (!inScope(room)) continue;
+    const pastOut = isPastCheckOut(r, today);
+    const guest = getProfileDisplayName(r, ar) || `RES-${r.id}`;
+    discrepancies.push({
+      id: idSeq++,
+      roomId: room?.id ?? null,
+      reservationId: r.id,
+      roomNumber: room?.roomNumber ?? "—",
+      buildingName: room ? buildingMap[room.buildingId] || "—" : "—",
+      floorName: room ? floorMap[room.floorId] || "—" : "—",
+      type: "RESERVATION_WITHOUT_STAY",
+      typeLabel: ar
+        ? "حجز (تم التسكين) بدون إقامة نشطة"
+        : "Checked-In Reservation Without Stay",
+      severity: "CRITICAL",
+      severityLabel: ar ? "حرج" : "Critical",
+      foStatus: ar
+        ? `حجز #${r.id}: تم التسكين${pastOut ? ` — تعدّى تاريخ المغادرة ${formatDate(r.checkOutDate, "—")}` : ""}`
+        : `Reservation #${r.id}: Checked In${pastOut ? ` — past check-out ${formatDate(r.checkOutDate, "—")}` : ""}`,
+      hkStatus: room
+        ? ar
+          ? `الغرفة تظهر ${roomFo(room)} (${room.status || "—"}) — لا إقامة نشطة`
+          : `Room shows ${roomFo(room)} (${room.status || "—"}) — no active stay`
+        : ar
+          ? "لا غرفة ولا إقامة نشطة"
+          : "No room, no active stay",
+      impactedResidents: guest,
+      recommendedAction: ar
+        ? "إن كان النزيل غادر: سجّل مغادرة الحجز. إن كان ما زال مقيماً: أعد تسكينه في الغرفة."
+        : "If the guest left: check the reservation out. If they still live here: restore their stay in the room.",
+    });
+  }
+
+  // 7. Vice versa: a stay still holds a bed, but the reservation it came from
+  //    was already completed or cancelled.
+  for (const { stay, reservation: r } of links.staysWithClosedReservation) {
+    const room = stay.roomId ? roomMap[stay.roomId] : null;
+    if (!inScope(room)) continue;
+    const emp = empMap[stay.profileId];
+    discrepancies.push({
+      id: idSeq++,
+      roomId: room?.id ?? null,
+      reservationId: r.id,
+      roomNumber: room?.roomNumber ?? "—",
+      buildingName: room ? buildingMap[room.buildingId] || "—" : "—",
+      floorName: room ? floorMap[room.floorId] || "—" : "—",
+      type: "STAY_WITH_CLOSED_RESERVATION",
+      typeLabel: ar
+        ? "إقامة نشطة وحجزها مغلق"
+        : "Active Stay, Reservation Closed",
+      severity: "WARNING",
+      severityLabel: ar ? "تحذير" : "Warning",
+      foStatus: ar
+        ? `حجز #${r.id}: ${translateReservationStatus(r.status, true)}`
+        : `Reservation #${r.id}: ${r.status}`,
+      hkStatus: room
+        ? ar
+          ? `الغرفة ${roomFo(room)} — الإقامة ما زالت نشطة`
+          : `Room ${roomFo(room)} — stay still active`
+        : ar
+          ? "الإقامة ما زالت نشطة"
+          : "Stay still active",
+      impactedResidents: emp
+        ? getProfileDisplayName(emp, ar)
+        : getProfileDisplayName(r, ar) || `#${stay.profileId}`,
+      recommendedAction: ar
+        ? "إن كان النزيل غادر: سجّل مغادرته من المقيمين لتحرير السرير. وإلا صحّح حالة الحجز."
+        : "If the guest left: check them out in In-House to release the bed. Otherwise correct the reservation.",
+    });
+  }
 
   // Filter by status/severity if set
   const filteredDiscrepancies = discrepancies.filter((d: any) => {
