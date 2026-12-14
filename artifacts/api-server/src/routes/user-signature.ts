@@ -159,13 +159,13 @@ router.get(
       return;
     }
     const authUser = await loadAuthUser(req, res);
+    // loadAuthUser has already answered (401 / 2FA setup required).
+    if (!authUser) return;
     const canView =
       admin.isSystemAdmin ||
       targetUserId === admin.userId ||
-      (authUser
-        ? hasPermission(authUser, "users", "view") &&
-          (await targetAllowed(authUser, targetUserId, "view"))
-        : false);
+      (hasPermission(authUser, "users", "view") &&
+        (await targetAllowed(authUser, targetUserId, "view")));
     if (!canView) {
       res.status(403).json({
         success: false,
@@ -209,15 +209,15 @@ router.post(
     }
     const isSelf = targetUserId === admin.userId;
     const authUser = await loadAuthUser(req, res);
+    // loadAuthUser has already answered (401 / 2FA setup required).
+    if (!authUser) return;
     // Another user's signature: only for users this actor may manage (not
     // admins / super admins, same property), so approvals cannot be forged.
     const canEdit =
       admin.isSystemAdmin ||
       isSelf ||
-      (authUser
-        ? hasPermission(authUser, "users", "edit") &&
-          (await targetAllowed(authUser, targetUserId, "manage"))
-        : false);
+      (hasPermission(authUser, "users", "edit") &&
+        (await targetAllowed(authUser, targetUserId, "manage")));
     if (!canEdit) {
       res.status(403).json({
         success: false,
@@ -321,15 +321,15 @@ router.delete(
     }
     const isSelf = targetUserId === admin.userId;
     const authUser = await loadAuthUser(req, res);
+    // loadAuthUser has already answered (401 / 2FA setup required).
+    if (!authUser) return;
     // Another user's signature: only for users this actor may manage (not
     // admins / super admins, same property), so approvals cannot be forged.
     const canDelete =
       admin.isSystemAdmin ||
       isSelf ||
-      (authUser
-        ? hasPermission(authUser, "users", "edit") &&
-          (await targetAllowed(authUser, targetUserId, "manage"))
-        : false);
+      (hasPermission(authUser, "users", "edit") &&
+        (await targetAllowed(authUser, targetUserId, "manage")));
     if (!canDelete) {
       res.status(403).json({
         success: false,
