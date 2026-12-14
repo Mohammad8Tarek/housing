@@ -27,6 +27,7 @@ import {
   KeyExtendBody,
 } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
+import { resolveCardDeparture } from "../lib/lock-card-expiry.js";
 
 // Open-ended contracts (عقد مفتوح) have no end date, so a card issued for them
 // would otherwise never expire. Give it a bounded default validity instead.
@@ -270,6 +271,8 @@ router.post(
         guestName: data.guestName || "GUEST",
         isDuplicate: false,
         workstationId: data.workstation || "WS1",
+        // The card expires with the stay (it was always issued open-ended).
+        checkOut: data.departureDate || null,
       });
       if (!result.success) {
         res.status(500).json({ error: result.error || "Key issuance failed" });
@@ -737,9 +740,13 @@ router.post(
             issuedBy: (req.session as any)?.userId
               ? Number((req.session as any).userId)
               : undefined,
+            // Record the expiry written on the card when this request
+            // encoded it, so the key list shows when it stops working.
             expiresAt: parsed.data.expiresAt
               ? new Date(parsed.data.expiresAt)
-              : undefined,
+              : parsed.data.encodeCard && cardNumber
+                ? resolveCardDeparture(checkOut ? String(checkOut) : null)
+                : undefined,
             notes: parsed.data.notes,
             status: "active",
           })
@@ -832,19 +839,68 @@ router.post(
         if (lockInfo?.lockNumber) realRoomNumber = lockInfo.lockNumber;
       }
 
-      // Revoke on the encoder (checkout the room using real room number)
+      // Revoke on the lock server (KO for the room's real lock number). A
+      // failure is never reported as success: without `force` the key stays
+      // active and the caller gets 502; with `force` (card lost, lock server
+      // down for good) it is revoked in the system and the response says the
+      // lock itself was not updated.
+      const force = [true, "true", 1].includes(req.body?.force);
+      let lockRevoke: { attempted: boolean; success: boolean; error?: string } =
+        { attempted: false, success: true };
       if (key.roomId) {
+        lockRevoke = { attempted: true, success: false };
         try {
-          const encoder = getEncoder(propertyId, encoderType);
-          if (await encoder.isConnected()) {
-            await encoder.checkout(realRoomNumber);
+          const status = await getLockStatus(propertyId);
+          if (!status.connected) {
+            lockRevoke.error = "Lock server not connected";
+          } else {
+            const r = await checkoutForProperty(propertyId, realRoomNumber);
+            lockRevoke.success = Boolean(r?.success);
+            if (!r?.success) lockRevoke.error = r?.error || "Lock refused";
           }
-        } catch (encErr) {
-          logger.warn(
-            { err: encErr },
-            "[Keys] Encoder revoke failed (continuing with DB revoke)",
+        } catch (encErr: any) {
+          lockRevoke.error = encErr?.message || String(encErr);
+        }
+        if (!lockRevoke.success) {
+          logger.error(
+            {
+              propertyId,
+              keyId: key.id,
+              roomNumber: realRoomNumber,
+              err: lockRevoke.error,
+              forced: force,
+            },
+            "[Keys] Lock revoke failed",
           );
         }
+      }
+
+      if (!lockRevoke.success && !force) {
+        await withTenant(propertyId, async (db: any) => {
+          return db.insert(keyAuditLogTable).values({
+            propertyId,
+            keyId: key.id,
+            action: "revoke_failed",
+            performedBy: (req.session as any)?.userId
+              ? Number((req.session as any).userId)
+              : undefined,
+            cardNumber: key.cardNumber,
+            roomNumber: realRoomNumber,
+            details: { error: lockRevoke.error ?? null, encoderType },
+          });
+        }).catch((auditErr: any) =>
+          logger.error({ err: auditErr }, "[Keys] revoke_failed audit error"),
+        );
+        res.status(502).json({
+          error:
+            "تعذر إلغاء الكارت على سيرفر الأقفال، والكارت ما زال يفتح الباب. تأكد من اتصال سيرفر الأقفال وحاول مرة أخرى.",
+          errorEn:
+            "The lock server did not revoke the card, so it still opens the door. Check the lock server connection and try again.",
+          code: "LOCK_REVOKE_FAILED",
+          details: lockRevoke.error,
+          lockRevoked: false,
+        });
+        return;
       }
 
       const [updated] = await withTenant(propertyId, async (db: any) => {
@@ -872,6 +928,11 @@ router.post(
             : undefined,
           cardNumber: key.cardNumber,
           roomNumber: realRoomNumber,
+          details: {
+            lockRevoked: lockRevoke.success,
+            forced: !lockRevoke.success,
+            lockError: lockRevoke.error ?? null,
+          },
         });
       });
 
@@ -880,7 +941,17 @@ router.post(
         io.to(`property:${propertyId}`).emit("keys:revoked", updated);
       }
 
-      res.json(updated);
+      res.json({
+        ...updated,
+        lockRevoked: lockRevoke.success,
+        ...(lockRevoke.success
+          ? {}
+          : {
+              warning:
+                "تم إلغاء الكارت في النظام فقط؛ سيرفر الأقفال لم يؤكد الإلغاء والكارت قد يظل يفتح الباب. / Revoked in the system only: the lock server did not confirm it, so the card may still open the door.",
+              lockError: lockRevoke.error,
+            }),
+      });
     } catch (err: any) {
       logger.error({ err }, "[Keys] Revoke error");
       res.status(500).json({ error: "Failed to revoke key" });

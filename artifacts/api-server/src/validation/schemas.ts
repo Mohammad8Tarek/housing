@@ -723,7 +723,12 @@ export const LockUpdateBody = body({
   protocol: o(bText(60)),
   status: o(bText(40)),
 });
-export const KeyRevokeBody = body({ propertyId: o(bId), type: o(bText(40)) });
+export const KeyRevokeBody = body({
+  propertyId: o(bId),
+  type: o(bText(40)),
+  // Revoke in the system even when the lock server could not revoke the card.
+  force: o(bBool),
+});
 export const KeyExtendBody = body({ propertyId: o(bId), expiresAt: o(bDate) });
 // HR sync / eSign (external integrations — record payloads stay flexible)
 const hrRecords = z.array(z.record(z.string(), z.any())).max(20000);

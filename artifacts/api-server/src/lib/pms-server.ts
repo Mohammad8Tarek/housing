@@ -1,5 +1,6 @@
 import * as net from "net";
 import { logger } from "./logger.js";
+import { resolveCardDeparture } from "./lock-card-expiry.js";
 
 const STX = 0x02;
 const ETX = 0x03;
@@ -77,11 +78,8 @@ function buildFiasKrCommand(
   profileJobNumber?: string | null,
 ): Buffer {
   const arrival = formatFiasDate(new Date());
-  // If no checkOutDate provided, use far-future date (2099) so card works indefinitely
-  const depDate = checkOutDate
-    ? new Date(checkOutDate)
-    : new Date("2099-12-31");
-  const departure = formatFiasDate(depDate);
+  // The stay's checkout date, else a bounded default — never open-ended.
+  const departure = formatFiasDate(resolveCardDeparture(checkOutDate));
   const kt = isDuplicate ? "KTD" : "KTN";
   const kc = workstationId.replace("WS", "KC");
   const fullName = profileJobNumber
