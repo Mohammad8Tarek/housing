@@ -55,6 +55,10 @@ import {
   translateDepartment,
   translateJobTitle,
 } from "@/lib/bilingual-hospitality-dict";
+import {
+  resolveLookupSelectValue,
+  withCurrentOption,
+} from "@/lib/lookup-select";
 import { useCheckDuplicates } from "@/hooks/use-check-duplicates";
 import {
   DocumentPreviewModal,
@@ -293,11 +297,40 @@ export function EditProfileDialog({
     LOOKUP_CATEGORIES.NATIONALITY,
   );
 
-  const filteredJobTitles = form.department
+  // The value each lookup Select shows — and saves — for the stored value, so
+  // a stored "Kitchen" still shows when the list spells it differently, only
+  // the Arabic side is filled, or it is not in the list at all.
+  const deptValue = resolveLookupSelectValue(
+    form.department,
+    form.departmentAr,
+    departments,
+    (v) => translateDepartment(v, "en"),
+  );
+  const jobTitleValue = resolveLookupSelectValue(
+    form.jobTitle,
+    form.jobTitleAr,
+    allJobTitles,
+    (v) => translateJobTitle(v, "en"),
+  );
+  const deptOptions = withCurrentOption(
+    departments,
+    deptValue,
+    form.departmentAr,
+  );
+
+  const filteredJobTitles = deptValue
     ? allJobTitles.filter(
-        (jt) => !jt.parentValue || jt.parentValue === form.department,
+        (jt) =>
+          !jt.parentValue ||
+          jt.parentValue.trim().toLowerCase() === deptValue.toLowerCase(),
       )
     : allJobTitles;
+  const jobTitleOptions = withCurrentOption(
+    filteredJobTitles,
+    jobTitleValue,
+    form.jobTitleAr,
+    allJobTitles,
+  );
 
   const invalidate = () => {
     queryClient.invalidateQueries({
@@ -402,25 +435,19 @@ export function EditProfileDialog({
     }
     const { status: _omittedStatus, ...cleanData } = form;
     const finalDept =
-      form.employmentType === "THIRD_PARTY"
-        ? "Third Party"
-        : form.department?.trim() ||
-          translateDepartment(form.departmentAr || "", "en");
+      form.employmentType === "THIRD_PARTY" ? "Third Party" : deptValue;
     const finalDeptAr =
       form.employmentType === "THIRD_PARTY"
         ? "طرف ثالث"
-        : form.departmentAr?.trim() ||
-          translateDepartment(form.department || "", "ar");
+        : form.departmentAr?.trim() || translateDepartment(deptValue, "ar");
     const finalTitle =
       form.employmentType === "THIRD_PARTY"
         ? form.jobTitle?.trim() || "Third Party Staff"
-        : form.jobTitle?.trim() ||
-          translateJobTitle(form.jobTitleAr || "", "en");
+        : jobTitleValue;
     const finalTitleAr =
       form.employmentType === "THIRD_PARTY"
         ? form.jobTitleAr?.trim() || "عمالة طرف ثالث"
-        : form.jobTitleAr?.trim() ||
-          translateJobTitle(form.jobTitle || "", "ar");
+        : form.jobTitleAr?.trim() || translateJobTitle(jobTitleValue, "ar");
 
     updateMutation.mutate({
       id: profile.id,
@@ -940,8 +967,12 @@ export function EditProfileDialog({
                           </div>
                           {departments.length > 0 && !isManualDept ? (
                             <Select
-                              value={form.department}
+                              value={deptValue}
                               onValueChange={(v) => {
+                                // Radix reports "" when the value it was given
+                                // is not (yet) among its items; never let that
+                                // wipe the stored department.
+                                if (!v) return;
                                 const matched = departments.find(
                                   (d) => d.value === v,
                                 );
@@ -966,7 +997,7 @@ export function EditProfileDialog({
                                 />
                               </SelectTrigger>
                               <SelectContent>
-                                {departments.map((d) => (
+                                {deptOptions.map((d) => (
                                   <SelectItem key={d.id} value={d.value}>
                                     {ar && d.valueAr
                                       ? `${d.valueAr} (${d.value})`
@@ -1076,8 +1107,10 @@ export function EditProfileDialog({
                         </div>
                         {allJobTitles.length > 0 && !isManualJobTitle ? (
                           <Select
-                            value={form.jobTitle}
+                            value={jobTitleValue}
                             onValueChange={(v) => {
+                              // See the department Select: ignore Radix's "".
+                              if (!v) return;
                               const jt = allJobTitles.find(
                                 (t) => t.value === v,
                               );
@@ -1090,9 +1123,7 @@ export function EditProfileDialog({
                                 level: jt?.extraValue || p.level,
                               }));
                             }}
-                            disabled={
-                              !form.department && departments.length > 0
-                            }
+                            disabled={!deptValue && departments.length > 0}
                           >
                             <SelectTrigger className="h-9 w-full">
                               <SelectValue
@@ -1102,7 +1133,7 @@ export function EditProfileDialog({
                               />
                             </SelectTrigger>
                             <SelectContent>
-                              {filteredJobTitles.map((j) => (
+                              {jobTitleOptions.map((j) => (
                                 <SelectItem key={j.id} value={j.value}>
                                   {ar && j.valueAr
                                     ? `${j.valueAr} (${j.value})`
