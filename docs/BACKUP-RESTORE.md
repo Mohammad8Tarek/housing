@@ -1,21 +1,25 @@
 # Database backup & restore / النسخ الاحتياطي والاستعادة
 
-Last updated: 12/12/2026
+Last updated: 14/12/2026
 
 ## What runs / ماذا يعمل
 
-`.github/workflows/db-backup.yml` runs **every night at 03:00 Cairo time** (01:00 UTC)
-and on demand (Actions tab -> DB Backup -> Run workflow). Each run:
+`.github/workflows/db-backup.yml` runs **on demand only** (Actions tab -> DB Backup ->
+Run workflow). The nightly 03:00 Cairo schedule is switched off (14/12/2026) because
+the `BACKUP_DATABASE_URL` secret was never set and every scheduled run failed, so
+**no backup runs automatically**. To turn it back on, set the secret and restore the
+`schedule:` trigger in the workflow. Each run:
 
 1. Dumps the production Railway Postgres with `pg_dump` (custom format, compressed).
 2. **Verifies the dump by restoring it** into a scratch Postgres 18 container in the
    same job and counting restored tables. A backup that cannot restore fails the run,
-   and GitHub emails the repo owner on scheduled-workflow failure.
+   and GitHub shows the failed run in the Actions tab.
 3. Uploads the dump as a workflow artifact kept for **14 days**
    (Actions -> DB Backup -> pick a run -> Artifacts).
 
-تعمل المهمة كل ليلة الساعة 03:00 بتوقيت القاهرة: تفريغ كامل لقاعدة البيانات،
-ثم التحقق من النسخة باستعادتها فعلياً داخل قاعدة مؤقتة، ثم حفظها كأرتيفاكت لمدة 14 يوماً.
+المهمة الليلية متوقفة حالياً، ولا تُعمل أي نسخة احتياطية تلقائياً. التشغيل اليدوي فقط:
+تفريغ كامل لقاعدة البيانات، ثم التحقق من النسخة باستعادتها فعلياً داخل قاعدة مؤقتة،
+ثم حفظها كأرتيفاكت لمدة 14 يوماً.
 
 ## Required secret / السر المطلوب
 
@@ -73,10 +77,10 @@ scripts/db/restore.sh --dump property-3.dump \
 - A property dump contains only that property's tenant schema. Restoring it
   **in place** drops and recreates that schema's objects; shared `public`
   structure (buildings, floors, the properties row) is not touched and comes
-  from the full nightly dump if ever needed.
+  from a full dump if ever needed.
 - Tenant tables reference `public.*`, so a property dump cannot be
   live-restored into an empty database; its workflow run verifies archive
-  integrity instead, and the nightly full run live-tests restore of everything.
+  integrity instead, and a full run live-tests restore of everything.
 - For one property, prefer `pnpm property-backup` (next section): it also
   covers the property's rows in shared `public` tables.
 - `restore.sh` runs in a single transaction: if any object fails, nothing is
@@ -201,7 +205,7 @@ How user accounts are restored / كيف تتم استعادة المستخدمي
 المستخدمون الموجودون الآن وليسوا في النسخة يفقدون صلاحية هذا العقار فقط ولا يُحذفون.
 
 Restore works into a property that exists in the database (same id). Bringing
-back a property that was deleted entirely still needs the full nightly dump.
+back a property that was deleted entirely still needs a full dump.
 
 ## Notes / ملاحظات
 
