@@ -11,6 +11,7 @@ import {
   inaccessibleHotelIds,
   HOTEL_ACCESS_DENIED_MESSAGE,
 } from "./shared.js";
+import { buildHostingRequestUpdate } from "./update-query.js";
 import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
@@ -108,33 +109,8 @@ router.put(
           return;
         }
 
-        await client.query(
-          `UPDATE public.hosting_requests
-         SET
-           number_of_rooms = $1,
-           family_members_count = $2,
-           from_date = $3,
-           to_date = $4,
-           consumed_days = $5,
-           hotel_id = $6,
-           visit_hotel_id = $7,
-           family_members_included = $8,
-           remarks = $9,
-           updated_at = NOW()
-         WHERE id = $10`,
-          [
-            body.numberOfRooms,
-            body.familyMembersCount,
-            body.fromDate,
-            body.toDate,
-            body.consumedDays,
-            body.hotelId ?? null,
-            body.visitHotelId ?? null,
-            body.familyMembersIncluded ?? null,
-            body.remarks ?? null,
-            requestId,
-          ],
-        );
+        const update = buildHostingRequestUpdate(body, requestId);
+        await client.query(update.text, update.values);
 
         await client.query("COMMIT");
 
