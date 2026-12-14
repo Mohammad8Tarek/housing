@@ -47,16 +47,12 @@ if (!DB) {
   process.exit(1);
 }
 const pool = new Pool({ connectionString: DB });
-// Initial password for the accounts this script creates: from the environment
-// only (no built-in default). Every account it creates must change it at the
-// first sign-in (must_change_password = TRUE).
-const INITIAL_PASSWORD = process.env["DEFAULT_PROFILE_PORTAL_PASSWORD"];
-if (!INITIAL_PASSWORD || !INITIAL_PASSWORD.trim()) {
-  console.error("❌ DEFAULT_PROFILE_PORTAL_PASSWORD not set");
-  process.exit(1);
-}
+// Initial password for the accounts this script creates:
+// DEFAULT_PROFILE_PORTAL_PASSWORD when set, otherwise 1234. Every account it
+// creates must change it at the first sign-in (must_change_password = TRUE).
 function temporaryPassword(): string {
-  return INITIAL_PASSWORD as string;
+  const value = process.env["DEFAULT_PROFILE_PORTAL_PASSWORD"];
+  return value && value.trim() ? value : "1234";
 }
 async function run() {
   const client = await pool.connect();

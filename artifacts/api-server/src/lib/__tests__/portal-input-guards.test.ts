@@ -46,13 +46,13 @@ describe("LIKE escaping", () => {
 });
 
 describe("portal account default password", () => {
-  it("comes only from DEFAULT_PROFILE_PORTAL_PASSWORD", () => {
-    expect(configuredDefaultPortalPassword({} as any)).toBeNull();
+  it("is 1234 unless DEFAULT_PROFILE_PORTAL_PASSWORD overrides it", () => {
+    expect(configuredDefaultPortalPassword({} as any)).toBe("1234");
     expect(
       configuredDefaultPortalPassword({
         DEFAULT_PROFILE_PORTAL_PASSWORD: "   ",
       } as any),
-    ).toBeNull();
+    ).toBe("1234");
     expect(
       configuredDefaultPortalPassword({
         DEFAULT_PROFILE_PORTAL_PASSWORD: "from-env",

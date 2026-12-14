@@ -6,7 +6,6 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { logActivity } from "../../lib/activity-logger.js";
 import {
-  DEFAULT_PASSWORD_NOT_CONFIGURED_MESSAGE,
   ensureProfilePortalAccount,
   generateTemporaryPortalPassword,
 } from "../../lib/portal-accounts.js";
@@ -472,10 +471,8 @@ router.post(
     const propertyId = checkedBodyPropertyId(req, res, parsed.data.propertyId);
     if (!propertyId) return;
 
-    let notConfigured = false;
     if (isActive) {
-      const ensured = await ensureProfilePortalAccount(propertyId, profileId);
-      notConfigured = Boolean(ensured.notConfigured);
+      await ensureProfilePortalAccount(propertyId, profileId);
     }
 
     const [account] = await withTenant(propertyId, async (tenantDb) => {
@@ -487,16 +484,6 @@ router.post(
     });
 
     if (!account) {
-      if (notConfigured) {
-        res.status(503).json({
-          success: false,
-          code: "DEFAULT_PASSWORD_NOT_CONFIGURED",
-          message:
-            "لا يمكن إنشاء حساب البوابة: كلمة المرور الافتراضية غير مضبوطة على الخادم. عيّن كلمة مرور للموظف بدلاً من ذلك / Can't create the portal account: the server has no default password configured. Set a password for the resident instead",
-          detail: DEFAULT_PASSWORD_NOT_CONFIGURED_MESSAGE,
-        });
-        return;
-      }
       res
         .status(404)
         .json({ success: false, message: "Portal account not found" });

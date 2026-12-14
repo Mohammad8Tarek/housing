@@ -2,7 +2,6 @@ import { profilePortalAccountsTable, withTenant } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
-import { logger } from "./logger.js";
 
 export type PortalAccountSyncResult = {
   profileId: string;
@@ -10,27 +9,26 @@ export type PortalAccountSyncResult = {
   moved?: boolean;
   deactivatedPrevious?: boolean;
   temporaryPassword?: string;
-  /**
-   * No account existed and none was created because
-   * DEFAULT_PROFILE_PORTAL_PASSWORD is not set.
-   */
-  notConfigured?: boolean;
 };
 
-export const DEFAULT_PASSWORD_NOT_CONFIGURED_MESSAGE =
-  "DEFAULT_PROFILE_PORTAL_PASSWORD is not set: portal accounts can't be created with a default password";
+/**
+ * The built-in starting password for new portal accounts, kept by the owner's
+ * choice. Every account created with it has mustChangePassword set, so the
+ * resident has to replace it at the first sign-in, and it can't be chosen as
+ * the new password.
+ */
+export const BUILT_IN_DEFAULT_PORTAL_PASSWORD = "1234";
 
 /**
- * The initial password for newly provisioned portal accounts, from
- * DEFAULT_PROFILE_PORTAL_PASSWORD only (no built-in fallback). Null when unset:
- * account provisioning is then skipped with a logged error; the profile itself
- * is still saved, and an admin can set a password for the resident.
+ * The initial password for newly provisioned portal accounts:
+ * DEFAULT_PROFILE_PORTAL_PASSWORD when it is set (an optional override),
+ * otherwise the built-in default.
  */
 export function configuredDefaultPortalPassword(
   env: NodeJS.ProcessEnv = process.env,
-): string | null {
+): string {
   const value = env["DEFAULT_PROFILE_PORTAL_PASSWORD"];
-  return value && value.trim() ? value : null;
+  return value && value.trim() ? value : BUILT_IN_DEFAULT_PORTAL_PASSWORD;
 }
 
 const TEMP_PASSWORD_ALPHABET =
@@ -49,30 +47,6 @@ export function generateTemporaryPortalPassword(length = 10): string {
   return out.length === length ? out : generateTemporaryPortalPassword(length);
 }
 
-let lastNotConfiguredLog = 0;
-function logNotConfigured(profileId: string): void {
-  // At most once a minute: bulk imports call this for every row.
-  const now = Date.now();
-  if (now - lastNotConfiguredLog < 60_000) return;
-  lastNotConfiguredLog = now;
-  logger.error(
-    { profileId },
-    `[portal-accounts] ${DEFAULT_PASSWORD_NOT_CONFIGURED_MESSAGE}`,
-  );
-}
-
-async function accountExists(
-  tenantDb: any,
-  profileId: string,
-): Promise<boolean> {
-  const [row] = await tenantDb
-    .select({ id: profilePortalAccountsTable.id })
-    .from(profilePortalAccountsTable)
-    .where(eq(profilePortalAccountsTable.profileId, profileId))
-    .limit(1);
-  return Boolean(row);
-}
-
 function normalizeProfileId(profileId: string | null | undefined): string {
   return String(profileId ?? "").trim();
 }
@@ -82,10 +56,6 @@ async function createAccount(
   profileId: string,
 ): Promise<PortalAccountSyncResult> {
   const temporaryPassword = configuredDefaultPortalPassword();
-  if (!temporaryPassword) {
-    logNotConfigured(profileId);
-    return { profileId, created: false, notConfigured: true };
-  }
   const passwordHash = await bcrypt.hash(temporaryPassword, 12);
 
   await tenantDb.insert(profilePortalAccountsTable).values({
@@ -111,17 +81,6 @@ export async function ensureProfilePortalAccount(
 
   return await withTenant(propertyId, async (tenantDb) => {
     const temporaryPassword = configuredDefaultPortalPassword();
-    if (!temporaryPassword) {
-      if (await accountExists(tenantDb, normalizedProfileId)) {
-        return { profileId: normalizedProfileId, created: false };
-      }
-      logNotConfigured(normalizedProfileId);
-      return {
-        profileId: normalizedProfileId,
-        created: false,
-        notConfigured: true,
-      };
-    }
     // Insert and treat a unique violation as "already exists" (no TOCTOU race
     // between a SELECT and the INSERT).
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
