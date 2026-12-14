@@ -15,11 +15,14 @@ export function EndingStayFilter({
   ar,
   value,
   counts,
+  staleReservations = 0,
   onChange,
 }: {
   ar: boolean;
   value: EndingFilter | null;
   counts?: EndingCounts | null;
+  /** Reservations still "Checked In" past check-out with no bed (no stay). */
+  staleReservations?: number;
   onChange: (v: EndingFilter | null) => void;
 }) {
   const chips: Array<{
@@ -27,12 +30,15 @@ export function EndingStayFilter({
     label: string;
     n: number | undefined;
     tone: string;
+    /** Reservations past check-out without a stay, listed under the chip. */
+    extra?: number;
   }> = [
     {
       key: "overdue",
       label: ar ? "تعدّى تاريخ الخروج" : "Past check-out date",
       n: counts?.overdue,
       tone: "rose",
+      extra: staleReservations,
     },
     {
       key: "7",
@@ -77,7 +83,7 @@ export function EndingStayFilter({
             className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-all ${
               selected
                 ? `${toneClass[c.tone]} ring-2 ring-offset-1 ring-current`
-                : c.n
+                : c.n || c.extra
                   ? toneClass[c.tone]
                   : "border-border text-muted-foreground"
             }`}
@@ -85,6 +91,18 @@ export function EndingStayFilter({
             {c.key === "overdue" && <AlarmClock className="w-3.5 h-3.5" />}
             {c.label}
             <span className="tabular-nums">({c.n ?? "–"})</span>
+            {c.extra ? (
+              <span
+                className="tabular-nums rounded-full bg-rose-600 px-1.5 text-[10px] text-white"
+                title={
+                  ar
+                    ? "حجوزات ما زالت (تم التسكين) بعد تاريخ الخروج بدون سرير"
+                    : "Reservations still Checked In past check-out, with no bed"
+                }
+              >
+                +{c.extra} {ar ? "حجز" : "res."}
+              </span>
+            ) : null}
           </button>
         );
       })}

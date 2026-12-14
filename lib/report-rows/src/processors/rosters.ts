@@ -11,6 +11,13 @@ import {
 } from "../profile-display-utils";
 import { formatNationality } from "../countries";
 import type { ReportProcessorContext } from "./context";
+import { comparableDate } from "./context";
+import {
+  daysPast,
+  isPastCheckOut,
+  linkReservationsToStays,
+  noStayLabel,
+} from "./stale-stays";
 
 /** YYYY-MM-DD for today (local). */
 function todayISO(): string {
@@ -152,9 +159,22 @@ export function processNationalitiesRoster(ctx: ReportProcessorContext): any[] {
 
 // 3) OVERSTAY REPORT (الإقامات المتجاوزة)
 export function processOverstay(ctx: ReportProcessorContext): any[] {
-  const { ar, applySearchAndDate } = ctx;
+  const {
+    ar,
+    applySearchAndDate,
+    assignments,
+    reservations,
+    roomMap,
+    empMap,
+    buildingMap,
+    filterBuilding,
+    filterFloor,
+    filterDepartment,
+    filteredBuildingIds,
+    filteredFloorIds,
+  } = ctx;
   const today = todayISO();
-  const list = inHouseRows(ctx)
+  const stayRows = inHouseRows(ctx)
     .filter(({ a }) => {
       const exp = a.expectedCheckOutDate;
       if (!exp) return false;
@@ -166,14 +186,68 @@ export function processOverstay(ctx: ReportProcessorContext): any[] {
       return {
         fullName: getProfileDisplayName(emp, ar) || `#${a.profileId}`,
         location: `${bldName ? bldName + " • " : ""}${room.roomNumber}`,
+        roomNumber: room.roomNumber,
+        buildingName: bldName,
         department: getProfileDisplayDepartment(emp, ar) || "—",
         checkInDate: formatDate(a.checkInDate, "—"),
         expectedCheckOutDate: formatDate(a.expectedCheckOutDate, "—"),
         daysOverdue: over,
         companyName: companyLabel(emp, ar),
+        stayStatus: ar ? "مقيم بالسكن" : "In-House",
+        staleReservation: false,
       };
+    });
+
+  // Reservations still CHECKED_IN past their check-out date with no bed
+  // behind them. The stay was ended by a route that did not close the
+  // reservation, so they are in no In-House list; they are overdue all the
+  // same and must be listed until someone checks them out or re-houses them.
+  const staleRows = linkReservationsToStays(
+    reservations || [],
+    assignments || [],
+    empMap,
+  )
+    .checkedInWithoutStay.filter((r: any) => isPastCheckOut(r, today))
+    .filter((r: any) => {
+      const room = r.roomId ? roomMap[r.roomId] : null;
+      if (filterBuilding !== "all" && filterBuilding) {
+        if (!room || !filteredBuildingIds.has(Number(room.buildingId)))
+          return false;
+      }
+      if (filterFloor !== "all" && filterFloor) {
+        if (!room || !filteredFloorIds.has(Number(room.floorId))) return false;
+      }
+      if (
+        filterDepartment !== "all" &&
+        filterDepartment &&
+        r.department !== filterDepartment
+      )
+        return false;
+      return true;
     })
-    .sort((x, y) => y.daysOverdue - x.daysOverdue);
+    .map((r: any) => {
+      const room = r.roomId ? roomMap[r.roomId] : null;
+      const bldName = room ? buildingMap[room.buildingId] || "" : "";
+      const roomNumber = room?.roomNumber ?? "—";
+      return {
+        fullName: getProfileDisplayName(r, ar) || `RES-${r.id}`,
+        location: `${bldName ? bldName + " • " : ""}${roomNumber}`,
+        roomNumber,
+        buildingName: bldName,
+        department: getProfileDisplayDepartment(r, ar) || "—",
+        checkInDate: formatDate(r.checkInDate, "—"),
+        expectedCheckOutDate: formatDate(r.checkOutDate, "—"),
+        daysOverdue: daysPast(comparableDate(r.checkOutDate), today),
+        companyName: companyLabel(r, ar),
+        stayStatus: noStayLabel(ar),
+        staleReservation: true,
+        reservationId: r.id,
+      };
+    });
+
+  const list = [...stayRows, ...staleRows].sort(
+    (x, y) => y.daysOverdue - x.daysOverdue,
+  );
   return applySearchAndDate(list, undefined, (r) => [
     r.fullName,
     r.location,

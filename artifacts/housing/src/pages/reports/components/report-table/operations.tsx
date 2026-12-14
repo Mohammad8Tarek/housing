@@ -146,7 +146,11 @@ export function ArrivalsManifestCells(c: ReportRowCtx) {
       <TableCell>
         <Badge
           variant="outline"
-          className="bg-emerald-50 text-emerald-700 border-emerald-300 text-xs"
+          className={
+            row.overdue
+              ? "bg-rose-50 text-rose-800 border-rose-300 text-xs font-semibold whitespace-normal"
+              : "bg-emerald-50 text-emerald-700 border-emerald-300 text-xs"
+          }
         >
           {row.status}
         </Badge>
@@ -219,6 +223,7 @@ export function DeparturesManifestCells(c: ReportRowCtx) {
         <Badge
           variant="outline"
           className={
+            row.staleReservation ||
             row.departureCategory?.includes("تصفية") ||
             row.departureCategory?.includes("Departed")
               ? "bg-red-100 text-red-800 border-red-200 font-semibold"

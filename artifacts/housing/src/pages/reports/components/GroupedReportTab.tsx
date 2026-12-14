@@ -83,6 +83,30 @@ export function GroupedReportTab({
     staleTime: 15000,
   });
 
+  // Overstay also lists reservations still "Checked In" past their check-out
+  // date with no bed behind them (no In-House stay, so the housing breakdown
+  // above cannot see them). Built by the shared report-rows builder.
+  const { data: overstayRows } = useQuery({
+    queryKey: ["/api/reports/rows/overstay", propertyId, ar ? "ar" : "en"],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/reports/rows/overstay?propertyId=${propertyId}&all=1&lang=${ar ? "ar" : "en"}`,
+        { credentials: "include" },
+      );
+      if (!res.ok) return { data: [] };
+      return res.json();
+    },
+    enabled: !!propertyId && kind === "overstay",
+    staleTime: 15000,
+  });
+  const staleReservations = useMemo(
+    () =>
+      ((overstayRows?.data as any[]) || []).filter(
+        (r: any) => r.staleReservation,
+      ),
+    [overstayRows],
+  );
+
   // Flatten residents with room context (breakdown kinds), or map history rows.
   // Names/job/department resolve through the shared bilingual helpers so Arabic
   // mode shows Arabic (transliterating names and dictionary-translating titles
@@ -300,6 +324,31 @@ export function GroupedReportTab({
           meta: `${ar ? "عدد" : "Count"}: ${rws.length}`,
           rows: rws,
         }));
+      const staleRows = staleReservations
+        .filter(
+          (r: any) =>
+            !q ||
+            [r.fullName, r.roomNumber, r.buildingName, r.companyName]
+              .filter(Boolean)
+              .some((v) => String(v).toLowerCase().includes(q)),
+        )
+        .map((r: any) => ({
+          name: r.fullName,
+          room: r.roomNumber,
+          checkin: r.checkInDate,
+          expected: r.expectedCheckOutDate,
+          over: r.daysOverdue,
+          company: r.companyName,
+        }));
+      if (staleRows.length > 0) {
+        grouped.push({
+          label: ar
+            ? "حجوزات ما زالت (تم التسكين) بدون سرير — راجعها: مغادرة أو إعادة تسكين"
+            : "Reservations still Checked In with no bed — review: check out or re-house",
+          meta: `${ar ? "عدد" : "Count"}: ${staleRows.length}`,
+          rows: staleRows,
+        });
+      }
     } else {
       const groupKey = kind === "company" ? "companyName" : "nationality";
       cols =
@@ -361,7 +410,7 @@ export function GroupedReportTab({
 
     const count = grouped.reduce((n, g) => n + g.rows.length, 0);
     return { groups: grouped, columns: cols, screenCount: count };
-  }, [residents, kind, search, ar, fromDate, toDate]);
+  }, [residents, staleReservations, kind, search, ar, fromDate, toDate]);
 
   const handlePrint = async () => {
     if (!groups.length) {

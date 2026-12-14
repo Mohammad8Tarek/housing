@@ -91,6 +91,11 @@ export async function checkoutStayInTx(
     notes?: string | null;
     /** Reservation to complete; defaults to the one named in the notes. */
     reservationId?: number | null;
+    /**
+     * Status the profile gets. Defaults to "LEFT" (شيكاوت); null leaves the
+     * profile as the caller set it (HR departure keeps "DEPARTED").
+     */
+    profileStatus?: string | null;
   },
 ): Promise<StayCheckoutResult> {
   const [current] = await tenantDb
@@ -185,33 +190,72 @@ export async function checkoutStayInTx(
   }
 
   // Workflow: a checked-out profile becomes "LEFT" (شيكاوت).
-  if (current.profileId) {
+  const profileStatus =
+    opts.profileStatus === undefined ? "LEFT" : opts.profileStatus;
+  if (current.profileId && profileStatus) {
     await tenantDb
       .update(profilesTable)
-      .set({ status: "LEFT" })
+      .set({ status: profileStatus })
       .where(eq(profilesTable.id, current.profileId));
   }
 
-  // The reservation this stay came from is finished too (only while it is
-  // still CHECKED_IN, so a cancelled or completed one is never rewritten).
-  let reservation: typeof reservationsTable.$inferSelect | null = null;
-  const reservationId =
-    opts.reservationId ?? reservationIdFromNotes(current.notes);
-  if (reservationId) {
-    const [done] = await tenantDb
-      .update(reservationsTable)
-      .set({ status: "COMPLETED", checkOutDate: opts.checkOutDate })
-      .where(
-        and(
-          eq(reservationsTable.id, reservationId),
-          eq(reservationsTable.status, "CHECKED_IN"),
-        ),
-      )
-      .returning();
-    reservation = done ?? null;
-  }
+  // The reservation this stay came from is finished too.
+  const reservation = await completeStayReservationInTx(tenantDb, {
+    notes: current.notes,
+    reservationId: opts.reservationId,
+    profileId: current.profileId,
+    checkOutDate: opts.checkOutDate,
+  });
 
   return { ok: true, assignment: updated, room, reservation };
+}
+
+/**
+ * Close the reservation a stay came from when that stay ends by any route:
+ * checkout, HR departure, a move to another hotel. The reservation is the id
+ * passed, else the one named in the stay's notes ("حجز رقم #12"), else (notes
+ * edited or overwritten) the guest's CHECKED_IN reservation matched by
+ * profile code / national ID: one person holds one bed, so a checked-in
+ * reservation of theirs belongs to the stay being closed. Only a reservation
+ * still CHECKED_IN is touched, so a cancelled or completed one is never
+ * rewritten. Without this the Reservations page keeps showing the guest
+ * "Checked In" after the bed was released. Must run in the same transaction
+ * that closes the stay.
+ */
+export async function completeStayReservationInTx(
+  tenantDb: TenantDb,
+  opts: {
+    notes: string | null | undefined;
+    reservationId?: number | null;
+    /** profiles.id of the resident, for the match when notes name no reservation. */
+    profileId?: number | null;
+    checkOutDate: string;
+  },
+): Promise<typeof reservationsTable.$inferSelect | null> {
+  const reservationId =
+    opts.reservationId ?? reservationIdFromNotes(opts.notes);
+  const target = reservationId
+    ? eq(reservationsTable.id, reservationId)
+    : opts.profileId
+      ? sql`${reservationsTable.id} = (
+          SELECT r.id FROM reservations r
+          JOIN profiles p ON p.id = ${opts.profileId}
+          WHERE r.status = 'CHECKED_IN'
+            AND (
+              (coalesce(trim(r.profile_code), '') <> '' AND trim(r.profile_code) = trim(p.profile_id))
+              OR (coalesce(trim(r.guest_id_card_number), '') <> '' AND trim(r.guest_id_card_number) = trim(p.national_id))
+            )
+          ORDER BY r.id DESC
+          LIMIT 1
+        )`
+      : null;
+  if (!target) return null;
+  const [done] = await tenantDb
+    .update(reservationsTable)
+    .set({ status: "COMPLETED", checkOutDate: opts.checkOutDate })
+    .where(and(target, eq(reservationsTable.status, "CHECKED_IN")))
+    .returning();
+  return done ?? null;
 }
 
 /**

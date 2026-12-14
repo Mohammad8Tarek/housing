@@ -14,6 +14,7 @@ import { eq, and, or, sql, not, count } from "drizzle-orm";
 import { broadcastToProperty } from "./websocket.js";
 import { logActivity } from "./activity-logger.js";
 import { su } from "./request-utils.js";
+import { completeStayReservationInTx } from "./stay-checkout.js";
 import { hasPermission } from "../middlewares/permissions.js";
 import {
   roomStatusAfterDeparture,
@@ -282,6 +283,13 @@ export async function archiveSourceProfileOnTransfer(
             : `تم النقل إلى فندق: ${targetPropertyName}`,
         })
         .where(eq(assignmentsTable.id, oldAssignment.id));
+      // The stay ended here, so the reservation it came from is finished too
+      // (else it stays "Checked In" with no bed behind it).
+      await completeStayReservationInTx(srcDb, {
+        notes: oldAssignment.notes,
+        profileId: oldAssignment.profileId,
+        checkOutDate: nowStr,
+      });
 
       const [room] = await srcDb
         .select()
@@ -784,6 +792,12 @@ export async function executeCrossPropertyTransfer(
           .join(" | "),
       })
       .where(eq(assignmentsTable.id, oldAssignment.id));
+    // The source stay ended, so the reservation it came from is finished too.
+    await completeStayReservationInTx(srcDb, {
+      notes: oldAssignment.notes,
+      profileId: oldAssignment.profileId,
+      checkOutDate: nowStr,
+    });
 
     if (oldRoom) {
       const [oldRemaining] = await srcDb

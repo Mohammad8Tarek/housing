@@ -792,11 +792,29 @@ router.delete(
 
       if (!assertResvPropertyAccess(req, res, propertyId)) return;
 
-      await withTenant(propertyId, async (tenantDb) => {
-        await tenantDb
+      // Deleting a checked-in reservation would hide a stay that still holds a
+      // bed (or, if the bed was already released, the record of it): it must
+      // be checked out first.
+      const deleted = await withTenant(propertyId, async (tenantDb) => {
+        return await tenantDb
           .delete(reservationsTable)
-          .where(eq(reservationsTable.id, params.data.id));
+          .where(
+            and(
+              eq(reservationsTable.id, params.data.id),
+              ne(reservationsTable.status, "CHECKED_IN"),
+            ),
+          )
+          .returning({ id: reservationsTable.id });
       });
+      if (deleted.length === 0) {
+        res.status(409).json({
+          error: "لا يمكن حذف حجز تم تسكينه. سجّل مغادرة النزيل أولاً.",
+          errorEn:
+            "A checked-in reservation cannot be deleted. Check the guest out first.",
+          code: "RESERVATION_CHECKED_IN",
+        });
+        return;
+      }
 
       if (existing) {
         const s = su(req);
@@ -1540,15 +1558,42 @@ const handleCancelReservation = async (req: any, res: any): Promise<void> => {
 
     if (!assertResvPropertyAccess(req, res, propertyId)) return;
 
-    const [updated] = await withTenant(propertyId, async (tenantDb) => {
-      return await tenantDb
+    // A checked-in reservation has a bed behind it: cancelling it here would
+    // leave that stay active with its reservation "Cancelled". It is ended by
+    // check-out (which also releases the bed), never by cancel.
+    const outcome = await withTenant(propertyId, async (tenantDb) => {
+      const [row] = await tenantDb
         .update(reservationsTable)
         .set({ status: "CANCELLED" })
-        .where(eq(reservationsTable.id, id))
+        .where(
+          and(
+            eq(reservationsTable.id, id),
+            ne(reservationsTable.status, "CHECKED_IN"),
+          ),
+        )
         .returning();
+      if (row) return { updated: row, currentStatus: row.status } as const;
+      const [found] = await tenantDb
+        .select({ status: reservationsTable.status })
+        .from(reservationsTable)
+        .where(eq(reservationsTable.id, id))
+        .limit(1);
+      return { currentStatus: found?.status ?? null } as const;
     });
 
+    const updated = "updated" in outcome ? outcome.updated : null;
     if (!updated) {
+      if (outcome.currentStatus) {
+        res.status(409).json({
+          error:
+            "لا يمكن إلغاء حجز تم تسكينه. سجّل مغادرة النزيل أولاً لتحرير السرير.",
+          errorEn:
+            "A checked-in reservation cannot be cancelled. Check the guest out first so the bed is released.",
+          code: "RESERVATION_CHECKED_IN",
+          currentStatus: outcome.currentStatus,
+        });
+        return;
+      }
       res.status(404).json({ error: "Reservation not found" });
       return;
     }
