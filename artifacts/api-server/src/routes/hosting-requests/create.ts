@@ -10,6 +10,8 @@ import {
   ensureProfileInTargetSchema,
   resolveRequestId,
   canAccessProperty,
+  inaccessibleHotelIds,
+  HOTEL_ACCESS_DENIED_MESSAGE,
   generateRequestNumber,
   getRequestWithSteps,
 } from "./shared.js";
@@ -38,6 +40,16 @@ router.post(
 
       const body = parsed.data;
 
+      // Tenant isolation: the home hotel and the visit residence must both be
+      // properties this user may access, checked before any lookup.
+      const propId = body.hotelId || user.propertyId;
+      if (inaccessibleHotelIds(user, [propId, body.visitHotelId]).length > 0) {
+        res
+          .status(403)
+          .json({ success: false, message: HOTEL_ACCESS_DENIED_MESSAGE });
+        return;
+      }
+
       // Get requester info from DB (never trust client body for these)
       const userRes = await pool.query(
         "SELECT username, department, job_title FROM public.users WHERE id = $1",
@@ -50,7 +62,6 @@ router.post(
       const requester = userRes.rows[0];
 
       // Look up profile in tenant schema to get real name, clock number, dept & position
-      const propId = body.hotelId || user.propertyId;
       const requestedClock = body.clockNumber || requester.username;
       let profileName = requestedClock;
       let clockNumber = requestedClock;
