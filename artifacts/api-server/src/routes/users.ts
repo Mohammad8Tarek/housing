@@ -1,5 +1,12 @@
 import { revokeUserSessions } from "../lib/session-revoke.js";
-import { canActOnUser, isRootUser } from "../lib/user-access.js";
+import {
+  ACCESS_FIELDS,
+  canActOnUser,
+  changedAccessFields,
+  isRootUser,
+  relaxedAccess,
+  scopesWithinActor,
+} from "../lib/user-access.js";
 import { Router } from "express";
 import {
   db,
@@ -102,6 +109,21 @@ function validateNoPrivilegeEscalation(
         error:
           "لا يمكنك منح دور مدير نظام عام أو تقني لعدم امتلاكك صلاحية الـ Super Admin",
         errorEn: "You cannot grant Super Admin or System Admin roles",
+      };
+    }
+    // The admin role carries (almost) every module; only an admin may hand
+    // it out, otherwise it would grant permissions the actor does not hold.
+    const actorIsAdmin = (actor.roles ?? []).some(
+      (r: string) => String(r).trim().toLowerCase() === "admin",
+    );
+    if (
+      !actorIsAdmin &&
+      targetRoles.some((r) => String(r).trim().toLowerCase() === "admin")
+    ) {
+      return {
+        valid: false,
+        error: "لا يمكنك منح دور المدير (admin) لأنك لا تملكه",
+        errorEn: "You cannot grant the admin role without holding it",
       };
     }
   }
@@ -672,7 +694,9 @@ router.patch(
     const actor = await loadAuthUser(req, res);
     if (!actor) return;
 
-    const { password, propertyIds, ...updateData } = parsed.data as any;
+    const { password, ...updateData } = parsed.data as any;
+    let propertyIds: number[] | undefined = (parsed.data as any).propertyIds;
+    delete updateData.propertyIds;
 
     // Sanitize permission scopes: normalize keys, coerce values to a deduped
     // list of positive property ids, drop empty lists (empty = unrestricted).
@@ -699,6 +723,29 @@ router.patch(
       updateData.permissionScopes = clean;
     }
 
+    // A non-root user may edit their own profile fields, never their own
+    // access (roles, permissions, denies, scopes, properties, status):
+    // otherwise users.manage_permissions would let them lift their own
+    // restrictions. Values resent unchanged by the UI are simply dropped.
+    if (!isRootUser(actor) && Number(actor.id) === targetUser.id) {
+      const changed = changedAccessFields(targetUser as any, {
+        ...updateData,
+        propertyIds,
+      });
+      if (changed.length > 0) {
+        res.status(403).json({
+          error:
+            "لا يمكنك تعديل أدوارك أو صلاحياتك أو فروعك أو حالة حسابك بنفسك",
+          errorEn:
+            "You cannot change your own roles, permissions, properties or account status",
+          fields: changed,
+        });
+        return;
+      }
+      for (const field of ACCESS_FIELDS) delete updateData[field];
+      propertyIds = undefined;
+    }
+
     const escalationCheck = validateNoPrivilegeEscalation(
       actor,
       updateData.roles,
@@ -711,6 +758,36 @@ router.patch(
         errorEn: escalationCheck.errorEn,
       });
       return;
+    }
+
+    // Removing a denied permission or widening a permission scope grants
+    // access just like adding a permission, so it passes the same check.
+    const relaxed = relaxedAccess(targetUser as any, updateData);
+    if (relaxed.permissions.length > 0) {
+      const relaxCheck = validateNoPrivilegeEscalation(
+        actor,
+        undefined,
+        relaxed.properties,
+        relaxed.permissions,
+      );
+      if (!relaxCheck.valid) {
+        res.status(403).json({
+          error: relaxCheck.error,
+          errorEn: relaxCheck.errorEn,
+        });
+        return;
+      }
+      if (
+        !isRootUser(actor) &&
+        !scopesWithinActor(actor.permissionScopes, relaxed.scopes)
+      ) {
+        res.status(403).json({
+          error: "لا يمكنك توسيع نطاق صلاحية خارج النطاق المسموح لك",
+          errorEn:
+            "You cannot widen a permission scope beyond your own scope for it",
+        });
+        return;
+      }
     }
 
     // تحقق من تغيير اسم المستخدم - يجب أن يكون فريداً
@@ -1202,6 +1279,17 @@ router.post(
         .from(usersTable)
         .where(inArray(usersTable.id, ids.map(Number)));
       const blocked = targets.filter((t) => !canActOnUser(actor, t, "manage"));
+      // Bulk actions only change access fields (role, properties, status),
+      // which a non-root user may never change on their own account.
+      if (!isRootUser(actor) && ids.map(Number).includes(Number(actor.id))) {
+        res.status(403).json({
+          error: "لا يمكنك تعديل أدوارك أو فروعك أو حالة حسابك بنفسك",
+          errorEn:
+            "You cannot change your own roles, properties or account status",
+          userIds: [Number(actor.id)],
+        });
+        return;
+      }
       if (blocked.length > 0) {
         res.status(403).json({
           error: "لا يمكنك إدارة بعض المستخدمين المحددين",
