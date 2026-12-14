@@ -9,8 +9,9 @@ vi.mock("../maintenance-daily-report.js", () => ({
 vi.mock("../report-rows-server.js", () => ({}));
 vi.mock("../session-store-ref.js", () => ({}));
 
-const { cairoParts, isDue, renderCsv, reportColumns } =
+const { cairoParts, isDue, renderCsv, reportColumns, internalSessionCookie } =
   await import("../report-schedules");
+const { unsign } = await import("cookie-signature");
 
 // 2026-11-12 is a Thursday; Cairo is UTC+2 in November.
 const at = (iso: string) => new Date(iso);
@@ -93,5 +94,25 @@ describe("CSV", () => {
       false,
     );
     expect(cols.map((c) => c.key)).toEqual(["name"]);
+  });
+});
+
+describe("internalSessionCookie", () => {
+  it("presents the run's session as a signed session cookie", () => {
+    const header = internalSessionCookie(
+      "run123",
+      "test-secret",
+      "sunrise.sid",
+    );
+    expect(header).toMatch(/^sunrise\.sid=s%3A/);
+    // What express-session does with it: decode, strip "s:", verify.
+    const value = decodeURIComponent(header!.split("=").slice(1).join("="));
+    expect(value.startsWith("s:")).toBe(true);
+    expect(unsign(value.slice(2), "test-secret")).toBe("run123");
+    expect(unsign(value.slice(2), "other-secret")).toBe(false);
+  });
+
+  it("is null without a session secret", () => {
+    expect(internalSessionCookie("run123", "")).toBeNull();
   });
 });
