@@ -9,9 +9,11 @@
  * Every scan must verify that signature over exactly the fields it carries;
  * an unsigned, malformed or legacy (`SUNRISE_RESIDENT:`) payload is rejected.
  *
- * The secret comes only from GATE_SECRET. In production a missing secret makes
- * signing and verifying fail closed (callers answer 503); outside production a
- * random per-boot secret is used so local development still works.
+ * The secret is GATE_SECRET when set. Otherwise the server uses a random
+ * secret it generated once and keeps in the database (gate-secret-store.ts),
+ * so it survives restarts and redeploys. If neither is available in
+ * production, signing and verifying fail closed (callers answer 503); outside
+ * production a random per-boot secret is used so local development still works.
  */
 import crypto from "node:crypto";
 
@@ -23,15 +25,24 @@ const SIGNED_PASS_RE =
   /^SUNRISE:GATE:P(\d+):E(.+?):PID(\d+):R(.*):SIG([0-9a-fA-F]{16})$/;
 
 let devSecret: string | undefined;
+let storedSecret: string | undefined;
+
+/** Install (or clear) the database-stored secret used when GATE_SECRET is unset. */
+export function setStoredGateSecret(secret: string | null | undefined): void {
+  storedSecret = secret?.trim() || undefined;
+}
 
 /**
- * The gate signing secret, or null when it is not configured in production.
+ * The gate signing secret, or null when none is available in production.
+ * Order: GATE_SECRET, then the database-stored secret, then (outside
+ * production only) a random per-boot secret.
  */
 export function getGateSecret(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   const configured = env["GATE_SECRET"]?.trim();
   if (configured) return configured;
+  if (storedSecret) return storedSecret;
   if (env["NODE_ENV"] === "production") return null;
   devSecret ??= crypto.randomBytes(32).toString("hex");
   return devSecret;

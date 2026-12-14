@@ -342,6 +342,23 @@ async function start(): Promise<void> {
     );
   }
 
+  // Gate pass signing secret: GATE_SECRET, else a random one generated once
+  // and kept in public.app_config. Loaded before serving so passes and scans
+  // work from the first request; a failure only leaves gate QR at 503 until a
+  // later request loads it.
+  if (dbCheck.ok) {
+    try {
+      const { ensureGateSecret } = await import("./lib/gate-secret-store.js");
+      if (!(await ensureGateSecret())) {
+        logger.error(
+          "[Gate] no gate pass signing secret: gate QR answers 503 until one loads",
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "[Gate] gate secret setup failed");
+    }
+  }
+
   // Slow, best-effort per-property backfills (room inventory, orphan heal,
   // bilingual). They loop over every tenant, so on installs with many
   // properties they run in the BACKGROUND: boot never waits on them and they

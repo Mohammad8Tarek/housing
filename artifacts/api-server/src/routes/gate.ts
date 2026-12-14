@@ -46,6 +46,7 @@ import {
   verifyGatePassPayload,
   type GatePassFields,
 } from "../lib/gate-pass-signature.js";
+import { ensureGateSecret } from "../lib/gate-secret-store.js";
 import { logActivity } from "../lib/activity-logger.js";
 import { logger } from "../lib/logger.js";
 import { generateDeviceKey, verifyDeviceKey } from "../lib/gate-devices.js";
@@ -61,19 +62,17 @@ import {
 
 const router: Router = Router();
 
-if (!getGateSecret()) {
-  logger.error(
-    "[Gate] GATE_SECRET is not set: gate pass QR signing and QR verification are disabled (503) until it is configured",
-  );
-}
-
-/** The gate signing secret, or answers 503 (fail closed) when unset. */
-function requireGateSecret(res: any, where: string): string | null {
-  const secret = getGateSecret();
+/**
+ * The gate signing secret (GATE_SECRET, else the one stored in the database),
+ * or answers 503 (fail closed) when none can be loaded.
+ */
+async function requireGateSecret(
+  res: any,
+  where: string,
+): Promise<string | null> {
+  const secret = getGateSecret() ?? (await ensureGateSecret());
   if (!secret) {
-    logger.error(
-      `[Gate] ${where} refused: GATE_SECRET is not set in production`,
-    );
+    logger.error(`[Gate] ${where} refused: no gate pass signing secret`);
     res.status(503).json({
       success: false,
       code: "GATE_SECRET_NOT_CONFIGURED",
@@ -117,7 +116,7 @@ router.get(
   validate({ params: ProfileCodeParams, query: CommonListQuery }),
   async (req, res): Promise<void> => {
     try {
-      const secret = requireGateSecret(res, "gate pass");
+      const secret = await requireGateSecret(res, "gate pass");
       if (!secret) return;
 
       const pSess = portalSession(req);
@@ -449,7 +448,7 @@ router.post(
       // typed / barcode-gun employee code (no qrPayload) is looked up as before.
       let qrPass: GatePassFields | null = null;
       if (typeof qrPayload === "string" && qrPayload.trim()) {
-        const secret = requireGateSecret(res, "QR verification");
+        const secret = await requireGateSecret(res, "QR verification");
         if (!secret) return;
         const checked = verifyGatePassPayload(qrPayload, secret);
         if (!checked.ok) {

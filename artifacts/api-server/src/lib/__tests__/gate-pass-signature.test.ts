@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildGatePassPayload,
   getGateSecret,
+  setStoredGateSecret,
   signGatePass,
   verifyGatePassPayload,
 } from "../gate-pass-signature";
@@ -119,6 +120,22 @@ describe("verifyGatePassPayload", () => {
 });
 
 describe("getGateSecret", () => {
+  it("uses the database-stored secret when GATE_SECRET is unset", () => {
+    try {
+      setStoredGateSecret("stored-secret");
+      expect(getGateSecret({ NODE_ENV: "production" } as any)).toBe(
+        "stored-secret",
+      );
+      // GATE_SECRET still wins over the stored one.
+      expect(
+        getGateSecret({ NODE_ENV: "production", GATE_SECRET: "env" } as any),
+      ).toBe("env");
+    } finally {
+      setStoredGateSecret(null);
+    }
+    expect(getGateSecret({ NODE_ENV: "production" } as any)).toBeNull();
+  });
+
   it("uses GATE_SECRET when set", () => {
     expect(
       getGateSecret({ GATE_SECRET: "abc", NODE_ENV: "production" } as any),
