@@ -272,7 +272,7 @@ export function ProfileProfilePopup({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <User className="w-5 h-5 text-primary" />
-              {ar ? "بطاقة الموظف" : "Profile Profile"}
+              {ar ? "بطاقة الموظف" : "Employee Profile"}
             </DialogTitle>
           </DialogHeader>
 

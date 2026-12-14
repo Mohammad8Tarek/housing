@@ -26,6 +26,7 @@ export function renderEditHostingDialog(s: GuestHostingState) {
     editForm,
     setEditForm,
     filteredEditRooms,
+    currentEditRoom,
     handleUpdate,
   } = s;
   return (
@@ -82,6 +83,11 @@ export function renderEditHostingDialog(s: GuestHostingState) {
                 <SelectValue placeholder={ar ? "اختر الغرفة" : "Select room"} />
               </SelectTrigger>
               <SelectContent>
+                {currentEditRoom && (
+                  <SelectItem value={currentEditRoom.id}>
+                    {currentEditRoom.label}
+                  </SelectItem>
+                )}
                 {filteredEditRooms.map((r: any) => (
                   <SelectItem key={r.id} value={String(r.id)}>
                     {r.roomNumber}

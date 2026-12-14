@@ -30,7 +30,6 @@ export function renderHostingsTable(s: GuestHostingState) {
     setPageSize,
     currentPage,
     setCurrentPage,
-    setProfileEmpId,
     setCompanionsDetailHostingId,
     setKeyPromptOpen,
     setSelectedHostingKey,
@@ -55,6 +54,7 @@ export function renderHostingsTable(s: GuestHostingState) {
     getGuestDocs,
     getRoom,
     getRoomNumber,
+    openHostProfile,
     guestProfileLines,
     HOSTING_COLS,
     isHVisible,
@@ -116,10 +116,7 @@ export function renderHostingsTable(s: GuestHostingState) {
                     <TableCell className="font-medium">
                       <button
                         className="flex items-center gap-2 text-left text-sm font-semibold text-primary hover:underline"
-                        onClick={() =>
-                          h.profileId != null &&
-                          setProfileEmpId(Number(h.profileId))
-                        }
+                        onClick={() => openHostProfile(h)}
                       >
                         {emp?.photoUrl ? (
                           <img
