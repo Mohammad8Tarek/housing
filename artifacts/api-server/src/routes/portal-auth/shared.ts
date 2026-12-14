@@ -1,17 +1,18 @@
 // Helpers shared by the portal-auth route modules.
 import { withTenant } from "@workspace/db";
-import { profilesTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { profilesTable, profilePortalAccountsTable } from "@workspace/db";
+import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { logger } from "../../lib/logger.js";
+import { adoptStoredPortalSession } from "../../lib/header-session.js";
+import {
+  isPasswordChangeExemptPath,
+  sendPasswordChangeRequired,
+} from "../../lib/portal-password-gate.js";
 
 export const MAX_FAILED = 5;
 
 export const LOCK_MINUTES = 15;
-
-export function generateTemporaryPassword(): string {
-  return "1234";
-}
 
 export const BLOCKED_PROFILE_STATUSES = new Set([
   "LEFT",
@@ -35,6 +36,8 @@ export function portalSession(req: any) {
         profileId: string;
         propertyId: number;
         fullName: string;
+        /** Copy of the account flag, kept for the global /api gate. */
+        mustChangePassword?: boolean;
       }
     | undefined;
 }
@@ -42,19 +45,18 @@ export function portalSession(req: any) {
 export async function requirePortalAuth(req: any, res: any, next: any) {
   const sess = portalSession(req);
   if (!sess) {
-    // Native app fallback: restore session from X-Session-Id header
+    // Native app fallback: restore session from X-Session-Id header (app.ts
+    // normally did this already; kept for routers mounted without it).
     const xSid = req.headers["x-session-id"] as string | undefined;
 
-    // DEBUG: log why auth failed
-    // (no session ids in logs: they are bearer credentials)
-    const debugInfo: any = {
-      hasCookie: !!req.headers["cookie"],
-      portalInSession: !!(req.session as any)?.portal,
-    };
-
-    if (!xSid) {
+    if (!xSid || !req.sessionStore) {
       logger.warn(
-        { debugInfo },
+        {
+          debugInfo: {
+            hasCookie: !!req.headers["cookie"],
+            portalInSession: !!(req.session as any)?.portal,
+          },
+        },
         "[portal-auth] 401 — no portal session, no X-Session-Id",
       );
       res.status(401).json({ success: false, message: "Not authenticated" });
@@ -62,21 +64,26 @@ export async function requirePortalAuth(req: any, res: any, next: any) {
     }
 
     req.sessionStore.get(xSid, (err: any, storedSess: any) => {
-      debugInfo.storeError = err?.message;
-      debugInfo.storeFound = !!storedSess;
-      debugInfo.storeHasPortal = !!storedSess?.portal;
-      logger.warn({ debugInfo }, "[portal-auth] 401 — X-Session-Id fallback");
-      if (err || !storedSess) {
-        res.status(401).json({ success: false, message: "Not authenticated" });
+      if (
+        !err &&
+        storedSess &&
+        adoptStoredPortalSession(req, xSid, storedSess)
+      ) {
+        checkProfileIsActive(req, res, next);
         return;
       }
-      if (storedSess.portal) {
-        req.session.portal = storedSess.portal;
-        req.sessionID = xSid;
-        checkProfileIsActive(req, res, next);
-      } else {
-        res.status(401).json({ success: false, message: "Not authenticated" });
-      }
+      // (no session ids in logs: they are bearer credentials)
+      logger.warn(
+        {
+          debugInfo: {
+            storeError: err?.message,
+            storeFound: !!storedSess,
+            storeHasPortal: !!storedSess?.portal,
+          },
+        },
+        "[portal-auth] 401 — X-Session-Id fallback",
+      );
+      res.status(401).json({ success: false, message: "Not authenticated" });
     });
     return;
   }
@@ -84,36 +91,93 @@ export async function requirePortalAuth(req: any, res: any, next: any) {
   checkProfileIsActive(req, res, next);
 }
 
-export async function checkProfileIsActive(req: any, res: any, next: any) {
+/**
+ * Current state of the signed-in resident: whether the profile may still use
+ * the portal and whether the account must change its password. `null` fields
+ * mean "unknown" (row missing or database unreachable).
+ */
+export async function loadPortalAccessState(sess: {
+  profileDbId: number;
+  profileId: string;
+  propertyId: number;
+}): Promise<{
+  profileStatus: string | null | undefined;
+  profileFound: boolean;
+  mustChangePassword: boolean | null;
+}> {
+  return withTenant(sess.propertyId, async (tenantDb) => {
+    const [emp] = await tenantDb
+      .select({ status: profilesTable.status })
+      .from(profilesTable)
+      .where(eq(profilesTable.id, sess.profileDbId))
+      .limit(1);
+    const [account] = await tenantDb
+      .select({
+        mustChangePassword: profilePortalAccountsTable.mustChangePassword,
+      })
+      .from(profilePortalAccountsTable)
+      .where(eq(profilePortalAccountsTable.profileId, sess.profileId))
+      .orderBy(desc(profilePortalAccountsTable.id))
+      .limit(1);
+    return {
+      profileStatus: emp?.status,
+      profileFound: Boolean(emp),
+      mustChangePassword: account ? Boolean(account.mustChangePassword) : null,
+    };
+  });
+}
+
+/** Keep the session's copy of the flag in step with the account. */
+export function syncSessionPasswordFlag(req: any, mustChange: boolean): void {
+  const portal = req.session?.portal;
+  if (portal && Boolean(portal.mustChangePassword) !== mustChange) {
+    portal.mustChangePassword = mustChange;
+  }
+}
+
+/**
+ * Checks a portal request may go on: the profile is still active, and the
+ * account does not have to change its password first (unless this is one of
+ * the change-password / session-info / logout endpoints). Sends 401/403 and
+ * returns false otherwise.
+ */
+export async function assertPortalAccess(req: any, res: any): Promise<boolean> {
   const sess = portalSession(req);
   if (!sess) {
     res.status(401).json({ success: false, message: "Not authenticated" });
-    return;
+    return false;
   }
 
+  let state: Awaited<ReturnType<typeof loadPortalAccessState>> | null = null;
   try {
-    const [emp] = await withTenant(sess.propertyId, async (tenantDb) => {
-      return tenantDb
-        .select({ status: profilesTable.status })
-        .from(profilesTable)
-        .where(eq(profilesTable.id, sess.profileDbId))
-        .limit(1);
-    });
-
-    if (emp && !isProfileActiveForPortal(emp.status)) {
-      req.session.destroy(() => {});
-      res.status(403).json({
-        success: false,
-        message: "ليس لديك صلاحية الدخول إلى البوابة",
-      });
-      return;
-    }
-  } catch {
-    // If DB is unreachable, fail open: let the request through rather than locking everyone out.
-    // This is consistent with the rest of the app's error handling.
+    state = await loadPortalAccessState(sess);
+  } catch (err) {
+    // If the DB is unreachable, fail open for the active-profile check (as
+    // before) but keep the last known password flag from the session.
+    logger.warn({ err }, "[portal-auth] access state lookup failed");
   }
 
-  next();
+  if (state?.profileFound && !isProfileActiveForPortal(state.profileStatus)) {
+    req.session.destroy(() => {});
+    res.status(403).json({
+      success: false,
+      message: "ليس لديك صلاحية الدخول إلى البوابة",
+    });
+    return false;
+  }
+
+  const mustChange =
+    state?.mustChangePassword ?? sess.mustChangePassword === true;
+  syncSessionPasswordFlag(req, mustChange);
+  if (mustChange && !isPasswordChangeExemptPath(req)) {
+    sendPasswordChangeRequired(res);
+    return false;
+  }
+  return true;
+}
+
+export async function checkProfileIsActive(req: any, res: any, next: any) {
+  if (await assertPortalAccess(req, res)) next();
 }
 
 export const LoginSchema = z
@@ -136,6 +200,25 @@ export const ChangePasswordSchema = z
     message: "Passwords do not match",
     path: ["confirmPassword"],
   });
+
+/**
+ * Forced first change: the current (default or admin-set) password must be
+ * given again, so a session alone can't set a new password.
+ */
+export const FirstLoginResetSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required"),
+    newPassword: z
+      .string()
+      .min(6, "Password must be at least 6 characters")
+      .max(128),
+    confirmPassword: z.string().optional(),
+  })
+  .refine(
+    (d) =>
+      d.confirmPassword === undefined || d.confirmPassword === d.newPassword,
+    { message: "Passwords do not match", path: ["confirmPassword"] },
+  );
 
 export function toAsciiDigits(str: string): string {
   return (str ?? "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));

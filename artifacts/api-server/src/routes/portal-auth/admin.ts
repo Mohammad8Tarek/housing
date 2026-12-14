@@ -5,7 +5,13 @@ import { eq, and, not, sql, or, ilike } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { logActivity } from "../../lib/activity-logger.js";
-import { ensureProfilePortalAccount } from "../../lib/portal-accounts.js";
+import {
+  DEFAULT_PASSWORD_NOT_CONFIGURED_MESSAGE,
+  ensureProfilePortalAccount,
+  generateTemporaryPortalPassword,
+} from "../../lib/portal-accounts.js";
+import { getCheckedPropertyId } from "../../lib/request-utils.js";
+import { containsPattern } from "../../lib/sql-like.js";
 import { requirePermission } from "../../middlewares/permissions.js";
 import { portalSession, requirePortalAuth } from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
@@ -67,6 +73,30 @@ router.get(
   },
 );
 
+const PROPERTY_MISMATCH = {
+  success: false,
+  message:
+    "propertyId في الرابط لا يطابق propertyId في الطلب / The propertyId in the query does not match the one in the body",
+};
+
+/**
+ * The property a portal-account write acts on: the body's propertyId, which
+ * must be the same property the permission check scoped on (see
+ * getCheckedPropertyId). Sends 400 and returns null on a mismatch.
+ */
+function checkedBodyPropertyId(
+  req: any,
+  res: any,
+  bodyPropertyId: number,
+): number | null {
+  const checked = getCheckedPropertyId(req);
+  if (checked === null || checked !== bodyPropertyId) {
+    res.status(400).json(PROPERTY_MISMATCH);
+    return null;
+  }
+  return bodyPropertyId;
+}
+
 router.post(
   "/reset-password",
   requirePermission("profiles", "reset_password"),
@@ -89,8 +119,12 @@ router.post(
       res.status(400).json({ success: false, message: "Invalid input" });
       return;
     }
-    const { profileId, propertyId } = parsed.data;
-    const temporaryPassword = "1234";
+    const { profileId } = parsed.data;
+    const propertyId = checkedBodyPropertyId(req, res, parsed.data.propertyId);
+    if (!propertyId) return;
+    // A fresh random one-time password, shown once to the admin; the resident
+    // must replace it at the next sign-in.
+    const temporaryPassword = generateTemporaryPortalPassword();
 
     const profile = await withTenant(propertyId, async (tenantDb) => {
       const [account] = await tenantDb
@@ -104,14 +138,14 @@ router.post(
         await tenantDb.insert(profilePortalAccountsTable).values({
           profileId,
           passwordHash: temporaryHash,
-          mustChangePassword: false,
+          mustChangePassword: true,
         } as any);
       } else {
         await tenantDb
           .update(profilePortalAccountsTable)
           .set({
             passwordHash: temporaryHash,
-            mustChangePassword: false,
+            mustChangePassword: true,
             failedAttempts: 0,
             lockedUntil: null,
             updatedAt: new Date(),
@@ -173,7 +207,9 @@ router.post(
       res.status(400).json({ success: false, message: "Invalid input" });
       return;
     }
-    const { profileId, propertyId, newPassword } = parsed.data;
+    const { profileId, newPassword } = parsed.data;
+    const propertyId = checkedBodyPropertyId(req, res, parsed.data.propertyId);
+    if (!propertyId) return;
 
     const profile = await withTenant(propertyId, async (tenantDb) => {
       const [account] = await tenantDb
@@ -184,10 +220,12 @@ router.post(
       const newHash = await bcrypt.hash(newPassword, 12);
 
       if (!account) {
+        // An admin-set password is known to someone else: the resident must
+        // replace it at the next sign-in.
         await tenantDb.insert(profilePortalAccountsTable).values({
           profileId,
           passwordHash: newHash,
-          mustChangePassword: false,
+          mustChangePassword: true,
           isActive: true,
           failedAttempts: 0,
           lockedUntil: null,
@@ -198,7 +236,7 @@ router.post(
           .update(profilePortalAccountsTable)
           .set({
             passwordHash: newHash,
-            mustChangePassword: false,
+            mustChangePassword: true,
             failedAttempts: 0,
             lockedUntil: null,
             passwordChangedAt: new Date(),
@@ -276,7 +314,7 @@ router.get(
     }
 
     if (search) {
-      const term = `%${search}%`;
+      const term = containsPattern(search);
       conditions.push(
         or(
           ilike(profilesTable.profileId, term),
@@ -430,13 +468,14 @@ router.post(
       res.status(400).json({ success: false, message: "Invalid input" });
       return;
     }
-    const { profileId, isActive, propertyId: bodyPropertyId } = parsed.data;
+    const { profileId, isActive } = parsed.data;
+    const propertyId = checkedBodyPropertyId(req, res, parsed.data.propertyId);
+    if (!propertyId) return;
 
-    const propertyId =
-      bodyPropertyId || Number((req.session as any)?.propertyId);
-
+    let notConfigured = false;
     if (isActive) {
-      await ensureProfilePortalAccount(propertyId, profileId);
+      const ensured = await ensureProfilePortalAccount(propertyId, profileId);
+      notConfigured = Boolean(ensured.notConfigured);
     }
 
     const [account] = await withTenant(propertyId, async (tenantDb) => {
@@ -448,6 +487,16 @@ router.post(
     });
 
     if (!account) {
+      if (notConfigured) {
+        res.status(503).json({
+          success: false,
+          code: "DEFAULT_PASSWORD_NOT_CONFIGURED",
+          message:
+            "لا يمكن إنشاء حساب البوابة: كلمة المرور الافتراضية غير مضبوطة على الخادم. عيّن كلمة مرور للموظف بدلاً من ذلك / Can't create the portal account: the server has no default password configured. Set a password for the resident instead",
+          detail: DEFAULT_PASSWORD_NOT_CONFIGURED_MESSAGE,
+        });
+        return;
+      }
       res
         .status(404)
         .json({ success: false, message: "Portal account not found" });
@@ -506,7 +555,10 @@ router.get(
         );
 
         if (search) {
-          const term = `%${search}%`;
+          // Colleague search by name / code / department only. National IDs
+          // are never searchable here: a substring match on them let any
+          // resident probe colleagues' IDs digit by digit.
+          const term = containsPattern(search);
           return await baseSelect
             .where(
               and(
@@ -515,7 +567,6 @@ router.get(
                   ilike(profilesTable.firstName, term),
                   ilike(profilesTable.lastName, term),
                   ilike(profilesTable.profileId, term),
-                  ilike(profilesTable.nationalId, term),
                   ilike(profilesTable.department, term),
                   ilike(profilesTable.jobTitle, term),
                   sql`CONCAT(${profilesTable.firstName}, ' ', ${profilesTable.lastName}) ILIKE ${term}`,

@@ -43,7 +43,8 @@ listener on port 10006), so it runs on Railway, not on Vercel functions.
    | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | mail server (password recovery, notifications)                                                                         |
    | `FIREBASE_SERVICE_ACCOUNT_JSON`                                     | push notifications (portal app)                                                                                        |
    | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_EMAIL`              | web push                                                                                                               |
-   | `GATE_SECRET`                                                       | gate-pass signing                                                                                                      |
+   | `GATE_SECRET`                                                       | gate-pass QR signing (required: without it gate passes and QR scans answer 503; changing it voids every issued pass)   |
+   | `DEFAULT_PROFILE_PORTAL_PASSWORD`                                   | initial password of new resident portal accounts (required to create them; residents must change it at first sign-in)  |
 
    `PORT` is set by Railway; the server listens on it.
 

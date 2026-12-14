@@ -49,6 +49,8 @@ services:
         sync: false
       - key: GATE_SECRET
         sync: false
+      - key: DEFAULT_PROFILE_PORTAL_PASSWORD
+        sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
       - key: VAPID_PUBLIC_KEY

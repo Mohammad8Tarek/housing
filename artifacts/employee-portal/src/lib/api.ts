@@ -93,6 +93,30 @@ function fallbackApiUrl(path: string): string | null {
   return `${fallbackBaseUrl}${path}`;
 }
 
+/**
+ * Fired on `window` when the server answers 403 PASSWORD_CHANGE_REQUIRED:
+ * the resident must change the portal password before using anything else.
+ * App.tsx listens and sends them to the forced change-password screen.
+ */
+export const PASSWORD_CHANGE_REQUIRED_EVENT = "portal:password-change-required";
+
+function signalIfPasswordChangeRequired(res: Response): void {
+  if (res.status !== 403 || typeof window === "undefined") return;
+  res
+    .clone()
+    .json()
+    .then((data: unknown) => {
+      if (
+        data &&
+        typeof data === "object" &&
+        (data as { code?: unknown }).code === "PASSWORD_CHANGE_REQUIRED"
+      ) {
+        window.dispatchEvent(new Event(PASSWORD_CHANGE_REQUIRED_EVENT));
+      }
+    })
+    .catch(() => {});
+}
+
 export async function apiFetch(
   path: string,
   init?: RequestInit,
@@ -136,6 +160,7 @@ export async function apiFetch(
     }
   }
 
+  signalIfPasswordChangeRequired(res);
   return res;
 }
 

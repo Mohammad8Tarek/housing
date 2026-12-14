@@ -9,7 +9,12 @@ import {
 } from "@workspace/db";
 import { eq, and, desc, asc, inArray, sql, not, or, ilike } from "drizzle-orm";
 import { requirePermission } from "../middlewares/permissions.js";
-import { requirePortalAuth, portalSession } from "./portal-auth/shared.js";
+import {
+  requirePortalAuth,
+  portalSession,
+  assertPortalAccess,
+} from "./portal-auth/shared.js";
+import { containsPattern } from "../lib/sql-like.js";
 import {
   broadcastToProperty,
   getOnlineEmployeeIds,
@@ -65,6 +70,8 @@ router.get("/presence", async (req, res, next) => {
       res.status(401).json({ success: false, error: "Not authenticated" });
       return;
     }
+    // A resident who must change the password first gets nothing else.
+    if (sess && !adminUserId && !(await assertPortalAccess(req, res))) return;
 
     // Derive the property strictly from the session; never default to hotel 1.
     const propertyId = Number(sess?.propertyId ?? adminPropId);
@@ -883,7 +890,10 @@ router.get(
         );
 
         if (search) {
-          const term = `%${search}%`;
+          // Colleague search by name / code / department only. National IDs
+          // are never searchable here: a substring match on them let any
+          // resident probe colleagues' IDs digit by digit.
+          const term = containsPattern(search);
           return await baseSelect
             .where(
               and(
@@ -892,7 +902,6 @@ router.get(
                   ilike(profilesTable.firstName, term),
                   ilike(profilesTable.lastName, term),
                   ilike(profilesTable.profileId, term),
-                  ilike(profilesTable.nationalId, term),
                   ilike(profilesTable.department, term),
                   ilike(profilesTable.jobTitle, term),
                   sql`CONCAT(${profilesTable.firstName}, ' ', ${profilesTable.lastName}) ILIKE ${term}`,

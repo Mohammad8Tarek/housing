@@ -8,6 +8,26 @@ export function getTenantId(req: any): number {
   );
 }
 
+function positiveId(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * The property a write acts on, for handlers whose permission was checked by
+ * requirePermission (which scopes on getTenantId: query first, then body).
+ * A request naming one property in the query and another in the body would
+ * be checked against the first and act on the second, so that is refused:
+ * returns null on a mismatch (answer 400), otherwise the same property the
+ * permission check used (0 when the request names none).
+ */
+export function getCheckedPropertyId(req: any): number | null {
+  const fromQuery = positiveId(req.query?.propertyId);
+  const fromBody = positiveId(req.body?.propertyId);
+  if (fromQuery && fromBody && fromQuery !== fromBody) return null;
+  return fromQuery || fromBody;
+}
+
 /**
  * Tenant scope check for cross-property record resolution.
  *

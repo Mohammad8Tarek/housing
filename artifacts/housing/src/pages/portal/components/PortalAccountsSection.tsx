@@ -159,12 +159,17 @@ export function PortalAccountsSection() {
       return r.json();
     },
     onSuccess: (res) => {
-      const pw = res?.temporaryPassword || "1234";
+      const pw = res?.temporaryPassword || "";
       toast.success(
         ar
           ? `تمت إعادة تعيين كلمة المرور بنجاح: ${pw}`
           : `Password reset successfully: ${pw}`,
-        { duration: 8000 },
+        {
+          description: ar
+            ? "كلمة مرور مؤقتة: سيُطلب من الموظف تغييرها عند أول دخول"
+            : "Temporary password: the resident must change it at the next sign-in",
+          duration: 30000,
+        },
       );
       queryClient.invalidateQueries({
         queryKey: ["portal-accounts", activePropertyId],
@@ -389,8 +394,8 @@ export function PortalAccountsSection() {
                           disabled={resetMutation.isPending}
                           title={
                             ar
-                              ? "إعادة تعيين كلمة المرور إلى 1234"
-                              : "Reset password to 1234"
+                              ? "إعادة تعيين كلمة المرور إلى كلمة مؤقتة"
+                              : "Reset to a temporary password"
                           }
                         >
                           <KeyRound className="w-3 h-3 text-amber-500" />
