@@ -25,6 +25,8 @@ import {
   testEsignConnection,
   fetchEmployeeByCode,
   fetchEmployeeFromAllSources,
+  normalizeEsignBaseUrl,
+  EsignNotConfiguredError,
   SunriseEsignConfig,
 } from "../lib/sunrise-esign-service.js";
 
@@ -405,10 +407,12 @@ router.post(
           res.status(401).json({ success: false, error: "Unauthorized" });
           return;
         }
-      } else if (process.env.NODE_ENV === "production") {
-        res.status(403).json({
+      } else {
+        // Fail closed: without HR_SYNC_API_KEY there is no way to
+        // authenticate the HR system, in any environment.
+        res.status(503).json({
           error:
-            "HR_SYNC_API_KEY not configured — webhook access denied in production",
+            "HR_SYNC_API_KEY is not configured — HR sync API access is disabled",
         });
         return;
       }
@@ -706,7 +710,8 @@ router.post(
 // ============================================================================
 router.post(
   "/test-connection",
-  requireAnyPermission(["hr_sync", "view"], ["settings", "view"]),
+  // Fetches a caller-chosen URL from the server, so it needs edit rights.
+  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
   validate({ body: HrTestConnectionBody }),
   async (req, res): Promise<void> => {
     const { apiUrl, apiKey } = req.body || {};
@@ -724,6 +729,20 @@ router.post(
       if (targetUrl.startsWith("/")) {
         targetUrl = `http://localhost:${port}${targetUrl}`;
       }
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(targetUrl);
+      } catch {
+        parsedUrl = new URL("invalid:");
+      }
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+        res.status(400).json({
+          success: false,
+          error:
+            "الرابط لازم يبدأ بـ http:// أو https:// / URL must be http(s)",
+        });
+        return;
+      }
 
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -733,43 +752,54 @@ router.post(
         headers["x-api-key"] = apiKey;
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
-      const response = await fetch(targetUrl, {
+      const response = await fetch(parsedUrl, {
         headers,
-        signal: controller.signal as any,
+        // Never follow redirects: the key must not be forwarded elsewhere.
+        redirect: "manual",
+        signal: AbortSignal.timeout(15000),
       });
-      clearTimeout(timeoutId);
       const latencyMs = Date.now() - startTime;
 
       if (!response.ok) {
         res.status(400).json({
           success: false,
-          error: `استجابة غير صالحة من الـ API: HTTP ${response.status} ${response.statusText}`,
+          error: `استجابة غير صالحة من الـ API / Invalid API response: HTTP ${response.status}`,
           latencyMs,
         });
         return;
       }
 
-      const data = (await response.json()) as any;
+      let data: any = null;
+      try {
+        data = await response.json();
+      } catch {
+        res.status(400).json({
+          success: false,
+          error: "الاستجابة ليست JSON صالح / Response is not valid JSON",
+          latencyMs,
+        });
+        return;
+      }
       const rawList = Array.isArray(data)
         ? data
-        : data.profiles || data.employees || data.data || [];
+        : data?.profiles || data?.employees || data?.data || [];
+      const count = Array.isArray(rawList) ? rawList.length : 0;
 
+      // Only a record count is returned — never the response content.
       res.json({
         success: true,
         latencyMs,
-        count: Array.isArray(rawList) ? rawList.length : 0,
-        sample: Array.isArray(rawList) ? rawList.slice(0, 3) : [],
-        message: `الاتصال ناجح (${latencyMs}ms) — تم العثور على ${Array.isArray(rawList) ? rawList.length : 0} سجل موظف`,
+        count,
+        message: `الاتصال ناجح (${latencyMs}ms) — تم العثور على ${count} سجل موظف`,
       });
     } catch (err: any) {
+      const timedOut =
+        err?.name === "TimeoutError" || err?.name === "AbortError";
       res.status(400).json({
         success: false,
-        error:
-          err.name === "AbortError"
-            ? "انتهت مهلة الاتصال (Timeout 15s)"
-            : err.message,
+        error: timedOut
+          ? "انتهت مهلة الاتصال (Timeout 15s)"
+          : "تعذّر الاتصال بالرابط / Could not connect to the URL",
         latencyMs: Date.now() - startTime,
       });
     }
@@ -827,10 +857,12 @@ router.post(
         res.status(401).json({ success: false, error: "Unauthorized" });
         return;
       }
-    } else if (process.env.NODE_ENV === "production") {
-      res.status(403).json({
+    } else {
+      // Fail closed: without HR_SYNC_API_KEY there is no way to
+      // authenticate the HR system, in any environment.
+      res.status(503).json({
         error:
-          "HR_SYNC_API_KEY not configured — webhook access denied in production",
+          "HR_SYNC_API_KEY is not configured — HR sync API access is disabled",
       });
       return;
     }
@@ -974,10 +1006,12 @@ router.post(
           res.status(401).json({ success: false, error: "Unauthorized" });
           return;
         }
-      } else if (process.env.NODE_ENV === "production") {
-        res.status(403).json({
+      } else {
+        // Fail closed: without HR_SYNC_API_KEY there is no way to
+        // authenticate the HR system, in any environment.
+        res.status(503).json({
           error:
-            "HR_SYNC_API_KEY not configured — webhook access denied in production",
+            "HR_SYNC_API_KEY is not configured — HR sync API access is disabled",
         });
         return;
       }
@@ -1141,9 +1175,12 @@ router.get(
           res.status(401).json({ success: false, error: "Unauthorized" });
           return;
         }
-      } else if (process.env.NODE_ENV === "production") {
-        res.status(403).json({
-          error: "HR_SYNC_API_KEY not configured — access denied in production",
+      } else {
+        // Fail closed: without HR_SYNC_API_KEY there is no way to
+        // authenticate the HR system, in any environment.
+        res.status(503).json({
+          error:
+            "HR_SYNC_API_KEY is not configured — HR sync API access is disabled",
         });
         return;
       }
@@ -1212,23 +1249,17 @@ router.get(
 // POST /api/hr-sync/esign/test — Test credentials and connectivity
 router.post(
   "/esign/test",
-  requireAnyPermission(
-    ["hr_sync", "view"],
-    ["hr_sync", "edit"],
-    ["settings", "edit"],
-  ),
+  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
   validate({ body: EsignTestBody }),
   async (req, res): Promise<void> => {
     try {
       const propertyId = getTenantId(req);
       const incoming = req.body || {};
+      const MASK = "••••••••";
       let config: SunriseEsignConfig | null = null;
 
-      if (
-        incoming.username &&
-        incoming.password &&
-        incoming.password !== "••••••••"
-      ) {
+      if (incoming.password && incoming.password !== MASK) {
+        // Caller supplied the password: test exactly what they sent.
         config = {
           baseUrl: incoming.baseUrl,
           username: incoming.username,
@@ -1236,15 +1267,37 @@ router.post(
           hotelCode: incoming.hotelCode,
         };
       } else {
-        const saved = await getEsignConfig(propertyId);
+        // Reuse a saved password only for the saved server and account of
+        // this property, so it cannot be sent to a caller-chosen baseUrl.
+        const saved = (await getEsignConfigs(propertyId)).filter(
+          (c) => c.username && c.password,
+        );
+        if (saved.length === 0) {
+          throw new EsignNotConfiguredError();
+        }
+        const wantUrl = normalizeEsignBaseUrl(incoming.baseUrl);
+        const wantUser = String(incoming.username || "")
+          .trim()
+          .toLowerCase();
+        const match = saved.find(
+          (c) =>
+            (!incoming.baseUrl ||
+              normalizeEsignBaseUrl(c.baseUrl) === wantUrl) &&
+            (!wantUser || String(c.username).trim().toLowerCase() === wantUser),
+        );
+        if (!match) {
+          res.status(400).json({
+            success: false,
+            error:
+              "اكتب كلمة المرور لاختبار سيرفر أو حساب غير المحفوظ / Enter the password to test a server or account other than the saved one",
+          });
+          return;
+        }
         config = {
-          baseUrl: incoming.baseUrl || saved?.baseUrl,
-          username: incoming.username || saved?.username,
-          password:
-            incoming.password && incoming.password !== "••••••••"
-              ? incoming.password
-              : saved?.password,
-          hotelCode: incoming.hotelCode || saved?.hotelCode,
+          baseUrl: match.baseUrl,
+          username: match.username,
+          password: match.password,
+          hotelCode: incoming.hotelCode || match.hotelCode,
         };
       }
 
@@ -1269,7 +1322,12 @@ router.post(
       logger.error({ err }, "[Esign Test Error]");
       res.status(400).json({
         success: false,
-        error: err?.message || "فشل الاتصال بسيرفر Sunrise e-Signature",
+        error:
+          err instanceof EsignNotConfiguredError
+            ? err.message
+            : err?.name === "TimeoutError"
+              ? "انتهت مهلة الاتصال بسيرفر Sunrise e-Signature / Connection timed out"
+              : err?.message || "فشل الاتصال بسيرفر Sunrise e-Signature",
       });
     }
   },
@@ -1321,6 +1379,7 @@ router.get(
           config,
           clockNo,
           hotelCodeOverride,
+          propertyId,
         );
         if (!employee) {
           res.json({
@@ -1426,8 +1485,7 @@ router.post(
       if (!config || !config.username || !config.password) {
         res.status(400).json({
           success: false,
-          error:
-            "إعدادات الربط مع سيرفر الموارد البشرية غير مهيأة. يرجى إدخال بيانات الربط وحفظها أولاً.",
+          error: new EsignNotConfiguredError().message,
         });
         return;
       }
@@ -1441,6 +1499,7 @@ router.post(
             config,
             code,
             hotelCodeOverride,
+            propertyId,
           );
           if (emp) {
             foundEmployees.push(emp);
@@ -1549,8 +1608,7 @@ router.post(
         if (activeConfigs.length === 0) {
           res.status(400).json({
             success: false,
-            error:
-              "إعدادات الربط مع سيرفر الموارد البشرية غير مهيأة. يرجى تهيئتها أولاً.",
+            error: new EsignNotConfiguredError().message,
           });
           return;
         }
@@ -1581,7 +1639,12 @@ router.post(
         try {
           let emp: any = null;
           if (config) {
-            emp = await fetchEmployeeByCode(config, p.profileId);
+            emp = await fetchEmployeeByCode(
+              config,
+              p.profileId,
+              undefined,
+              propertyId,
+            );
           } else {
             const multiRes = await fetchEmployeeFromAllSources(
               propertyId,

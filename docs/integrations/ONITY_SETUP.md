@@ -103,7 +103,10 @@ stored (`apiKeyEnv`). At call time the server reads
 
 To provision the key on the server:
 
-1. In the UI set **API Key Env Var** to e.g. `ONITY_API_KEY`.
+1. In the UI set **API Key Env Var** to e.g. `ONITY_API_KEY`. Only names
+   starting with `ONITY_`, `HOTEK_` or `LOCK_` (capital letters, digits and
+   `_`) are accepted, so the config cannot point at another server secret.
+   Changing this name or any of the URLs needs the `settings.edit` permission.
 2. On the api-server host, set that environment variable to the real key
    (via your deployment's secret manager / environment configuration — not in
    source control), then restart api-server.

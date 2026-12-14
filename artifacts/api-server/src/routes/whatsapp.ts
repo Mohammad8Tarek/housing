@@ -284,52 +284,54 @@ router.get(
         });
       }
 
-      const row = dbRes.rows[0];
-      const rawWelcomeAr = row.welcome_template_ar || "";
-      const cleanWelcomeAr =
-        rawWelcomeAr && !rawWelcomeAr.includes("???")
-          ? rawWelcomeAr
-          : DEFAULT_WELCOME_AR;
-      const rawResAr = row.reservation_template_ar || "";
-      const cleanResAr =
-        rawResAr && !rawResAr.includes("???")
-          ? rawResAr
-          : DEFAULT_RESERVATION_AR;
-
       res.json({
         success: true,
-        config: {
-          propertyId: row.property_id,
-          status: row.status,
-          provider: row.provider || "baileys",
-          phoneNumber: row.phone_number,
-          isAutoSendEnabled: row.is_auto_send_enabled,
-          welcomeTemplateAr: cleanWelcomeAr,
-          welcomeTemplateEn: row.welcome_template_en || DEFAULT_WELCOME_EN,
-          isReservationSendEnabled: row.is_reservation_send_enabled ?? true,
-          reservationTemplateAr: cleanResAr,
-          reservationTemplateEn:
-            row.reservation_template_en || DEFAULT_RESERVATION_EN,
-          supervisorContact: row.supervisor_contact || "",
-          metaPhoneNumberId: row.meta_phone_number_id || "",
-          metaWabaId: row.meta_waba_id || "",
-          hasMetaToken: Boolean(row.meta_access_token),
-          ultramsgInstanceId: row.ultramsg_instance_id || "",
-          hasUltramsgToken: Boolean(row.ultramsg_token),
-          customGatewayUrl: row.custom_gateway_url || "",
-          hasCustomGatewayToken: Boolean(row.custom_gateway_token),
-          customGatewayMethod: row.custom_gateway_method || "POST",
-          customGatewayPayloadType: row.custom_gateway_payload_type || "json",
-          customGatewayPhoneField: row.custom_gateway_phone_field || "to",
-          customGatewayMessageField: row.custom_gateway_message_field || "body",
-          customGatewayHeaders: row.custom_gateway_headers || "",
-        },
+        config: toPublicWhatsAppConfig(dbRes.rows[0]),
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }
   },
 );
+
+// Public view of a stored WhatsApp config: secrets are reported only as
+// has*Token booleans, never returned.
+function toPublicWhatsAppConfig(row: Record<string, any>) {
+  const rawWelcomeAr = row.welcome_template_ar || "";
+  const cleanWelcomeAr =
+    rawWelcomeAr && !rawWelcomeAr.includes("???")
+      ? rawWelcomeAr
+      : DEFAULT_WELCOME_AR;
+  const rawResAr = row.reservation_template_ar || "";
+  const cleanResAr =
+    rawResAr && !rawResAr.includes("???") ? rawResAr : DEFAULT_RESERVATION_AR;
+  return {
+    propertyId: row.property_id,
+    status: row.status,
+    provider: row.provider || "baileys",
+    phoneNumber: row.phone_number,
+    isAutoSendEnabled: row.is_auto_send_enabled,
+    welcomeTemplateAr: cleanWelcomeAr,
+    welcomeTemplateEn: row.welcome_template_en || DEFAULT_WELCOME_EN,
+    isReservationSendEnabled: row.is_reservation_send_enabled ?? true,
+    reservationTemplateAr: cleanResAr,
+    reservationTemplateEn:
+      row.reservation_template_en || DEFAULT_RESERVATION_EN,
+    supervisorContact: row.supervisor_contact || "",
+    metaPhoneNumberId: row.meta_phone_number_id || "",
+    metaWabaId: row.meta_waba_id || "",
+    hasMetaToken: Boolean(row.meta_access_token),
+    ultramsgInstanceId: row.ultramsg_instance_id || "",
+    hasUltramsgToken: Boolean(row.ultramsg_token),
+    customGatewayUrl: row.custom_gateway_url || "",
+    hasCustomGatewayToken: Boolean(row.custom_gateway_token),
+    customGatewayMethod: row.custom_gateway_method || "POST",
+    customGatewayPayloadType: row.custom_gateway_payload_type || "json",
+    customGatewayPhoneField: row.custom_gateway_phone_field || "to",
+    customGatewayMessageField: row.custom_gateway_message_field || "body",
+    customGatewayHeaders: row.custom_gateway_headers || "",
+  };
+}
 
 // PUT /api/whatsapp/config - حفظ وتحديث قوالب وإعدادات الواتساب
 router.put(
@@ -471,9 +473,10 @@ router.put(
         supervisorContact || "",
       ]);
 
+      // Return the masked view: tokens are never echoed back.
       res.json({
         success: true,
-        config: result.rows[0],
+        config: toPublicWhatsAppConfig(result.rows[0]),
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });

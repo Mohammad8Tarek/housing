@@ -222,9 +222,10 @@ export async function connectPropertyWhatsApp(
         if (cleanPhone && cleanPhone.length >= 8) {
           const code = await sock.requestPairingCode(cleanPhone);
           session.pairingCode = code;
+          // The code links a phone to this WhatsApp session: never log it.
           logger.info(
-            { propertyId, code },
-            "[WhatsApp] Pairing Code for property",
+            { propertyId },
+            "[WhatsApp] Pairing code issued for property",
           );
         }
       } catch (err: any) {

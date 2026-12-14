@@ -16,7 +16,7 @@ import {
 } from "./portal-auth/shared.js";
 import { containsPattern } from "../lib/sql-like.js";
 import {
-  broadcastToProperty,
+  sendToUsers,
   getOnlineEmployeeIds,
   getAllEmployeeLastSeen,
 } from "../lib/websocket.js";
@@ -33,6 +33,33 @@ import {
 import { logger } from "../lib/logger.js";
 
 const router: Router = Router();
+
+// Chat events (message content, read receipts, typing) are private to the
+// conversation: deliver them only to the participants' portal sockets, never
+// to every connection in the property. Staff moderators read conversations
+// through the admin endpoints, which are permission-gated.
+async function sendToConversation(
+  propertyId: number,
+  convId: number,
+  event: Parameters<typeof sendToUsers>[2],
+): Promise<void> {
+  try {
+    const participants = await withTenant(propertyId, (tenantDb) =>
+      tenantDb
+        .select({ profileId: portalConversationParticipantsTable.profileId })
+        .from(portalConversationParticipantsTable)
+        .where(eq(portalConversationParticipantsTable.conversationId, convId)),
+    );
+    sendToUsers(
+      propertyId,
+      participants.map((p) => `emp_${p.profileId}`),
+      event,
+    );
+  } catch (err) {
+    // Realtime delivery is best-effort; the write already succeeded.
+    logger.warn({ err, convId }, "[portal-chat] Realtime delivery failed");
+  }
+}
 
 // Returns true only if the given profile is a participant of the conversation.
 // Used to gate per-conversation writes (send / read-receipt / typing) so a
@@ -502,7 +529,7 @@ router.post(
       });
 
       // Broadcast via WebSocket using the standard data_updated event type
-      await broadcastToProperty(sess.propertyId, {
+      await sendToConversation(sess.propertyId, convId, {
         module: "chat",
         action: "new_message",
         data: { conversationId: convId, message },
@@ -614,7 +641,7 @@ router.put(
       });
 
       // Broadcast the read receipt so the sender's UI updates instantly
-      await broadcastToProperty(sess.propertyId, {
+      await sendToConversation(sess.propertyId, convId, {
         module: "chat",
         action: "read_receipt",
         data: { conversationId: convId, readerId: sess.profileDbId },
@@ -649,7 +676,7 @@ router.post(
 
       setTyping(convId, sess.profileDbId);
 
-      await broadcastToProperty(sess.propertyId, {
+      await sendToConversation(sess.propertyId, convId, {
         module: "chat",
         action: "typing_start",
         data: {
@@ -792,7 +819,7 @@ router.post(
           .returning();
       });
 
-      await broadcastToProperty(propertyId, {
+      await sendToConversation(propertyId, convId, {
         module: "chat",
         action: "new_message",
         data: { conversationId: convId, message },

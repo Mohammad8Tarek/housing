@@ -37,6 +37,9 @@ x-api-key: sunrise-hr-secret-2026
 
 _(Configurable via `HR_SYNC_API_KEY` in `artifacts/api-server/.env`)._
 
+If `HR_SYNC_API_KEY` is not set, these key-authenticated endpoints answer
+`503` in every environment (they no longer stay open outside production).
+
 ### Pull Security (Housing → HR)
 
 When Housing pulls data from external HR endpoints, it attaches the configured Bearer token:
