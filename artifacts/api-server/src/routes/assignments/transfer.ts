@@ -13,7 +13,7 @@ import {
   buildingsTable,
   roomMovesTable,
 } from "@workspace/db";
-import { eq, and, sql, not, count } from "drizzle-orm";
+import { eq, and, sql, not, count, inArray, asc } from "drizzle-orm";
 import {
   TransferAssignmentBody,
   TransferAssignmentParams,
@@ -169,12 +169,44 @@ router.post(
     }
 
     const result = await withTenant(propertyId, async (tenantDb) => {
-      // Lock the target room: two moves cannot take its last bed at once.
-      const [newRoom] = await tenantDb
+      // Lock the stay first (same order as checkout: assignment -> rooms) and
+      // re-read it: a second transfer or a checkout of the same stay that
+      // raced this one has to wait, then sees what the first one did.
+      const [lockedAssignment] = await tenantDb
+        .select()
+        .from(assignmentsTable)
+        .where(eq(assignmentsTable.id, params.data.id))
+        .limit(1)
+        .for("update");
+      if (
+        !lockedAssignment ||
+        !["ACTIVE", "VACATION", "OCCUPIED_VACATION"].includes(
+          String(lockedAssignment.status || "").toUpperCase(),
+        )
+      ) {
+        return {
+          error: `لا يمكن نقل الموظف لأن حالة الإقامة الحالية هي (${lockedAssignment?.status ?? "—"}). النقل متاح فقط للتسكين النشط أو المقيمين في إجازة.`,
+          errorEn: `This stay is ${lockedAssignment?.status ?? "gone"}; only an active stay can be transferred.`,
+          code: "ASSIGNMENT_NOT_ACTIVE",
+          status: 409,
+        };
+      }
+      assignment = lockedAssignment;
+
+      // Lock the old and the target room together, in id order, so two moves
+      // in opposite directions cannot deadlock, and two moves cannot take the
+      // target's last bed (or the same bed) at once.
+      const lockedRooms = await tenantDb
         .select()
         .from(roomsTable)
-        .where(eq(roomsTable.id, parsed.data.newRoomId))
+        .where(
+          inArray(roomsTable.id, [
+            ...new Set([assignment.roomId, parsed.data.newRoomId]),
+          ]),
+        )
+        .orderBy(asc(roomsTable.id))
         .for("update");
+      const newRoom = lockedRooms.find((r) => r.id === parsed.data.newRoomId);
       if (!newRoom)
         return {
           error: "New room not found",
@@ -448,6 +480,8 @@ router.post(
           and(
             eq(assignmentsTable.roomId, newRoom.id),
             sql`upper(${assignmentsTable.status}) IN ('ACTIVE', 'VACATION', 'OCCUPIED_VACATION')`,
+            // A bed move inside the same room must not count the mover twice.
+            not(eq(assignmentsTable.id, assignment.id)),
           ),
         );
       const newOcc = isEntireRoomRequested

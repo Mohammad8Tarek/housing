@@ -11,7 +11,7 @@ import {
   hostingsTable,
   reservationsTable,
 } from "@workspace/db";
-import { eq, and, or, desc, SQL, sql, ilike } from "drizzle-orm";
+import { eq, and, or, desc, SQL, sql, ilike, inArray } from "drizzle-orm";
 import {
   CreateRoomBody,
   UpdateRoomBody,
@@ -1301,6 +1301,95 @@ async function findPropertyByRoomId(roomId: number): Promise<number | null> {
   return null;
 }
 
+type RoomDeleteBlocker = {
+  residents: number;
+  reservations: number;
+  hostings: number;
+};
+
+/**
+ * Rooms that must not be deleted, with what holds them: open stays
+ * (ACTIVE / VACATION), reservations not yet finished (UPCOMING / CHECKED_IN)
+ * and hostings not yet finished (pending, approved or checked in). Deleting
+ * the room would delete those rows with it.
+ */
+async function roomDeleteBlockers(
+  tenantDb: any,
+  roomIds: number[],
+): Promise<Map<number, RoomDeleteBlocker>> {
+  const out = new Map<number, RoomDeleteBlocker>();
+  if (roomIds.length === 0) return out;
+  const ids = sql.join(
+    roomIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+  const add = (rows: any[], key: keyof RoomDeleteBlocker) => {
+    for (const r of rows) {
+      const id = Number(r.room_id);
+      const n = Number(r.count ?? 0);
+      if (!id || n <= 0) continue;
+      const b = out.get(id) ?? { residents: 0, reservations: 0, hostings: 0 };
+      b[key] += n;
+      out.set(id, b);
+    }
+  };
+  const residents = await tenantDb.execute(sql`
+    SELECT room_id, count(*)::int AS count FROM assignments
+    WHERE room_id IN (${ids})
+      AND upper(status) IN ('ACTIVE', 'VACATION', 'OCCUPIED_VACATION')
+    GROUP BY room_id`);
+  add(residents.rows ?? [], "residents");
+  // A query on a missing table would abort the whole transaction, so these
+  // two are only read where the tenant has them.
+  const present = await tenantDb.execute(sql`
+    SELECT to_regclass('reservations') IS NOT NULL AS reservations,
+           to_regclass('hostings') IS NOT NULL AS hostings`);
+  const has = (present.rows?.[0] ?? {}) as {
+    reservations?: boolean;
+    hostings?: boolean;
+  };
+  if (has.reservations) {
+    const reservations = await tenantDb.execute(sql`
+      SELECT room_id, count(*)::int AS count FROM reservations
+      WHERE room_id IN (${ids})
+        AND upper(status) IN ('UPCOMING', 'CHECKED_IN')
+      GROUP BY room_id`);
+    add(reservations.rows ?? [], "reservations");
+  }
+  if (has.hostings) {
+    const hostings = await tenantDb.execute(sql`
+      SELECT room_id, count(*)::int AS count FROM hostings
+      WHERE room_id IN (${ids})
+        AND upper(status) NOT IN ('CANCELLED', 'CANCELED', 'REJECTED', 'CHECKED_OUT', 'COMPLETED', 'LEFT')
+      GROUP BY room_id`);
+    add(hostings.rows ?? [], "hostings");
+  }
+  return out;
+}
+
+function roomDeleteBlockedBody(b: RoomDeleteBlocker) {
+  const ar: string[] = [];
+  const en: string[] = [];
+  if (b.residents) {
+    ar.push(`${b.residents} مقيم حالي`);
+    en.push(`${b.residents} current resident(s)`);
+  }
+  if (b.reservations) {
+    ar.push(`${b.reservations} حجز قادم أو قائم`);
+    en.push(`${b.reservations} upcoming or checked-in reservation(s)`);
+  }
+  if (b.hostings) {
+    ar.push(`${b.hostings} استضافة قائمة`);
+    en.push(`${b.hostings} open hosting(s)`);
+  }
+  return {
+    error: `لا يمكن حذف الغرفة لوجود ${ar.join(" و ")} بها. يرجى إخلاء أو نقل المقيمين وإلغاء أو نقل الحجوزات والاستضافات أولاً.`,
+    errorEn: `This room cannot be deleted while it has ${en.join(", ")}. Check out or move the residents and cancel or move the bookings first.`,
+    code: b.residents ? "ROOM_HAS_ACTIVE_RESIDENTS" : "ROOM_HAS_OPEN_BOOKINGS",
+    ...b,
+  };
+}
+
 router.post(
   "/rooms/bulk-delete",
   requirePermission("housing", "delete"),
@@ -1340,18 +1429,17 @@ router.post(
           numIds.map((id) => sql`${id}`),
           sql`, `,
         );
-        const activeRows = await tenantDb.execute(sql`
-          SELECT a.room_id, r.room_number, count(*)::int as count 
-          FROM assignments a
-          JOIN rooms r ON r.id = a.room_id
-          WHERE a.room_id IN (${idListSql}) 
-            AND a.status = 'ACTIVE'
-          GROUP BY a.room_id, r.room_number
-        `);
-
-        const occupiedRoomIds = new Set<number>(
-          (activeRows.rows || []).map((r: any) => Number(r.room_id)),
+        // Locked so a check-in cannot land in a room while it is deleted.
+        await tenantDb.execute(
+          sql`SELECT id FROM rooms WHERE id IN (${idListSql}) ORDER BY id FOR UPDATE`,
         );
+        // Rooms someone lives in, or is booked / hosted into, are skipped.
+        const blockers = await roomDeleteBlockers(tenantDb, numIds);
+        const occupiedRoomIds = new Set<number>(blockers.keys());
+        const skippedRows = await tenantDb
+          .select({ id: roomsTable.id, roomNumber: roomsTable.roomNumber })
+          .from(roomsTable)
+          .where(inArray(roomsTable.id, [...occupiedRoomIds, -1]));
 
         const deletableIds = numIds.filter((id) => !occupiedRoomIds.has(id));
 
@@ -1412,7 +1500,12 @@ router.post(
           deletedCount: deletableIds.length,
           deletedIds: deletableIds,
           skippedCount: occupiedRoomIds.size,
-          skippedRooms: (activeRows.rows || []).map((r: any) => r.room_number),
+          skippedRooms: skippedRows.map((r) => r.roomNumber),
+          skippedReasons: skippedRows.map((r) => ({
+            roomId: r.id,
+            roomNumber: r.roomNumber,
+            ...blockers.get(r.id),
+          })),
         };
       });
 
@@ -1476,21 +1569,20 @@ router.delete(
       if (!assertPropertyAccess(req, res, propertyId)) return;
 
       const result = await withTenant(propertyId, async (tenantDb) => {
+        // Locked so a check-in cannot land in the room while it is deleted.
         const [room] = await tenantDb
           .select()
           .from(roomsTable)
-          .where(eq(roomsTable.id, roomId));
+          .where(eq(roomsTable.id, roomId))
+          .for("update");
         if (!room) return { notFound: true };
 
-        // Check active residents
-        const activeOccupants = await tenantDb.execute(sql`
-          SELECT count(*)::int as count 
-          FROM assignments a
-          WHERE a.room_id = ${roomId} AND a.status = 'ACTIVE'
-        `);
-        const count = Number((activeOccupants.rows?.[0] as any)?.count ?? 0);
-        if (count > 0) {
-          return { hasActiveResidents: true, count, room };
+        // Anyone living in the room, or booked / hosted into it, keeps it:
+        // deleting it would also delete their stay, booking or hosting.
+        const blockers = await roomDeleteBlockers(tenantDb, [roomId]);
+        const blocker = blockers.get(roomId);
+        if (blocker) {
+          return { blocked: blocker, room };
         }
 
         // Clean up dependent child records to prevent foreign key errors
@@ -1544,11 +1636,8 @@ router.delete(
         return;
       }
 
-      if (result.hasActiveResidents) {
-        res.status(400).json({
-          error: `لا يمكن حذف الغرفة لوجود ${result.count} موظف مسكن بها حالياً. يرجى إخلاء أو نقل الموظف أولاً.`,
-          code: "ROOM_HAS_ACTIVE_RESIDENTS",
-        });
+      if (result.blocked) {
+        res.status(409).json(roomDeleteBlockedBody(result.blocked));
         return;
       }
 

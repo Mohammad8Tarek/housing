@@ -658,7 +658,28 @@ router.patch(
         return;
       }
 
+      // Status is not editable here: writing it directly skipped the bed,
+      // room and companion changes of approve / check-in / checkout. Sending
+      // the current status back unchanged is ignored.
+      const { status: requestedStatus, ...editable } = parsed.data as Record<
+        string,
+        any
+      >;
       const result = await withTenant(propertyId, async (tenantDb) => {
+        if (requestedStatus !== undefined && requestedStatus !== null) {
+          const [cur] = await tenantDb
+            .select({ status: hostingsTable.status })
+            .from(hostingsTable)
+            .where(eq(hostingsTable.id, params.data.id))
+            .limit(1);
+          if (
+            cur &&
+            String(requestedStatus).toUpperCase() !==
+              String(cur.status ?? "").toUpperCase()
+          ) {
+            return { statusLocked: true } as const;
+          }
+        }
         if (parsed.data.roomId) {
           const [room] = await tenantDb
             .select({
@@ -676,13 +697,30 @@ router.patch(
           }
         }
 
-        const [updated] = await tenantDb
-          .update(hostingsTable)
-          .set(parsed.data as any)
-          .where(eq(hostingsTable.id, params.data.id))
-          .returning();
+        const [updated] =
+          Object.keys(editable).length === 0
+            ? await tenantDb
+                .select()
+                .from(hostingsTable)
+                .where(eq(hostingsTable.id, params.data.id))
+            : await tenantDb
+                .update(hostingsTable)
+                .set(editable as any)
+                .where(eq(hostingsTable.id, params.data.id))
+                .returning();
         return { updated } as const;
       });
+
+      if ("statusLocked" in result) {
+        res.status(400).json({
+          error:
+            "لا يمكن تغيير حالة الاستضافة من شاشة التعديل. استخدم الموافقة أو تسجيل الوصول أو تسجيل المغادرة.",
+          errorEn:
+            "A hosting's status cannot be changed by editing it. Use approve, check-in or check-out.",
+          code: "STATUS_NOT_EDITABLE",
+        });
+        return;
+      }
 
       if ("conflict" in result) {
         res.status(409).json({ error: result.customError });

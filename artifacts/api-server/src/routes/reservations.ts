@@ -30,6 +30,12 @@ import { logger } from "../lib/logger.js";
 import { getTenantId, su } from "../lib/request-utils.js";
 import { roomStatusAfterCheckIn } from "../lib/room-status.js";
 import {
+  checkoutStayInTx,
+  findReservationStayId,
+  type StayCheckoutResult,
+} from "../lib/stay-checkout.js";
+import { notifyResidentStay } from "../lib/resident-notify.js";
+import {
   requirePermission,
   requireAnyPermission,
   hasPermission,
@@ -610,7 +616,10 @@ router.patch(
       if (propertyId) {
         const [found] = await withTenant(propertyId, async (tenantDb) => {
           return await tenantDb
-            .select({ id: reservationsTable.id })
+            .select({
+              id: reservationsTable.id,
+              status: reservationsTable.status,
+            })
             .from(reservationsTable)
             .where(eq(reservationsTable.id, params.data.id));
         });
@@ -633,7 +642,29 @@ router.patch(
       if (!assertResvPropertyAccess(req, res, propertyId)) return;
 
       const body = req.body as any;
-      const updateData: Record<string, any> = { ...parsed.data };
+      // Status is not editable here: writing it directly skipped the bed,
+      // room and stay changes of check-in / checkout / cancel. Sending the
+      // current status back unchanged (an edit form echoing it) is ignored.
+      if (
+        body.status !== undefined &&
+        body.status !== null &&
+        String(body.status).toUpperCase() !==
+          String(existingReservation.status ?? "").toUpperCase()
+      ) {
+        res.status(400).json({
+          error:
+            "لا يمكن تغيير حالة الحجز من شاشة التعديل. استخدم تسجيل الوصول أو تسجيل المغادرة أو إلغاء الحجز.",
+          errorEn:
+            "A reservation's status cannot be changed by editing it. Use check-in, check-out or cancel.",
+          code: "STATUS_NOT_EDITABLE",
+        });
+        return;
+      }
+      const { status: _ignoredStatus, ...editable } = parsed.data as Record<
+        string,
+        any
+      >;
+      const updateData: Record<string, any> = { ...editable };
       if (body.firstName !== undefined)
         updateData.firstName = cleanText(body.firstName, 120);
       if (body.lastName !== undefined)
@@ -662,14 +693,19 @@ router.patch(
         updateData.bedNumber = String(body.bedNumber ?? "");
       if (body.roomType !== undefined)
         updateData.roomType = body.roomType ? String(body.roomType) : null;
-      if (body.status !== undefined) updateData.status = String(body.status);
 
       const [updated] = await withTenant(propertyId, async (tenantDb) => {
-        const [res] = await tenantDb
-          .update(reservationsTable)
-          .set(updateData)
-          .where(eq(reservationsTable.id, params.data.id))
-          .returning();
+        const [res] =
+          Object.keys(updateData).length === 0
+            ? await tenantDb
+                .select()
+                .from(reservationsTable)
+                .where(eq(reservationsTable.id, params.data.id))
+            : await tenantDb
+                .update(reservationsTable)
+                .set(updateData)
+                .where(eq(reservationsTable.id, params.data.id))
+                .returning();
 
         if (
           res &&
@@ -848,11 +884,14 @@ router.post(
       if (!assertResvPropertyAccess(req, res, propertyId)) return;
 
       const result = await withTenant(propertyId, async (tenantDb) => {
+        // Locked: a double-submitted check-in waits here and then sees the
+        // reservation already CHECKED_IN (409) instead of housing twice.
         const [current] = await tenantDb
           .select()
           .from(reservationsTable)
           .where(eq(reservationsTable.id, resId))
-          .limit(1);
+          .limit(1)
+          .for("update");
 
         if (!current) return { notFound: true } as const;
         if (current.status !== "UPCOMING") {
@@ -1319,11 +1358,24 @@ router.patch(
 
     if (!assertResvPropertyAccess(req, res, propertyId)) return;
 
+    const body = req.body as {
+      checkOutDate?: string;
+      notes?: string;
+      reason?: string;
+    };
+    const checkOutDate = body.checkOutDate || new Date().toISOString();
+
+    // Same checkout as the In-House screen (lib/stay-checkout.ts): the stay the
+    // check-in created is closed, the bed released and the room flagged for
+    // cleaning, all in this transaction. The assignment is locked before the
+    // reservation is touched (the shared lock order), so a concurrent checkout
+    // of the same stay from either screen waits and then finds it closed.
     const result = await withTenant(propertyId, async (tenantDb) => {
       const [reservation] = await tenantDb
         .select()
         .from(reservationsTable)
-        .where(eq(reservationsTable.id, id));
+        .where(eq(reservationsTable.id, id))
+        .limit(1);
       if (!reservation)
         return { error: "Reservation not found", status: 404 } as const;
       if (reservation.status !== "CHECKED_IN")
@@ -1333,47 +1385,65 @@ router.patch(
           currentStatus: reservation.status,
         } as const;
 
-      const checkOutDate =
-        (req.body as any).checkOutDate || new Date().toISOString();
-
-      // Decrement room occupancy
-      let roomNumber: string | undefined;
-      if (reservation.roomId) {
-        const [room] = await tenantDb
-          .select({
-            currentOccupancy: roomsTable.currentOccupancy,
-            roomNumber: roomsTable.roomNumber,
-          })
-          .from(roomsTable)
-          .where(eq(roomsTable.id, reservation.roomId))
-          .limit(1);
-        if (room) {
-          roomNumber = room.roomNumber;
-          const newOcc = Math.max(0, room.currentOccupancy - 1);
-          await tenantDb
-            .update(roomsTable)
-            .set({
-              currentOccupancy: newOcc,
-              status: newOcc === 0 ? "available" : "occupied",
-            })
-            .where(eq(roomsTable.id, reservation.roomId));
-        }
+      let stay: Extract<StayCheckoutResult, { ok: true }> | null = null;
+      const stayId = await findReservationStayId(tenantDb, reservation);
+      if (stayId) {
+        const r = await checkoutStayInTx(tenantDb, {
+          assignmentId: stayId,
+          checkOutDate,
+          reason:
+            String(body.reason ?? "").trim() ||
+            `تسجيل مغادرة من الحجز #${id} / Reservation checkout`,
+          notes: body.notes || null,
+          reservationId: id,
+        });
+        if (r.ok) stay = r;
+      } else {
+        // No open stay to close (already checked out from In-House, or a
+        // legacy check-in without one): only the reservation is closed. The
+        // room is not touched, so its occupancy is never decremented twice.
+        logger.warn(
+          { reservationId: id, propertyId },
+          "[PATCH /reservations/:id/checkout] no open assignment linked to the reservation",
+        );
       }
 
-      const [updated] = await tenantDb
-        .update(reservationsTable)
-        .set({
-          status: "COMPLETED",
-          checkOutDate,
-        })
-        .where(eq(reservationsTable.id, id))
-        .returning();
+      let updated = stay?.reservation ?? null;
+      if (!updated) {
+        [updated] = await tenantDb
+          .update(reservationsTable)
+          .set({ status: "COMPLETED", checkOutDate })
+          .where(
+            and(
+              eq(reservationsTable.id, id),
+              eq(reservationsTable.status, "CHECKED_IN"),
+            ),
+          )
+          .returning();
+      }
+      if (!updated)
+        return {
+          error: "Reservation is not checked in",
+          status: 409,
+          currentStatus: "COMPLETED",
+        } as const;
 
-      return { updated, checkOutDate, roomNumber };
+      return {
+        updated,
+        checkOutDate,
+        roomNumber: stay?.room?.roomNumber ?? undefined,
+        roomId: stay?.room?.id ?? null,
+        assignment: stay?.assignment ?? null,
+      } as const;
     });
 
-    if (result.error) {
-      res.status(result.status).json({ error: result.error });
+    if ("error" in result) {
+      res.status(result.status ?? 409).json({
+        error: result.error,
+        ...("currentStatus" in result
+          ? { currentStatus: result.currentStatus }
+          : {}),
+      });
       return;
     }
 
@@ -1396,6 +1466,7 @@ router.patch(
       details: {
         roomNumber: roomNum,
         roomId: result.updated.roomId,
+        assignmentId: result.assignment?.id ?? undefined,
         guestName,
         checkOutDate: result.checkOutDate,
         performedBy: s.username,
@@ -1408,15 +1479,31 @@ router.patch(
       action: "checkout",
       entityId: result.updated.id,
     });
-    if (result.updated.roomId)
+    if (result.assignment) {
+      broadcastToProperty(propertyId, {
+        module: "accommodation",
+        action: "checkout",
+        entityId: result.assignment.id,
+      });
+      void notifyResidentStay(propertyId, result.assignment.profileId, {
+        kind: "check_out",
+        roomNumber: result.roomNumber ?? "",
+      });
+    }
+    if (result.roomId)
       broadcastToProperty(propertyId, {
         module: "housing",
         action: "updated",
-        entityId: result.updated.roomId,
+        entityId: result.roomId,
       });
     broadcastToProperty(propertyId, { module: "dashboard", action: "sync" });
 
-    res.json({ ...fmtReservation(result.updated), propertyId });
+    res.json({
+      ...fmtReservation(result.updated),
+      propertyId,
+      assignmentId: result.assignment?.id ?? null,
+      stayCheckedOut: Boolean(result.assignment),
+    });
   },
 );
 
