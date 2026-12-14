@@ -117,20 +117,38 @@ export async function processOutboxQueue(
     while (true) {
       // Night quiet hours: only transactional messages go out.
       const inQuietHours = isQuietHoursNow();
+      // Claim the next message atomically (PENDING -> PROCESSING in one
+      // statement, SKIP LOCKED): two processors — another API instance, or a
+      // retry racing this loop — can never pick and send the same row.
       const { rows } = await pool.query(
-        `SELECT id, property_id, recipient_phone, recipient_name, message_type, message_content, retry_count
-         FROM public.whatsapp_outbox_queue
-         WHERE property_id = $1 AND status = 'PENDING'
-           AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
-           AND ($2::boolean = false OR message_type = ANY($3::text[]))
-         ORDER BY (CASE WHEN message_type = 'TEST' THEN 1
-                        WHEN message_type = ANY($3::text[]) THEN 2
-                        ELSE 3 END) ASC, id ASC
-         LIMIT 1`,
+        `UPDATE public.whatsapp_outbox_queue q
+         SET status = 'PROCESSING'
+         WHERE q.id = (
+           SELECT id FROM public.whatsapp_outbox_queue
+           WHERE property_id = $1 AND status = 'PENDING'
+             AND (next_attempt_at IS NULL OR next_attempt_at <= NOW())
+             AND ($2::boolean = false OR message_type = ANY($3::text[]))
+           ORDER BY (CASE WHEN message_type = 'TEST' THEN 1
+                          WHEN message_type = ANY($3::text[]) THEN 2
+                          ELSE 3 END) ASC, id ASC
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED
+         ) AND q.status = 'PENDING'
+         RETURNING q.id, q.property_id, q.recipient_phone, q.recipient_name,
+                   q.message_type, q.message_content, q.retry_count`,
         [propertyId, inQuietHours, TRANSACTIONAL_TYPES],
       );
       const item = rows[0];
       if (!item) break;
+      // Hand the claim back when this pass stops before sending it.
+      const release = () =>
+        pool
+          .query(
+            `UPDATE public.whatsapp_outbox_queue SET status = 'PENDING'
+             WHERE id = $1 AND status = 'PROCESSING'`,
+            [item.id],
+          )
+          .catch(() => {});
 
       // Per-message quota (Baileys only; HTTP providers have their own limits).
       if (!isHttpProvider) {
@@ -141,6 +159,7 @@ export async function processOutboxQueue(
         );
         if (!quota.allowed) {
           logger.warn(`[WhatsApp Anti-Ban] 🛡️ ${quota.reason}`);
+          await release();
           break;
         }
       }
@@ -177,16 +196,10 @@ export async function processOutboxQueue(
           logger.warn(
             `[WhatsApp Outbox] Connection dropped while processing outbox for property ${propertyId}. Halting until reconnect.`,
           );
+          await release();
           break;
         }
       }
-
-      await pool
-        .query(
-          `UPDATE public.whatsapp_outbox_queue SET status = 'PROCESSING' WHERE id = $1`,
-          [item.id],
-        )
-        .catch(() => {});
 
       const result = await executeSendHumanLike(
         item.property_id,
@@ -336,6 +349,29 @@ export async function recordWhatsAppAlert(
  */
 export async function recoverStuckOutboxMessages(): Promise<void> {
   try {
+    // A restart between "sent" and "marked SENT" leaves a delivered message
+    // in PROCESSING. The delivery log already says SENT for it: mark it SENT
+    // instead of queueing it again, so the resident does not get it twice.
+    const delivered = await pool.query(
+      `UPDATE public.whatsapp_outbox_queue q
+       SET status = 'SENT', processed_at = COALESCE(q.processed_at, NOW()),
+           last_error = NULL
+       WHERE q.status = 'PROCESSING'
+         AND EXISTS (
+           SELECT 1 FROM public.whatsapp_delivery_logs l
+           WHERE l.property_id = q.property_id
+             AND l.recipient_phone = q.recipient_phone
+             AND l.message_type = q.message_type
+             AND l.message_content = q.message_content
+             AND l.status = 'SENT'
+             AND l.created_at >= q.created_at
+         )`,
+    );
+    if (delivered.rowCount) {
+      logger.info(
+        `[WhatsApp Outbox] ${delivered.rowCount} message(s) left in PROCESSING were already delivered; marked SENT.`,
+      );
+    }
     const res = await pool.query(
       `UPDATE public.whatsapp_outbox_queue SET status = 'PENDING'
        WHERE status = 'PROCESSING'`,
@@ -945,6 +981,8 @@ export async function executeSendHumanLike(
   }
 }
 
+const connectClient = () => pool.connect();
+
 /**
  * Queue a message for safe human-like dispatch via persistent database outbox
  */
@@ -969,18 +1007,31 @@ export async function sendWhatsAppMessageSafe(
     return { success: false, reason: "INVALID_PHONE" };
   }
 
-  if (messageType !== "TEST") {
+  if (
+    messageType !== "TEST" &&
+    !isTransactionalType(messageType) &&
+    (await isOptedOut(propertyId, cleanPhone))
+  ) {
     // Broadcasts are never sent to numbers that opted out.
-    if (
-      !isTransactionalType(messageType) &&
-      (await isOptedOut(propertyId, cleanPhone))
-    ) {
-      return { success: false, reason: "OPTED_OUT" };
-    }
-    // Same text to the same number already waiting or sent in the last 24h
-    // (double click, repeated broadcast): sending it twice looks like spam.
-    try {
-      const dup = await pool.query(
+    return { success: false, reason: "OPTED_OUT" };
+  }
+
+  // 1. Record the message in the persistent outbox BEFORE anything is sent
+  //    (the processor only sends what is recorded here). The duplicate check
+  //    and the insert run under a per-recipient advisory lock, so a double
+  //    click or a retried request cannot queue the same text twice: the same
+  //    text to the same number already waiting or sent in the last 24h is
+  //    skipped (sending it twice looks like spam).
+  let client: Awaited<ReturnType<typeof connectClient>> | null = null;
+  try {
+    client = await connectClient();
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT pg_advisory_xact_lock($1::int, hashtext($2::text))",
+      [propertyId, cleanPhone],
+    );
+    if (messageType !== "TEST") {
+      const dup = await client.query(
         `SELECT 1 FROM public.whatsapp_outbox_queue
          WHERE property_id = $1 AND recipient_phone = $2 AND message_content = $3
            AND (status IN ('PENDING', 'PROCESSING')
@@ -989,36 +1040,39 @@ export async function sendWhatsAppMessageSafe(
         [propertyId, cleanPhone, text],
       );
       if (dup.rows.length > 0) {
+        await client.query("ROLLBACK");
         return { success: false, reason: "DUPLICATE" };
       }
-    } catch {}
-  }
-
-  // 1. Insert into persistent database outbox queue
-  try {
-    await pool.query(
+    }
+    await client.query(
       `INSERT INTO public.whatsapp_outbox_queue 
        (property_id, recipient_phone, recipient_name, message_type, message_content, status, retry_count, created_at)
        VALUES ($1, $2, $3, $4, $5, 'PENDING', 0, NOW())`,
       [propertyId, cleanPhone, recipientName || null, messageType, text],
     );
-
-    // Initial log entry as QUEUED
-    await logDelivery(
-      propertyId,
-      cleanPhone,
-      recipientName,
-      messageType,
-      text,
-      "QUEUED",
-      "في طابور الإرسال بانتظار المعالجة",
-    );
+    await client.query("COMMIT");
   } catch (err: any) {
+    await client?.query("ROLLBACK").catch(() => {});
     logger.error(
       { err },
       "[WhatsApp Outbox] Error inserting message into outbox queue",
     );
+    // Not recorded means not sent: report it instead of claiming success.
+    return { success: false, reason: "QUEUE_ERROR" };
+  } finally {
+    client?.release();
   }
+
+  // Initial log entry as QUEUED
+  await logDelivery(
+    propertyId,
+    cleanPhone,
+    recipientName,
+    messageType,
+    text,
+    "QUEUED",
+    "في طابور الإرسال بانتظار المعالجة",
+  );
 
   // 2. Trigger asynchronous queue processing (dispatches immediately if connected, or stays pending if offline)
   processOutboxQueue(propertyId).catch((err) => {
