@@ -12,6 +12,11 @@ import { fetchAllPages } from "@/lib/fetch-all-pages";
 import { buildReportMaps } from "@workspace/report-rows";
 import { useLookupValues, LOOKUP_CATEGORIES } from "@/hooks/use-lookup-values";
 import { useLanguage } from "@/context/LanguageContext";
+import {
+  EMPTY_EVAL_STATS,
+  normalizeEvalStats,
+  type ReportEvalStats,
+} from "../utils/eval-stats";
 
 // Large lists the page itself still needs, per tab. Every other report table
 // is built and paged by the API (SERVER_ROW_TABS), so these load on demand.
@@ -196,21 +201,17 @@ export function useReportData(
   });
   const vacations: any[] = _vacData || [];
 
-  const [evalStats, setEvalStats] = useState({
-    total: 0,
-    average: 0,
-    positive: 0,
-    negative: 0,
-  });
+  const [evalStats, setEvalStats] = useState<ReportEvalStats>(EMPTY_EVAL_STATS);
 
   useEffect(() => {
     if (!propId) return;
+    setEvalStats(EMPTY_EVAL_STATS);
     fetch(`/api/evaluations/stats?propertyId=${propId}`, {
       credentials: "include",
     })
-      .then((r) => r.json().catch(() => null))
+      .then((r) => (r.ok ? r.json().catch(() => null) : null))
       .then((d) => {
-        if (d) setEvalStats(d);
+        if (d) setEvalStats(normalizeEvalStats(d));
       })
       .catch(() => {
         toast.error("Failed to fetch evaluation stats");

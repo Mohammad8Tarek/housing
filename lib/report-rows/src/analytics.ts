@@ -177,6 +177,11 @@ export function computeReportAnalytics({
         }
       } else if (st === "dirty") {
         dirtyRooms++;
+        // A vacant room waiting for cleaning is still an available room (the
+        // Housing module and the per-building rows below count it), so the
+        // "Available Rooms" KPI matches them; cleanReadyRooms keeps the
+        // ready-only count.
+        vacantRooms++;
       } else {
         vacantRooms++;
         cleanReadyRooms++;
@@ -522,8 +527,10 @@ export function computeReportAnalytics({
     ];
 
     // 5. Maintenance Tickets
-    const openMaint = safeMaintenance.filter(
-      (m: any) => m.status?.toLowerCase() === "open",
+    // "pending" is an open ticket too (same as the SLA watch / escalation
+    // jobs); without it such a ticket fell out of every status bucket.
+    const openMaint = safeMaintenance.filter((m: any) =>
+      ["open", "pending"].includes(m.status?.toLowerCase()),
     ).length;
     const inProg = safeMaintenance.filter(
       (m: any) => m.status?.toLowerCase() === "in_progress",

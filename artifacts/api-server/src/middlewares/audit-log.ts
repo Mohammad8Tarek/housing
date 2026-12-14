@@ -17,6 +17,71 @@ const SKIP_PATTERNS = [
   /^\/api\/auth(\/|$)/,
 ];
 
+// POST endpoints that only READ data (report queries, previews, look-ups,
+// typing indicators). They change nothing, so they are not audit events: the
+// generic POST -> "CREATE" mapping below logged each one as "إضافة عنصر جديد في
+// system" together with the whole response (e.g. every guest name, room and
+// date of a custom report), and one run of the Reports Center wrote ~680 rows
+// in a few seconds. Each pattern stops at the endpoint name, so a real write
+// under a similar prefix is still logged.
+const END = "(?:[/?#]|$)";
+export const READ_ONLY_POST_PATTERNS: RegExp[] = [
+  // Reports Center custom report engine (routes/reports/custom.ts).
+  new RegExp(`^/api/reports/custom/query${END}`),
+  // WhatsApp broadcast recipient preview (routes/whatsapp.ts); /broadcast/send
+  // stays logged.
+  new RegExp(`^/api/whatsapp/broadcast/preview${END}`),
+  // Gate QR / employee-code check (routes/gate.ts). Movements are recorded by
+  // POST /gate/log, which stays logged.
+  new RegExp(`^/api/gate/verify${END}`),
+  // Chat "is typing" indicator (routes/portal-chat.ts).
+  new RegExp(`^/api/portal-chat/conversations/\\d+/typing${END}`),
+  // Reads the card on the lock encoder; no database change (routes/smart-lock.ts).
+  new RegExp(`^/api/encoder/read-card${END}`),
+];
+
+/**
+ * True when the generic audit middleware must not write a row for this
+ * request: non-mutating methods, globally skipped routes, and read-only POSTs.
+ * `url` is the full original URL (with the "/api" prefix).
+ */
+export function shouldSkipAuditLog(method: string, url: string): boolean {
+  if (!MUTATING.has(method)) return true;
+  if (SKIP_PATTERNS.some((p) => p.test(url))) return true;
+  if (method === "POST" && READ_ONLY_POST_PATTERNS.some((p) => p.test(url)))
+    return true;
+  return false;
+}
+
+// The audit row keeps the response only when it is small (the created/updated
+// record). A large or list response (bulk results, report rows, exports) is
+// replaced by a short summary so the log never holds a copy of whole datasets.
+export const MAX_AUDIT_RESPONSE_CHARS = 4000;
+
+export function compactResponsePayload(body: unknown): unknown {
+  let size: number;
+  try {
+    size = JSON.stringify(body)?.length ?? 0;
+  } catch {
+    return { omitted: true, reason: "unserializable" };
+  }
+  if (size <= MAX_AUDIT_RESPONSE_CHARS) return body;
+  const summary: Record<string, unknown> = {
+    omitted: true,
+    reason: "too_large",
+    sizeChars: size,
+  };
+  if (Array.isArray(body)) {
+    summary.itemCount = body.length;
+  } else if (body && typeof body === "object") {
+    const obj = body as Record<string, unknown>;
+    if (obj.id != null && typeof obj.id !== "object") summary.id = obj.id;
+    if (typeof obj.success === "boolean") summary.success = obj.success;
+    summary.keys = Object.keys(obj).slice(0, 30);
+  }
+  return summary;
+}
+
 // Recursive, case-insensitive pattern redaction (smtpPass, otp, pin,
 // nationalId, apiKey, ...) — see lib/redact-sensitive.ts.
 const sanitize = (obj: unknown): any => redactSensitive(obj);
@@ -115,7 +180,15 @@ function analyzeMutation(
       ? `الغرفة #${entityId}`
       : "الغرفة";
 
-  if (p.includes("/checkout")) {
+  if (method === "POST" && /^\/api\/jobs\/export(?:[/?#]|$)/.test(p)) {
+    // Queues a report export: it reads data, it does not create a record.
+    actionType = "EXPORT";
+    entityType = "report";
+    const reportType = String(reqBody?.reportType || "").slice(0, 60);
+    const format = String(reqBody?.format || "").slice(0, 10);
+    action = `تصدير تقرير${reportType ? `: ${reportType}` : ""}${format ? ` (${format})` : ""}`;
+    summary = `تم طلب تصدير تقرير${reportType ? ` ${reportType}` : ""}${format ? ` بصيغة ${format}` : ""}`;
+  } else if (p.includes("/checkout")) {
     actionType = "CHECKOUT";
     entityType = "assignment";
     action = `تسجيل مغادرة من ${roomDisplay} للمقيم #${entityId || ""}`;
@@ -228,15 +301,11 @@ export function auditLogMiddleware(
   res: Response,
   next: NextFunction,
 ): void {
-  if (!MUTATING.has(req.method)) {
-    next();
-    return;
-  }
   // This middleware is mounted at app.use("/api", …), so req.path is relative
   // to that mount (e.g. "/auth/login"). Test the full originalUrl so the
   // "/api/…" skip patterns actually match.
   const skipPath = req.originalUrl || req.path;
-  if (SKIP_PATTERNS.some((p) => p.test(skipPath))) {
+  if (shouldSkipAuditLog(req.method, skipPath)) {
     next();
     return;
   }
@@ -280,7 +349,7 @@ export function auditLogMiddleware(
         );
 
         const sanitizedReqBody = sanitize(req.body);
-        const sanitizedResBody = sanitize(body);
+        const sanitizedResBody = compactResponsePayload(sanitize(body));
 
         const roomNum =
           body?.roomNumber ||
