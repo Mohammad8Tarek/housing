@@ -250,6 +250,16 @@ export default function RoomServiceLandingPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      toast.error(
+        ar
+          ? "يرجى اختيار صورة بصيغة JPEG أو PNG أو WEBP"
+          : "Please choose a JPEG, PNG or WEBP photo",
+      );
+      e.target.value = "";
+      return;
+    }
+
     if (file.size > 8 * 1024 * 1024) {
       toast.error(
         ar
@@ -658,7 +668,7 @@ export default function RoomServiceLandingPage() {
                           </span>
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/png,image/jpeg,image/webp"
                             capture="environment"
                             onChange={handlePhotoUpload}
                             className="hidden"

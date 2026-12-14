@@ -26,6 +26,7 @@ import {
   PhoneCall,
 } from "lucide-react";
 import { formatDate } from "@/lib/date-utils";
+import { downloadDocument } from "@/components/ui/document-preview-modal";
 import { generateHousingLetterPdf } from "@/lib/pdf-utils";
 import { usePrintLanguage } from "@/lib/PrintLanguageDialog";
 import {
@@ -348,15 +349,7 @@ export function useProfileDetailState() {
     }
   };
 
-  const handleDownloadDoc = (doc: any) => {
-    if (!doc.fileData) return;
-    const link = document.createElement("a");
-    link.href = doc.fileData;
-    link.download = doc.fileName || "document";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const handleDownloadDoc = (doc: any) => downloadDocument(doc);
 
   const [uploading, setUploading] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);

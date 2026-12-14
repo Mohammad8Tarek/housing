@@ -8,6 +8,7 @@ import { eq, or, SQL } from "drizzle-orm";
 import { CreateProfileBody, GetProfileResponse } from "@workspace/api-zod";
 import { logActivity } from "../../lib/activity-logger.js";
 import { requirePermission } from "../../middlewares/permissions.js";
+import { sanitizeProfileDocuments } from "../../lib/upload-validation.js";
 import { ensureProfilePortalAccount } from "../../lib/portal-accounts.js";
 import { getTenantId, su } from "../../lib/request-utils.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
@@ -147,7 +148,20 @@ router.post(
     }
 
     // ✅ الإضافة في الـ Schema الصحيح (الحالة تبدأ بـ UNASSIGNED وتتحدد بناءً على عمليات التسكين)
-    const { idDocuments, status, ...profileData } = parsed.data as any;
+    const {
+      idDocuments: rawDocuments,
+      status,
+      ...profileData
+    } = parsed.data as any;
+    // Only allowed document types (PDF/PNG/JPEG/WEBP) within the size limit.
+    const checkedDocs = sanitizeProfileDocuments(rawDocuments);
+    if (!checkedDocs.ok) {
+      res
+        .status(400)
+        .json({ error: checkedDocs.error, code: "INVALID_DOCUMENT" });
+      return;
+    }
+    const idDocuments = checkedDocs.docs;
     // Re-attach the bilingual fields stripped by CreateProfileBody so the
     // user's Arabic is persisted; enrichProfileBilingual only fills gaps.
     Object.assign(profileData, preservedBilingual);
@@ -164,14 +178,11 @@ router.post(
 
     if (idDocuments && idDocuments.length > 0) {
       await withTenant(propertyId, async (tenantDb) => {
-        await tenantDb.insert(profileDocumentsTable).values(
-          idDocuments.map((doc: any) => ({
-            profileId: profile.id,
-            fileName: doc.fileName,
-            fileType: doc.fileType,
-            fileData: doc.fileData,
-          })),
-        );
+        await tenantDb
+          .insert(profileDocumentsTable)
+          .values(
+            idDocuments.map((doc) => ({ profileId: profile.id, ...doc })),
+          );
       });
     }
     await ensureProfilePortalAccount(propertyId, profile.profileId);

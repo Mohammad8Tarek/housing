@@ -79,6 +79,10 @@ import {
   SubTicketBody,
 } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
+import {
+  IMAGE_REFERENCE_ERROR,
+  isSafeImageReference,
+} from "../lib/upload-validation.js";
 
 const router: Router = Router();
 const assignedProfile = aliasedTable(profilesTable, "assigned_profile");
@@ -453,13 +457,16 @@ function session(req: any) {
  */
 // Photos are stored inline as data URLs (often several MB each). Lists return
 // a short link to GET /maintenance/:id/photo instead; the `v` hash changes
-// with the photo so browsers can cache it. Real http(s) URLs pass through.
+// with the photo so browsers can cache it. Real http(s) URLs and same-origin
+// paths pass through; any other scheme (javascript:, ...) is dropped.
 function listPhotoUrl(propertyId: number) {
   return sql<string | null>`CASE
     WHEN ${maintenanceTable.photoUrl} LIKE 'data:%'
       THEN '/api/maintenance/' || ${maintenanceTable.id} || '/photo?propertyId=' || ${propertyId}::text
         || '&v=' || left(md5(${maintenanceTable.photoUrl}), 12)
-    ELSE ${maintenanceTable.photoUrl}
+    WHEN ${maintenanceTable.photoUrl} ~* '^(https?://|/[^/])'
+      THEN ${maintenanceTable.photoUrl}
+    ELSE NULL
   END`;
 }
 
@@ -1506,6 +1513,11 @@ router.post(
       const parentId = req.body.parentId
         ? parseInt(String(req.body.parentId))
         : null;
+
+      if (!isSafeImageReference(req.body.photoUrl)) {
+        res.status(400).json({ error: IMAGE_REFERENCE_ERROR });
+        return;
+      }
 
       // Shrink an attached photo to ≤1600px WebP before storing it.
       const ticketPhotoUrl = await shrinkImageDataUrl(

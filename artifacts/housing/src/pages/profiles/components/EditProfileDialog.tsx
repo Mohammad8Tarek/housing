@@ -58,6 +58,7 @@ import {
 import { useCheckDuplicates } from "@/hooks/use-check-duplicates";
 import {
   DocumentPreviewModal,
+  downloadDocument,
   type PreviewableDocument,
 } from "@/components/ui/document-preview-modal";
 
@@ -277,15 +278,7 @@ export function EditProfileDialog({
     });
   };
 
-  const downloadDoc = (doc: any) => {
-    if (!doc.fileData) return;
-    const link = document.createElement("a");
-    link.href = doc.fileData;
-    link.download = doc.fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  const downloadDoc = (doc: any) => downloadDocument(doc);
 
   const { data: departments = [] } = useLookupValues(
     effectivePropertyId,
@@ -1181,7 +1174,7 @@ export function EditProfileDialog({
                 ref={docsRef}
                 type="file"
                 multiple
-                accept="image/*,.pdf"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
                 className="hidden"
                 onChange={handleDocSelect}
               />
