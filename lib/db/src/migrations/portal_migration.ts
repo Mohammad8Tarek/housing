@@ -47,8 +47,12 @@ if (!DB) {
   process.exit(1);
 }
 const pool = new Pool({ connectionString: DB });
-function temporaryPassword() {
-  return process.env["DEFAULT_PROFILE_PORTAL_PASSWORD"] || "1234";
+// Initial password for the accounts this script creates:
+// DEFAULT_PROFILE_PORTAL_PASSWORD when set, otherwise 1234. Every account it
+// creates must change it at the first sign-in (must_change_password = TRUE).
+function temporaryPassword(): string {
+  const value = process.env["DEFAULT_PROFILE_PORTAL_PASSWORD"];
+  return value && value.trim() ? value : "1234";
 }
 async function run() {
   const client = await pool.connect();
@@ -95,9 +99,7 @@ async function run() {
          VALUES($1,$2,$3,TRUE)`,
         [e.property_id, e.profile_id, hash],
       );
-      console.log(
-        `  + ${e.first_name} ${e.last_name} (${e.profile_id}) temporary password: ${password}`,
-      );
+      console.log(`  + portal account created for ${e.profile_id}`);
       created++;
     }
     await client.query("COMMIT");

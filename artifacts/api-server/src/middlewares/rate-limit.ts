@@ -163,6 +163,66 @@ export const portalLoginRateLimit = createRateLimiter({
   keyFn: (req) => loginAttemptKey("portal_login", req),
 });
 
+/**
+ * Account-level portal login budget, keyed on the normalized identifier alone
+ * (no IP), so guessing one resident's password from many addresses is bounded
+ * too. Sits next to the IP+identifier limiter above and the per-account
+ * lockout in the login handler.
+ */
+export function portalAccountKey(prefix: string, req: Request): string {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const raw = body.profileId ?? body.employeeId ?? "?";
+  // Same account however its digits are typed: recovery maps Arabic-Indic
+  // digits to ASCII, so each spelling must share one budget.
+  const id =
+    String(raw)
+      .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .replace(/\s+/g, "")
+      .toLowerCase()
+      .slice(0, 80) || "?";
+  return `${prefix}:acct:${id}`;
+}
+
+export const portalLoginAccountRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message:
+    "Too many login attempts for this account. Try again after 15 minutes.",
+  keyFn: (req) => portalAccountKey("portal_login", req),
+});
+
+// Resident self-service recovery (national ID + birth date + room). The answer
+// to a correct guess is a reset token, so it is held to a much smaller budget
+// than login: per identifier (any IP) and per IP (any identifier).
+export const portalRecoveryAccountRateLimit = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: "Too many password recovery attempts. Try again after 1 hour.",
+  keyFn: (req) => portalAccountKey("portal_recovery", req),
+});
+
+export const portalRecoveryIpRateLimit = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  message: "Too many password recovery attempts. Try again after 1 hour.",
+  keyFn: (req) => `portal_recovery:ip:${getIp(req)}`,
+});
+
+// Resident password change (needs the current password): bounded per account
+// so a stolen session can't be used to guess the current password.
+export const portalChangePasswordRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: "Too many password change attempts. Try again after 15 minutes.",
+  keyFn: (req) => {
+    const portal = (req.session as any)?.portal;
+    return portal?.profileId
+      ? `portal_change_pw:${portal.propertyId}:${portal.profileId}`
+      : `portal_change_pw:ip:${getIp(req)}`;
+  },
+});
+
 export const apiRateLimit = createRateLimiter({
   windowMs: 60 * 1000,
   max: 5000, // Generous quota of 5000 requests / minute

@@ -1,6 +1,5 @@
 import { reportPropertyCondition } from "../lib/report-property-scope.js";
 import { Router } from "express";
-import crypto from "crypto";
 import QRCode from "qrcode";
 import {
   db,
@@ -39,7 +38,15 @@ import {
   ProfileCodeParams,
   CommonListQuery,
 } from "../validation/schemas.js";
-import { portalSession } from "./portal-auth/shared.js";
+import { portalSession, assertPortalAccess } from "./portal-auth/shared.js";
+import { adoptStoredPortalSession } from "../lib/header-session.js";
+import {
+  buildGatePassPayload,
+  getGateSecret,
+  verifyGatePassPayload,
+  type GatePassFields,
+} from "../lib/gate-pass-signature.js";
+import { ensureGateSecret } from "../lib/gate-secret-store.js";
 import { logActivity } from "../lib/activity-logger.js";
 import { logger } from "../lib/logger.js";
 import { generateDeviceKey, verifyDeviceKey } from "../lib/gate-devices.js";
@@ -54,58 +61,51 @@ import {
 } from "../lib/gate-access.js";
 
 const router: Router = Router();
-const GATE_SECRET =
-  process.env.GATE_SECRET || "sunrise_gate_pass_super_secret_key_2026";
 
-function generateSignature(
-  profileId: number,
-  employeeId: string,
-  propertyId: number,
-  roomNumber: string,
-): string {
-  const hmac = crypto.createHmac("sha256", GATE_SECRET);
-  hmac.update(`${profileId}:${employeeId}:${propertyId}:${roomNumber}`);
-  return hmac.digest("hex").slice(0, 16);
+/**
+ * The gate signing secret (GATE_SECRET, else the one stored in the database),
+ * or answers 503 (fail closed) when none can be loaded.
+ */
+async function requireGateSecret(
+  res: any,
+  where: string,
+): Promise<string | null> {
+  const secret = getGateSecret() ?? (await ensureGateSecret());
+  if (!secret) {
+    logger.error(`[Gate] ${where} refused: no gate pass signing secret`);
+    res.status(503).json({
+      success: false,
+      code: "GATE_SECRET_NOT_CONFIGURED",
+      error:
+        "خدمة تصاريح البوابة غير مهيأة على الخادم / Gate pass signing is not configured on the server",
+    });
+    return null;
+  }
+  return secret;
 }
 
 // Allow admin session or employee portal session
-const allowAdminOrPortalAuth = async (req: any, res: any, next: any) => {
-  // 1. Employee portal session
-  const pSess = portalSession(req);
-  if (pSess) {
-    (req as any).portalUser = pSess;
-    return next();
-  }
+const allowAdminOrPortalAuth = (req: any, res: any, next: any) => {
+  if (req.session?.userId || portalSession(req)) return next();
 
-  // 1b. Native app / API fallback: restore session from X-Session-Id header
-  const xSid = req.headers["x-session-id"] as string | undefined;
-  if (xSid && req.sessionStore) {
-    return req.sessionStore.get(xSid, async (err: any, storedSess: any) => {
-      if (!err && storedSess?.portal) {
-        req.session.portal = storedSess.portal;
-        (req as any).portalUser = storedSess.portal;
+  // Native app fallback: restore a portal session from the X-Session-Id
+  // header (app.ts normally did this already), under its own id.
+  const xSid = req.headers["x-session-id"];
+  if (typeof xSid === "string" && xSid.trim() && req.sessionStore) {
+    req.sessionStore.get(xSid.trim(), (err: any, storedSess: any) => {
+      if (
+        !err &&
+        storedSess &&
+        adoptStoredPortalSession(req, xSid.trim(), storedSess)
+      ) {
         return next();
       }
-      await checkAdminAuth();
+      res.status(401).json({ error: "Authentication required" });
     });
+    return;
   }
 
-  await checkAdminAuth();
-
-  async function checkAdminAuth() {
-    // 2. Admin express session
-    if (req.session?.userId || (req.session as any)?.user) {
-      return next();
-    }
-
-    // 3. Fallback to auth token / header
-    try {
-      const user = await loadAuthUser(req, res);
-      if (user) return next();
-    } catch {}
-
-    res.status(401).json({ error: "Authentication required" });
-  }
+  res.status(401).json({ error: "Authentication required" });
 };
 
 // ─── 1. GET /gate/pass/:profileId ──────────────────────────────────────────
@@ -116,58 +116,71 @@ router.get(
   validate({ params: ProfileCodeParams, query: CommonListQuery }),
   async (req, res): Promise<void> => {
     try {
-      const pSess = portalSession(req) || (req as any).portalUser;
-      const rawPropertyId = req.query.propertyId
-        ? Number(req.query.propertyId)
-        : pSess?.propertyId || getTenantId(req);
+      const secret = await requireGateSecret(res, "gate pass");
+      if (!secret) return;
+
+      const pSess = portalSession(req);
+      const adminUserId = (req.session as any)?.userId;
       const rawParam = String(req.params.profileId).trim();
       let profileIdNum: number | null = null;
       let employeeCodeStr: string | null = null;
 
-      if (rawParam === "me") {
-        if (!pSess?.profileDbId) {
+      // A resident (portal session) only ever gets their own pass, in their
+      // own property: profile ids repeat across properties, so neither the
+      // property nor the profile can come from the request.
+      const portalMode = Boolean(pSess) && (rawParam === "me" || !adminUserId);
+      let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
+      let rawPropertyId = 0;
+
+      if (portalMode && pSess) {
+        const ownsParam =
+          rawParam === "me" ||
+          Number(rawParam) === Number(pSess.profileDbId) ||
+          rawParam === String(pSess.profileId ?? "");
+        const queryProp = req.query.propertyId;
+        const queryPropertyId =
+          queryProp === undefined || queryProp === "" ? 0 : Number(queryProp);
+        if (
+          !ownsParam ||
+          (queryPropertyId && queryPropertyId !== Number(pSess.propertyId))
+        ) {
+          res.status(403).json({
+            error: "Access denied. You can only view your own gate pass.",
+          });
+          return;
+        }
+        if (!(await assertPortalAccess(req, res))) return;
+        profileIdNum = Number(pSess.profileDbId);
+        rawPropertyId = Number(pSess.propertyId);
+      } else {
+        if (rawParam === "me") {
           res
             .status(400)
             .json({ error: "Profile not found in portal session" });
           return;
         }
-        profileIdNum = pSess.profileDbId;
-      } else {
-        const parsedNum = Number(rawParam);
-        if (!isNaN(parsedNum) && parsedNum > 0) {
-          profileIdNum = parsedNum;
-        } else {
-          employeeCodeStr = rawParam;
-        }
-      }
-
-      // RBAC & IDOR protection:
-      let authUser: Awaited<ReturnType<typeof loadAuthUser>> = null;
-      if (!pSess && (req.session as any)?.userId) {
         // Admin session: verify gate.view or profiles.view permission
         authUser = await loadAuthUser(req, res);
+        if (!authUser) return;
         if (
-          !authUser ||
-          (!authUser.isSystemAdmin &&
-            !hasPermission(authUser, "gate", "view") &&
-            !hasPermission(authUser, "profiles", "view"))
+          !authUser.isSystemAdmin &&
+          !hasPermission(authUser, "gate", "view") &&
+          !hasPermission(authUser, "profiles", "view")
         ) {
           res.status(403).json({
             error: "Permission denied. Requires gate.view or profiles.view",
           });
           return;
         }
-      } else if (pSess && !(req.session as any)?.userId) {
-        // Resident portal: only allowed to view own gate pass
-        const isOwner = profileIdNum
-          ? profileIdNum === pSess.profileDbId
-          : employeeCodeStr === pSess.clockNumber;
-        if (rawParam !== "me" && !isOwner) {
-          res.status(403).json({
-            error: "Access denied. You can only view your own gate pass.",
-          });
-          return;
+        const parsedNum = Number(rawParam);
+        if (!isNaN(parsedNum) && parsedNum > 0) {
+          profileIdNum = parsedNum;
+        } else {
+          employeeCodeStr = rawParam;
         }
+        rawPropertyId = req.query.propertyId
+          ? Number(req.query.propertyId)
+          : getTenantId(req);
       }
 
       // Try finding the profile in tenant schema or public
@@ -175,7 +188,7 @@ router.get(
       let activeAssignment: any = null;
       let roomInfo: any = null;
       let buildingInfo: any = null;
-      let propertyId = rawPropertyId || pSess?.propertyId || 0;
+      let propertyId = rawPropertyId || 0;
 
       // Tenant isolation: a non-system admin may only resolve residents inside
       // the hotels they belong to. `null` = unrestricted (system admin, or the
@@ -262,8 +275,9 @@ router.get(
         } catch (_) {}
       }
 
-      // Fallback: query public or all properties if not found
-      if (!profile) {
+      // Fallback: query public or all properties if not found (admins only;
+      // a resident's pass is never looked up outside their own property)
+      if (!profile && !portalMode) {
         const { rows: allProps } = await db.execute(
           sql`SELECT id FROM public.properties WHERE is_active = true`,
         );
@@ -317,16 +331,12 @@ router.get(
         activeAssignment && activeAssignment.status === "ACTIVE",
       );
 
-      // Generate security HMAC token
-      const signature = generateSignature(
-        profile.id,
-        employeeId,
-        propertyId,
-        roomNumber,
+      // Signed payload for gate scanners:
+      // SUNRISE:GATE:P{p}:E{emp}:PID{pid}:R{room}:SIG{hmac}
+      const { payload: qrPayload, signature } = buildGatePassPayload(
+        { profileId: profile.id, employeeId, propertyId, roomNumber },
+        secret,
       );
-
-      // Payload formatted for standard gate scanners
-      const qrPayload = `SUNRISE:GATE:P${propertyId}:E${employeeId}:PID${profile.id}:R${roomNumber}:SIG${signature}`;
 
       // Generate high-resolution scannable QR Code PNG Data URL
       const qrDataUrl = await QRCode.toDataURL(qrPayload, {
@@ -431,23 +441,41 @@ router.post(
           ? verifyAuthUser.propertyIds
           : null;
 
-      // If QR payload received, parse format: SUNRISE:GATE:P{p}:E{emp}:PID{pid}:R{room}:SIG{sig}
-      // or legacy format: SUNRISE_RESIDENT:{empId}:{room}:{name}
-      if (qrPayload && typeof qrPayload === "string") {
-        const trimmedPayload = qrPayload.trim();
-        if (trimmedPayload.startsWith("SUNRISE_RESIDENT:")) {
-          const parts = trimmedPayload.split(":");
-          targetEmployeeId = parts[1] || "";
-        } else {
-          const parts = trimmedPayload.split(":");
-          for (const part of parts) {
-            if (part.startsWith("E") && !part.startsWith("EXP"))
-              targetEmployeeId = part.slice(1);
-            if (part.startsWith("PID")) targetProfileId = Number(part.slice(3));
-            if (part.startsWith("P") && !part.startsWith("PID"))
-              targetPropertyId = Number(part.slice(1));
-          }
+      // A scanned QR must be a signed pass:
+      //   SUNRISE:GATE:P{p}:E{emp}:PID{pid}:R{room}:SIG{sig}
+      // Its signature is checked over exactly those fields; unsigned, forged,
+      // malformed and legacy (SUNRISE_RESIDENT:…) payloads are refused. A
+      // typed / barcode-gun employee code (no qrPayload) is looked up as before.
+      let qrPass: GatePassFields | null = null;
+      if (typeof qrPayload === "string" && qrPayload.trim()) {
+        const secret = await requireGateSecret(res, "QR verification");
+        if (!secret) return;
+        const checked = verifyGatePassPayload(qrPayload, secret);
+        if (!checked.ok) {
+          logger.warn(
+            { reason: checked.reason },
+            "[GateVerify] QR pass rejected",
+          );
+          res.status(400).json({
+            success: false,
+            verdict: "DENIED",
+            statusCode:
+              checked.reason === "BAD_SIGNATURE"
+                ? "INVALID_QR_SIGNATURE"
+                : checked.reason === "LEGACY_UNSIGNED"
+                  ? "LEGACY_QR_REJECTED"
+                  : "INVALID_QR",
+            reason:
+              checked.reason === "LEGACY_UNSIGNED"
+                ? "رمز QR قديم غير موقّع - يجب إصدار تصريح جديد / Old unsigned QR code - a new gate pass must be issued"
+                : "رمز QR غير صالح أو غير موقّع / Invalid or unsigned QR code",
+          });
+          return;
         }
+        qrPass = checked.pass;
+        targetEmployeeId = qrPass.employeeId;
+        targetProfileId = qrPass.profileId;
+        targetPropertyId = qrPass.propertyId;
       }
 
       if (!targetEmployeeId && !targetProfileId) {
@@ -466,6 +494,10 @@ router.post(
       if (!isPropertyInScope(allowedPropertyIds, targetPropertyId)) {
         targetPropertyId = 0;
       }
+      // A signed pass names its property; profile ids repeat across
+      // properties, so it is never matched anywhere else. A pass for a hotel
+      // outside the operator's scope resolves to nobody.
+      const searchOtherProperties = !qrPass;
 
       // Search across tenants if not found in current property
       let foundProfile: any = null;
@@ -532,20 +564,22 @@ router.post(
       };
 
       // 1. Try target property
-      try {
-        const data = await withTenant(propertyIdUsed, (tdb) =>
-          findResidentInTenant(tdb, propertyIdUsed),
-        );
-        if (data) {
-          foundProfile = data.profile;
-          activeAssignment = data.assignment;
-          roomInfo = data.room;
-          buildingInfo = data.building;
-        }
-      } catch (_) {}
+      if (propertyIdUsed) {
+        try {
+          const data = await withTenant(propertyIdUsed, (tdb) =>
+            findResidentInTenant(tdb, propertyIdUsed),
+          );
+          if (data) {
+            foundProfile = data.profile;
+            activeAssignment = data.assignment;
+            roomInfo = data.room;
+            buildingInfo = data.building;
+          }
+        } catch (_) {}
+      }
 
-      // 2. If not found, search other active properties
-      if (!foundProfile) {
+      // 2. If not found, search other active properties (typed codes only)
+      if (!foundProfile && searchOtherProperties) {
         const { rows: allProps } = await db.execute(
           sql`SELECT id FROM public.properties WHERE is_active = true`,
         );
@@ -568,6 +602,16 @@ router.post(
             }
           } catch (_) {}
         }
+      }
+
+      // A signed pass is only good for the resident it was issued to: the
+      // employee code it carries must still be that profile's code.
+      if (
+        foundProfile &&
+        qrPass &&
+        String(foundProfile.profileId || foundProfile.id) !== qrPass.employeeId
+      ) {
+        foundProfile = null;
       }
 
       // Resident not found in database

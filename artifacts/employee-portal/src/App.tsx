@@ -24,7 +24,12 @@ import {
   Suspense,
 } from "react";
 import { Loader2 } from "lucide-react";
-import { apiFetch, clearSessionCache, setCachedSessionId } from "./lib/api";
+import {
+  apiFetch,
+  clearSessionCache,
+  setCachedSessionId,
+  PASSWORD_CHANGE_REQUIRED_EVENT,
+} from "./lib/api";
 import { Capacitor } from "@capacitor/core";
 import { Preferences } from "@capacitor/preferences";
 
@@ -120,8 +125,10 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
         if (res.ok) {
           // Session valid — update stored employee data from fresh server response
+          let mustChangePassword = false;
           try {
             const data = await res.json();
+            mustChangePassword = data?.mustChangePassword === true;
             if (data.profile || data.employee) {
               const emp = data.profile || data.employee;
               const empJson = JSON.stringify(emp);
@@ -135,6 +142,13 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
               }
             }
           } catch {}
+          // The account must change its password before anything else: the
+          // server refuses the portal APIs until it does.
+          if (mustChangePassword) {
+            setChecking(false);
+            setLocation("/change-password");
+            return;
+          }
         } else if (res.status === 401 || res.status === 403) {
           if (isNative) {
             // Try silent re-login with saved biometric credentials
@@ -361,7 +375,20 @@ function RouteFallback() {
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 function AnimatedRoutes() {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
+
+  // Any API call answered with PASSWORD_CHANGE_REQUIRED sends the resident to
+  // the forced change-password screen, wherever they are.
+  useEffect(() => {
+    const onRequired = () => {
+      if (window.location.pathname !== "/change-password") {
+        setLocation("/change-password");
+      }
+    };
+    window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, onRequired);
+    return () =>
+      window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, onRequired);
+  }, [setLocation]);
   const routeSlug = location.split("/").filter(Boolean)[0] || "root";
 
   return (

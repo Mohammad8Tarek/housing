@@ -348,7 +348,8 @@ export function ProfilesPage() {
             ? "تمت إعادة تعيين كلمة المرور بنجاح"
             : "Password Reset Successfully",
           {
-            description: `${ar ? "كلمة المرور الجديدة" : "New password"}: ${data.temporaryPassword || "1234"}`,
+            description: `${ar ? "كلمة المرور المؤقتة (يجب تغييرها عند أول دخول)" : "Temporary password (must be changed at the next sign-in)"}: ${data.temporaryPassword || ""}`,
+            duration: 30000,
           },
         );
       } else {

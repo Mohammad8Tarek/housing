@@ -12,7 +12,8 @@
 
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server } from "http";
-import { pool } from "@workspace/db";
+import { pool, withTenant, profilePortalAccountsTable } from "@workspace/db";
+import { desc, eq } from "drizzle-orm";
 import { unsign } from "cookie-signature";
 import { logger } from "./logger.js";
 import { registerHotekBridge } from "./pms-server.js";
@@ -319,7 +320,42 @@ type SessionAuth = {
   propertyId: number;
   username: string;
   isSystemAdmin: boolean;
+  /** Set for a resident portal session. */
+  portal?: {
+    profileDbId: number;
+    profileId: string;
+    propertyId: number;
+    sessionFlag: boolean;
+  };
 };
+
+/**
+ * Whether the resident's portal account must change its password before
+ * using the portal. Read from the database (the session copy can be older);
+ * falls back to the session copy if the lookup fails.
+ */
+async function portalMustChangePassword(portal: {
+  profileId: string;
+  propertyId: number;
+  sessionFlag?: boolean;
+}): Promise<boolean> {
+  try {
+    const [row] = await withTenant(portal.propertyId, (tdb) =>
+      tdb
+        .select({
+          mustChangePassword: profilePortalAccountsTable.mustChangePassword,
+        })
+        .from(profilePortalAccountsTable)
+        .where(eq(profilePortalAccountsTable.profileId, portal.profileId))
+        .orderBy(desc(profilePortalAccountsTable.id))
+        .limit(1),
+    );
+    if (row) return Boolean(row.mustChangePassword);
+  } catch (err) {
+    logger.warn({ err }, "[WS] portal password flag lookup failed");
+  }
+  return portal.sessionFlag === true;
+}
 
 function authFromSession(sess: any): SessionAuth | null {
   if (!sess || typeof sess !== "object") return null;
@@ -343,6 +379,12 @@ function authFromSession(sess: any): SessionAuth | null {
       propertyId: Number(sess.portal.propertyId),
       username: sess.portal.fullName || "Profile",
       isSystemAdmin: false,
+      portal: {
+        profileDbId: Number(sess.portal.profileDbId),
+        profileId: String(sess.portal.profileId ?? ""),
+        propertyId: Number(sess.portal.propertyId),
+        sessionFlag: sess.portal.mustChangePassword === true,
+      },
     };
   }
 
@@ -470,6 +512,13 @@ export function initWebSocket(server: Server): WebSocketServer {
     // Reject unauthenticated connections immediately
     if (!auth) {
       ws.close(1008, "Authenticated session required.");
+      return;
+    }
+    // A resident who must change the portal password first gets no live
+    // updates until they have (same rule as the portal HTTP routes).
+    const portalAuth = "portal" in auth ? auth.portal : undefined;
+    if (portalAuth && (await portalMustChangePassword(portalAuth))) {
+      ws.close(1008, "PASSWORD_CHANGE_REQUIRED");
       return;
     }
     const propertyId = requestedPropertyId || auth.propertyId;

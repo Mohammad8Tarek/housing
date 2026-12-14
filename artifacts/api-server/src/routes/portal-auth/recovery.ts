@@ -10,11 +10,14 @@ import {
   roomsTable,
   passwordResetTokensTable,
 } from "@workspace/db";
-import { eq, and, sql, or, ilike } from "drizzle-orm";
+import { eq, and, sql, or } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { logActivity } from "../../lib/activity-logger.js";
-import { ensureProfilePortalAccount } from "../../lib/portal-accounts.js";
-import { portalLoginRateLimit } from "../../middlewares/rate-limit.js";
+import {
+  portalLoginRateLimit,
+  portalRecoveryAccountRateLimit,
+  portalRecoveryIpRateLimit,
+} from "../../middlewares/rate-limit.js";
 import {
   ChangePasswordSchema,
   toAsciiDigits,
@@ -25,8 +28,14 @@ import {
 
 const router: Router = Router();
 
+// Knowledge-based recovery: whoever answers national ID + birth date + room
+// gets a reset token straight back (no second channel to the resident yet), so
+// it has its own small budgets per account (any IP) and per IP, on top of the
+// login limiter and the per-account lockout below.
 router.post(
   "/forgot-password/verify",
+  portalRecoveryIpRateLimit,
+  portalRecoveryAccountRateLimit,
   portalLoginRateLimit,
   async (req, res): Promise<void> => {
     try {
@@ -59,10 +68,11 @@ router.post(
               .select()
               .from(profilesTable)
               .where(
+                // Exact match only: a LIKE pattern here let `%` / `_` match
+                // any employee code.
                 or(
                   eq(profilesTable.profileId, profileId),
                   eq(profilesTable.profileId, rawProfileId),
-                  ilike(profilesTable.profileId, profileId),
                 ),
               )
               .limit(1);
@@ -99,17 +109,11 @@ router.post(
         return;
       }
 
-      if (!account) {
-        await ensureProfilePortalAccount(targetPropertyId, profile.profileId);
-        account = await withTenant(targetPropertyId, async (tenantDb) => {
-          const [acc] = await tenantDb
-            .select()
-            .from(profilePortalAccountsTable)
-            .where(eq(profilePortalAccountsTable.profileId, profile.profileId))
-            .orderBy(sql`id DESC`)
-            .limit(1);
-          return acc;
-        });
+      // Recovery never creates a portal account: a profile without one (or
+      // with a disabled one) gets the same generic answer as wrong details.
+      if (!account || !account.isActive) {
+        res.status(400).json({ success: false, message: genericErrorMsg });
+        return;
       }
 
       // Enforce the reset-attempt lockout set below. The column is `lockedUntil`
@@ -235,6 +239,7 @@ router.post(
 
 router.post(
   "/forgot-password/reset",
+  portalRecoveryIpRateLimit,
   portalLoginRateLimit,
   async (req, res): Promise<void> => {
     try {

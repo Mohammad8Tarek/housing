@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { db, withTenant } from "@workspace/db";
 import {
   profilesTable,
@@ -7,9 +7,13 @@ import {
 } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { z } from "zod";
 import { logActivity } from "../../lib/activity-logger.js";
-import { portalLoginRateLimit } from "../../middlewares/rate-limit.js";
+import {
+  portalLoginRateLimit,
+  portalLoginAccountRateLimit,
+  portalChangePasswordRateLimit,
+} from "../../middlewares/rate-limit.js";
+import { configuredDefaultPortalPassword } from "../../lib/portal-accounts.js";
 import {
   MAX_FAILED,
   LOCK_MINUTES,
@@ -18,6 +22,9 @@ import {
   requirePortalAuth,
   LoginSchema,
   ChangePasswordSchema,
+  FirstLoginResetSchema,
+  passwordProvedRecently,
+  syncSessionPasswordFlag,
 } from "./shared.js";
 import { logger } from "../../lib/logger.js";
 
@@ -27,7 +34,13 @@ router.get("/ping", (req, res) => {
   res.json({ success: true, message: "pong_deployed" });
 });
 
-router.post("/login", portalLoginRateLimit, async (req, res): Promise<void> => {
+// Per IP+identifier, then per identifier alone (any IP).
+const loginLimits: RequestHandler = (req, res, next) =>
+  portalLoginRateLimit(req, res, (err?: unknown) =>
+    err ? next(err) : portalLoginAccountRateLimit(req, res, next),
+  );
+
+router.post("/login", loginLimits, async (req, res): Promise<void> => {
   try {
     const parsed = LoginSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -213,6 +226,12 @@ router.post("/login", portalLoginRateLimit, async (req, res): Promise<void> => {
       profileId: profile.profileId,
       propertyId: targetPropertyId,
       fullName: `${profile.firstName} ${profile.lastName}`,
+      // Copy of the account flag for the global /api gate; the portal routes
+      // re-read the account itself on every request.
+      mustChangePassword: Boolean(account.mustChangePassword),
+      // The password was checked just now; lets an older app finish the
+      // forced first change without re-sending it (FIRST_LOGIN_GRACE_MS).
+      passwordVerifiedAt: Date.now(),
     };
 
     const userObj = {
@@ -247,7 +266,7 @@ router.post("/login", portalLoginRateLimit, async (req, res): Promise<void> => {
     res.json({
       success: true,
       sessionId: req.sessionID,
-      mustChangePassword: account.mustChangePassword,
+      mustChangePassword: Boolean(account.mustChangePassword),
       profile: userObj,
       employee: userObj,
     });
@@ -340,6 +359,7 @@ router.get("/me", requirePortalAuth, async (req, res): Promise<void> => {
 router.post(
   "/change-password",
   requirePortalAuth,
+  portalChangePasswordRateLimit,
   async (req, res): Promise<void> => {
     const sess = portalSession(req)!;
     const parsed = ChangePasswordSchema.safeParse(req.body);
@@ -357,6 +377,7 @@ router.post(
         .select()
         .from(profilePortalAccountsTable)
         .where(eq(profilePortalAccountsTable.profileId, sess.profileId))
+        .orderBy(sql`id DESC`)
         .limit(1);
       if (!account) return { status: 404, message: "Account not found" };
 
@@ -400,6 +421,8 @@ router.post(
       return;
     }
 
+    syncSessionPasswordFlag(req, false);
+
     if (result.profile) {
       await logActivity({
         req,
@@ -419,30 +442,47 @@ router.post(
 );
 
 /**
- * Specifically for first-time login where the profile doesn't need to re-enter the temp password
+ * Forced first change (account on a default or admin-set password). The
+ * resident must prove the current password again: a session alone (e.g. a
+ * leaked app session id) is not enough to take over the account.
  */
 router.post(
   "/first-login-reset",
   requirePortalAuth,
+  portalChangePasswordRateLimit,
   async (req, res): Promise<void> => {
     const sess = portalSession(req)!;
-    const parsed = z
-      .object({ newPassword: z.string().min(6) })
-      .safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        success: false,
-        message: parsed.error.issues[0]?.message || "Invalid input",
-      });
+    const parsed = FirstLoginResetSchema.safeParse(req.body);
+    const missingCurrent =
+      parsed.success &&
+      !parsed.data.currentPassword &&
+      !passwordProvedRecently((req.session as any)?.portal);
+    if (!parsed.success || missingCurrent) {
+      res.status(400).json(
+        missingCurrent
+          ? {
+              success: false,
+              code: "CURRENT_PASSWORD_REQUIRED",
+              message:
+                "أدخل كلمة المرور الحالية. إذا لم يظهر هذا الحقل فحدّث التطبيق أو استخدم البوابة من المتصفح / Enter your current password. If the field is missing, update the app or use the portal in a web browser",
+            }
+          : {
+              success: false,
+              message:
+                (!parsed.success && parsed.error.issues[0]?.message) ||
+                "Invalid input",
+            },
+      );
       return;
     }
-    const { newPassword } = parsed.data;
+    const { currentPassword, newPassword } = parsed.data;
 
     const result = await withTenant(sess.propertyId, async (tenantDb) => {
       const [account] = await tenantDb
         .select()
         .from(profilePortalAccountsTable)
         .where(eq(profilePortalAccountsTable.profileId, sess.profileId))
+        .orderBy(sql`id DESC`)
         .limit(1);
       if (!account) return { status: 404, message: "Account not found" };
 
@@ -453,12 +493,49 @@ router.post(
         };
       }
 
+      // No current password only within the post-login grace window (checked
+      // above); otherwise it must match.
+      const valid =
+        currentPassword === undefined ||
+        (await bcrypt.compare(currentPassword, account.passwordHash));
+      if (!valid) {
+        return {
+          status: 401,
+          code: "INVALID_CURRENT_PASSWORD",
+          message:
+            "كلمة المرور الحالية غير صحيحة / Current password is incorrect",
+        };
+      }
+
+      if (
+        (currentPassword !== undefined && newPassword === currentPassword) ||
+        (await bcrypt.compare(newPassword, account.passwordHash))
+      ) {
+        return {
+          status: 400,
+          code: "PASSWORD_REUSED",
+          message:
+            "يجب أن تختلف كلمة المرور الجديدة عن الحالية / New password must be different from the current password",
+        };
+      }
+      const defaultPassword = configuredDefaultPortalPassword();
+      if (defaultPassword && newPassword === defaultPassword) {
+        return {
+          status: 400,
+          code: "PASSWORD_IS_DEFAULT",
+          message:
+            "لا يمكن استخدام كلمة المرور الافتراضية / The default password cannot be used",
+        };
+      }
+
       const newHash = await bcrypt.hash(newPassword, 12);
       await tenantDb
         .update(profilePortalAccountsTable)
         .set({
           passwordHash: newHash,
           mustChangePassword: false,
+          failedAttempts: 0,
+          lockedUntil: null,
           passwordChangedAt: new Date(),
           updatedAt: new Date(),
         })
@@ -473,11 +550,15 @@ router.post(
     });
 
     if (result.status) {
-      res
-        .status(result.status)
-        .json({ success: false, message: result.message });
+      res.status(result.status).json({
+        success: false,
+        ...(result.code ? { code: result.code } : {}),
+        message: result.message,
+      });
       return;
     }
+
+    syncSessionPasswordFlag(req, false);
 
     if (result.profile) {
       await logActivity({

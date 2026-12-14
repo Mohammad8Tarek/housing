@@ -917,14 +917,21 @@ export default function TabOverview({
             {/* Crisp Scannable QR Code */}
             <div className="relative">
               <ResidentQRCode
-                data={
-                  gatePass?.qrPayload ||
-                  `SUNRISE:GATE:P${employee?.propertyId || 1}:E${staffCode}:PID${employee?.id || 0}:R${room?.roomNumber || "UNASSIGNED"}`
-                }
+                // Only the server-signed pass: gates refuse any unsigned code.
+                data={gatePass?.qrPayload || ""}
                 qrDataUrl={gatePass?.qrDataUrl}
                 size={180}
                 className="border-4 border-muted"
               />
+              {!loadingPass && !gatePass?.qrPayload && (
+                <div className="absolute inset-0 bg-white/90 rounded-2xl flex items-center justify-center p-3 text-center pointer-events-none">
+                  <span className="text-[11px] font-bold text-foreground/80">
+                    {isRtl
+                      ? "تعذّر تحميل التصريح الآن، حاول لاحقاً"
+                      : "Pass unavailable right now, try again later"}
+                  </span>
+                </div>
+              )}
               {loadingPass && !gatePass?.qrDataUrl && (
                 <div className="absolute inset-0 bg-white/75 backdrop-blur-[1px] rounded-2xl flex flex-col items-center justify-center gap-1.5 pointer-events-none animate-in fade-in">
                   <Loader2 className="w-5 h-5 animate-spin text-primary" />

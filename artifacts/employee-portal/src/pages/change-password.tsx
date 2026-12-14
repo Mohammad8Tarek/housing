@@ -11,21 +11,38 @@ import {
   Languages,
   Sun,
   Moon,
+  LogOut,
 } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { apiFetch, clearSessionCache } from "../lib/api";
+import { logoutPortal } from "../lib/portal-logout";
+import { queryClient } from "../lib/query-client";
+import { portalKeys } from "../lib/portal-queries";
+import { useBiometric } from "../hooks/useBiometric";
+import { reconnectPortalSocket } from "../lib/portal-socket";
 
+/**
+ * Forced password change. Shown whenever the resident's account must change
+ * its password (new account on the default password, or a password an admin
+ * reset or set). The server refuses every other portal endpoint with
+ * PASSWORD_CHANGE_REQUIRED until this succeeds, so the only ways out are a
+ * successful change or signing out.
+ */
 export default function ChangePassword() {
   const [, setLocation] = useLocation();
   const { t, lang, toggleLang, toggleTheme, theme } = useTheme();
   const isRtl = lang === "ar";
+  const ar = isRtl;
+  const biometric = useBiometric();
   const [employee, setEmployee] = useState<any>(null);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,12 +97,28 @@ export default function ChangePassword() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword) {
+      setError(
+        ar
+          ? "أدخل كلمة المرور الحالية (المؤقتة)"
+          : "Enter your current (temporary) password",
+      );
+      return;
+    }
     if (newPassword !== confirmPassword) {
       setError(t("changepw.matchError"));
       return;
     }
     if (newPassword.length < 6) {
       setError(t("changepw.lengthError"));
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setError(
+        ar
+          ? "يجب أن تختلف كلمة المرور الجديدة عن الحالية"
+          : "The new password must be different from the current one",
+      );
       return;
     }
     setIsLoading(true);
@@ -95,10 +128,34 @@ export default function ChangePassword() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newPassword }),
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || "Failed");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.code === "INVALID_CURRENT_PASSWORD") {
+          throw new Error(
+            ar
+              ? "كلمة المرور الحالية غير صحيحة"
+              : "The current password is incorrect",
+          );
+        }
+        throw new Error(
+          data.message || (ar ? "تعذّر تحديث كلمة المرور" : "Update failed"),
+        );
+      }
+      // Keep the fingerprint sign-in working with the new password.
+      try {
+        const creds = await biometric.getCredentials();
+        if (creds?.username) {
+          await biometric.saveCredentials(creds.username, newPassword);
+        }
+      } catch {
+        /* biometric is optional */
+      }
+      // The cached session info still says a change is required.
+      queryClient.removeQueries({ queryKey: portalKeys.me });
+      // The live-updates socket was refused while the change was pending.
+      reconnectPortalSocket();
       setSuccess(true);
       setTimeout(() => setLocation("/dashboard"), 2000);
     } catch (err: any) {
@@ -106,6 +163,11 @@ export default function ChangePassword() {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleSignOut = () => {
+    setSigningOut(true);
+    void logoutPortal().finally(() => setLocation("/login"));
   };
 
   if (!employee) return null;
@@ -165,11 +227,29 @@ export default function ChangePassword() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="text-[11px] font-bold uppercase tracking-widest text-muted2 block mb-2">
+              {t("changepw.current")}
+            </label>
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full bg-surface border border-border2 text-foreground rounded-xl py-3.5 ps-11 pe-4 focus:border-accent2 outline-none transition-colors placeholder:opacity-30"
+                required
+              />
+              <Lock className="absolute start-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted2" />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[11px] font-bold uppercase tracking-widest text-muted2 block mb-2">
               {t("changepw.newPassword")}
             </label>
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="••••••••"
                 className="w-full bg-surface border border-border2 text-foreground rounded-xl py-3.5 ps-11 pe-11 focus:border-accent2 outline-none transition-colors placeholder:opacity-30"
@@ -197,6 +277,7 @@ export default function ChangePassword() {
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
                 className="w-full bg-surface border border-border2 text-foreground rounded-xl py-3.5 ps-11 pe-4 focus:border-accent2 outline-none transition-colors placeholder:opacity-30"
@@ -224,6 +305,16 @@ export default function ChangePassword() {
         <p className="mt-6 text-center text-[10px] text-muted2 uppercase tracking-widest leading-relaxed">
           {t("changepw.securityNote")}
         </p>
+
+        <button
+          type="button"
+          onClick={handleSignOut}
+          disabled={signingOut || isLoading}
+          className="mt-4 w-full flex items-center justify-center gap-2 text-sm text-muted2 hover:text-foreground transition-colors py-2 disabled:opacity-50"
+        >
+          <LogOut className="w-4 h-4" />
+          {ar ? "تسجيل الخروج" : "Sign out"}
+        </button>
       </div>
     </div>
   );

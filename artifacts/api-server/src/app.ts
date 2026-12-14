@@ -16,6 +16,8 @@ import compression from "compression";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import { setWsSessionStore } from "./lib/websocket.js";
+import { restoreHeaderPortalSession } from "./lib/header-session.js";
+import { portalPasswordChangeGate } from "./lib/portal-password-gate.js";
 import pinoHttp from "pino-http";
 import router from "./routes/index.js";
 import { logger } from "./lib/logger.js";
@@ -224,6 +226,12 @@ const sessionMiddleware = session({
   },
 });
 
+// Native app fallback: a portal session presented by X-Session-Id (or Bearer)
+// header is adopted under its own id, so logout revokes it and requests don't
+// mint a new session row each time. Admin sessions are cookie-only: a leaked
+// admin session id in storage or a log is useless.
+const restoreHeaderSession = restoreHeaderPortalSession(sessionStore as any);
+
 app.use((req, res, next) => {
   if (
     req.path === "/api/ping" ||
@@ -232,52 +240,9 @@ app.use((req, res, next) => {
   ) {
     return next();
   }
-  return sessionMiddleware(req, res, () => {
-    // If session already restored by cookie, proceed
-    if ((req.session as any)?.userId || (req.session as any)?.portal) {
-      return next();
-    }
-
-    // Fallback: Check X-Session-Id header or Authorization header
-    const rawSid = (req.headers["x-session-id"] ||
-      req.headers["authorization"]?.replace(/^Bearer\s+/i, "")) as
-      | string
-      | undefined;
-    let xSid = typeof rawSid === "string" ? rawSid.trim() : "";
-
-    if (
-      !xSid ||
-      xSid === "undefined" ||
-      xSid === "null" ||
-      xSid === "session_active"
-    ) {
-      return next();
-    }
-
-    // Strip signed cookie prefix if passed
-    if (xSid.startsWith("s%3A") || xSid.startsWith("s:")) {
-      const decoded = decodeURIComponent(xSid).slice(2);
-      const dotIndex = decoded.indexOf(".");
-      if (dotIndex > 0) {
-        xSid = decoded.slice(0, dotIndex);
-      }
-    }
-
-    if (sessionStore && typeof sessionStore.get === "function") {
-      sessionStore.get(xSid, (err, storedSess) => {
-        // Only the employee portal's native app (Capacitor, no cookie jar)
-        // may present its session by header. Admin sessions are cookie-only,
-        // so a leaked admin session id in storage or a log is useless.
-        if (!err && storedSess && (storedSess as any).portal) {
-          Object.assign(req.session, storedSess);
-          (req as any).sessionID = xSid;
-        }
-        next();
-      });
-    } else {
-      next();
-    }
-  });
+  return sessionMiddleware(req, res, () =>
+    restoreHeaderSession(req, res, next),
+  );
 });
 
 // 7. الـ API Routes والـ Middlewares الخاصة بها
@@ -423,6 +388,9 @@ app.use("/api", (req, _res, next) => {
 });
 
 app.use("/api", securityHeadersMiddleware);
+// A resident whose portal password must be changed reaches only the
+// change-password / session-info / logout endpoints (403 PASSWORD_CHANGE_REQUIRED).
+app.use("/api", portalPasswordChangeGate);
 app.use("/api", apiRateLimit);
 app.use("/api", auditLogMiddleware);
 
