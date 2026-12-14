@@ -26,6 +26,7 @@
 import * as net from "net";
 import { pool } from "@workspace/db";
 import { logger } from "./logger.js";
+import { readLockApiKey } from "./lock-api-key-env.js";
 import {
   issueCardViaHotek,
   checkoutViaHotek,
@@ -297,7 +298,8 @@ function onityHttpHeaders(cfg: OnityConfig): Record<string, string> {
     "content-type": "application/json",
     accept: "application/json",
   };
-  const key = cfg.apiKeyEnv ? process.env[cfg.apiKeyEnv] : undefined;
+  // Only lock-vendor env vars (HOTEK_/LOCK_/ONITY_*) may be read here.
+  const key = readLockApiKey(cfg.apiKeyEnv);
   if (key) {
     const header = cfg.apiKeyHeader || "Authorization";
     headers[header] = cfg.apiKeyPrefix ? `${cfg.apiKeyPrefix} ${key}` : key;

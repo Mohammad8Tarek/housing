@@ -669,6 +669,45 @@ export function broadcastToProperty(
 }
 
 /**
+ * sendToUsers — sends an update only to the given users' connections in one
+ * property. A user id is the WebSocket client id: a staff user id (number)
+ * or `emp_<profileDbId>` for a resident portal session. Use this instead of
+ * broadcastToProperty for anything private to a few people (chat messages,
+ * read receipts, typing indicators). Returns how many sockets received it.
+ */
+export function sendToUsers(
+  propertyId: number,
+  userIds: Iterable<number | string>,
+  event: {
+    type?: WsPayload["type"];
+    module: WsModule;
+    action: WsAction;
+    entityId?: number;
+    data?: Record<string, unknown>;
+  },
+): number {
+  const payload: WsPayload = {
+    type: event.type ?? "data_updated",
+    module: event.module,
+    action: event.action,
+    entityId: event.entityId,
+    data: event.data,
+    timestamp: new Date().toISOString(),
+  };
+  const serialized = JSON.stringify(payload);
+  let sent = 0;
+  const seen = new Set<string>();
+  for (const userId of userIds) {
+    const key = makeKey(userId, propertyId);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const client = clients.get(key);
+    if (client && fastSend(client.ws, serialized)) sent++;
+  }
+  return sent;
+}
+
+/**
  * broadcastSyncAll — sends SYNC_DATA to ALL connected clients for a property.
  * Zero-allocation single serialization.
  */

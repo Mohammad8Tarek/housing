@@ -3,7 +3,10 @@ import { z } from "zod/v4";
 import { pool } from "@workspace/db";
 import { logActivity } from "../lib/activity-logger.js";
 import { getTenantId, su } from "../lib/request-utils.js";
-import { requireAnyPermission } from "../middlewares/permissions.js";
+import {
+  hasPermission,
+  requireAnyPermission,
+} from "../middlewares/permissions.js";
 import { getLockStatus, clearLockProviderCache } from "../lib/lock-provider.js";
 import { validate } from "../middlewares/validate.js";
 import {
@@ -12,13 +15,27 @@ import {
   PropertyScopedBody,
 } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
+import {
+  LOCK_API_KEY_ENV_PATTERN,
+  isHttpUrl,
+} from "../lib/lock-api-key-env.js";
 
 const router: Router = Router();
 
+// Lock endpoints are usually on the hotel LAN, so private addresses are
+// allowed; only the scheme is restricted.
+const LockUrl = z
+  .string()
+  .trim()
+  .url()
+  .refine(isHttpUrl, { message: "URL must start with http:// or https://" });
+
 // Per-vendor connection settings. Kept permissive (passthrough) so the Onity
 // transport can evolve without a schema change; no secrets live here (an Onity
-// API key is referenced by env-var name via apiKeyEnv, never by value).
-const LockConfig = z
+// API key is referenced by env-var name via apiKeyEnv, never by value). The
+// env-var name must match LOCK_API_KEY_ENV_PATTERN (HOTEK_/LOCK_/ONITY_...),
+// so the config cannot point at an unrelated server secret.
+export const LockConfig = z
   .object({
     mode: z.enum(["fias-connect", "http"]).optional(),
     encoder: z.string().trim().optional(),
@@ -26,18 +43,68 @@ const LockConfig = z
     keyTypeNew: z.string().trim().optional(),
     keyTypeDuplicate: z.string().trim().optional(),
     keyTypeDelete: z.string().trim().optional(),
-    issueUrl: z.string().trim().url().optional(),
-    checkoutUrl: z.string().trim().url().optional(),
-    statusUrl: z.string().trim().url().optional(),
-    apiKeyHeader: z.string().trim().optional(),
-    apiKeyPrefix: z.string().trim().optional(),
-    apiKeyEnv: z.string().trim().optional(),
+    issueUrl: LockUrl.optional(),
+    checkoutUrl: LockUrl.optional(),
+    statusUrl: LockUrl.optional(),
+    apiKeyHeader: z.string().trim().max(100).optional(),
+    apiKeyPrefix: z.string().trim().max(50).optional(),
+    apiKeyEnv: z
+      .string()
+      .trim()
+      .regex(LOCK_API_KEY_ENV_PATTERN, {
+        message:
+          "apiKeyEnv must be the name of a lock env var: HOTEK_*, LOCK_* or ONITY_* (A-Z, 0-9, _)",
+      })
+      .or(z.literal(""))
+      .optional(),
     mobileKeyEnabled: z.boolean().optional(),
-    mobileKeyUrl: z.string().trim().url().optional(),
+    mobileKeyUrl: LockUrl.optional(),
     onlineUnlockEnabled: z.boolean().optional(),
-    unlockUrl: z.string().trim().url().optional(),
+    unlockUrl: LockUrl.optional(),
   })
   .passthrough();
+
+// Fields that decide where the lock API key (and resident/room data) is sent.
+// Changing them needs settings.edit; smart_locks.create/edit alone is not
+// enough, so a lock operator cannot redirect the key to a host they control.
+const CREDENTIAL_ROUTING_KEYS = [
+  "apiKeyEnv",
+  "apiKeyHeader",
+  "apiKeyPrefix",
+  "issueUrl",
+  "checkoutUrl",
+  "statusUrl",
+  "mobileKeyUrl",
+  "unlockUrl",
+] as const;
+
+export function changedCredentialRoutingKeys(
+  next: Record<string, unknown> | undefined,
+  prev: Record<string, unknown> | undefined,
+): string[] {
+  const norm = (v: unknown) =>
+    v === undefined || v === null ? "" : String(v).trim();
+  return CREDENTIAL_ROUTING_KEYS.filter(
+    (k) => norm(next?.[k]) !== norm(prev?.[k]),
+  );
+}
+
+function denyCredentialRoutingChange(
+  req: import("express").Request,
+  res: import("express").Response,
+  changed: string[],
+): boolean {
+  if (changed.length === 0) return false;
+  const actor = (req as any).authUser;
+  if (actor && hasPermission(actor, "settings", "edit")) return false;
+  res.status(403).json({
+    error:
+      "تعديل عناوين ومفتاح خادم الأقفال يحتاج صلاحية settings.edit / Changing lock server URLs or API key settings requires settings.edit",
+    fields: changed,
+    code: "LOCK_CREDENTIAL_ROUTING_FORBIDDEN",
+  });
+  return true;
+}
 
 const HotekServerBody = z.object({
   propertyId: z.coerce.number().int().positive(),
@@ -145,6 +212,14 @@ router.post(
     }
 
     const data = parsed.data;
+    if (
+      denyCredentialRoutingChange(
+        req,
+        res,
+        changedCredentialRoutingKeys(data.config, {}),
+      )
+    )
+      return;
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -232,6 +307,32 @@ router.patch(
     if (Object.keys(fields).length === 0) {
       res.status(400).json({ error: "No valid fields to update" });
       return;
+    }
+
+    if (data.config !== undefined) {
+      const existing = await pool.query(
+        `SELECT config FROM public.property_hotek_servers WHERE id = $1 AND property_id = $2`,
+        [id, data.propertyId],
+      );
+      if (!existing.rows[0]) {
+        res.status(404).json({ error: "Hotek server not found" });
+        return;
+      }
+      const raw = existing.rows[0].config;
+      const prevConfig =
+        raw && typeof raw === "object"
+          ? raw
+          : typeof raw === "string"
+            ? safeParseConfig(raw)
+            : {};
+      if (
+        denyCredentialRoutingChange(
+          req,
+          res,
+          changedCredentialRoutingKeys(data.config, prevConfig),
+        )
+      )
+        return;
     }
 
     const client = await pool.connect();
