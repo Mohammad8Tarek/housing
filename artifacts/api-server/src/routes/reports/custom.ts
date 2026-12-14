@@ -14,7 +14,7 @@ import {
   floorsTable,
   customReportTemplatesTable,
 } from "@workspace/db";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, inArray } from "drizzle-orm";
 import { requirePermission } from "../../middlewares/permissions.js";
 import { validate } from "../../middlewares/validate.js";
 import { IdParams } from "../../validation/common.js";
@@ -30,6 +30,7 @@ import {
   maskSensitiveDeep,
 } from "../../lib/sensitive-fields.js";
 import { logger } from "../../lib/logger.js";
+import { resolveHostingFallbacks } from "../../lib/hosting-host-fallback.js";
 
 const router: Router = Router();
 
@@ -1224,7 +1225,7 @@ router.post(
 
               // ─── SOURCE: HOSTINGS ───────────────────────────────────────────
               else if (dataSource === "hostings") {
-                const rawHost = await tenantDb
+                const rawWithRefs = await tenantDb
                   .select({
                     id: hostingsTable.id,
                     profileId: hostingsTable.profileId,
@@ -1245,6 +1246,8 @@ router.post(
                     lastName: profilesTable.lastName,
                     department: profilesTable.department,
                     createdAt: hostingsTable.createdAt,
+                    joinedProfileId: profilesTable.id,
+                    joinedRoomId: roomsTable.id,
                   })
                   .from(hostingsTable)
                   .leftJoin(
@@ -1258,12 +1261,66 @@ router.post(
                   )
                   .orderBy(desc(hostingsTable.id));
 
+                // Host / room for hostings whose profile was deleted or whose
+                // room is in the visit hotel's schema (see hosting-host-fallback).
+                const fallbacks = await resolveHostingFallbacks(
+                  propertyId,
+                  rawWithRefs.map((r) => ({
+                    id: r.id,
+                    profileId: r.profileId,
+                    roomId: r.roomId,
+                    expectedFrom: r.startDate,
+                    hasProfile: r.joinedProfileId != null,
+                    hasRoom: r.joinedRoomId != null,
+                  })),
+                  (clocks) =>
+                    tenantDb
+                      .select()
+                      .from(profilesTable)
+                      .where(inArray(profilesTable.profileId, clocks)),
+                );
+                const rawHost = rawWithRefs.map(
+                  ({ joinedProfileId, joinedRoomId, ...r }) => {
+                    const fb = fallbacks.get(r.id);
+                    if (joinedProfileId == null && fb) {
+                      const p = fb.profile;
+                      r.employeeId = p?.profileId ?? fb.hostClockNumber;
+                      r.firstName = p ? p.firstName : fb.hostName;
+                      r.lastName = p ? p.lastName : null;
+                      r.department = p?.department ?? fb.hostDepartment;
+                    }
+                    if (joinedRoomId == null && fb?.externalRoom) {
+                      const room = fb.externalRoom;
+                      r.roomNumber = room.propertyName
+                        ? `${room.roomNumber} (${room.propertyName})`
+                        : room.roomNumber;
+                      r.buildingName = room.buildingName;
+                    }
+                    return r;
+                  },
+                );
+
                 const companions = await tenantDb
                   .select()
                   .from(hostingCompanionsTable);
+                // All of a hosting's guests, not just the first one.
                 const compMap = new Map<number, any>();
                 companions.forEach((c) => {
-                  if (!compMap.has(c.hostingId)) compMap.set(c.hostingId, c);
+                  const prev = compMap.get(c.hostingId);
+                  const join = (a: unknown, b: unknown) =>
+                    [a, b].filter((v) => v != null && v !== "").join(", ") ||
+                    null;
+                  compMap.set(
+                    c.hostingId,
+                    prev
+                      ? {
+                          ...prev,
+                          name: join(prev.name, c.name),
+                          relation: join(prev.relation, c.relation),
+                          idNumber: join(prev.idNumber, c.idNumber),
+                        }
+                      : c,
+                  );
                 });
 
                 let filtered = rawHost.filter((r) => {

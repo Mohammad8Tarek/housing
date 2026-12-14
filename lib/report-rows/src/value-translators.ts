@@ -137,16 +137,18 @@ export function translateHostingStatus(val: string, ar: boolean): string {
 export function translateHostingRelation(val: string, ar: boolean): string {
   if (!ar || !val || val === "—") return val || "—";
   const s = val.toLowerCase().trim();
-  if (s.includes("father") || s.includes("والد") || s.includes("أب"))
-    return "والد";
+  // Feminine forms first: "والدة" contains "والد", "أخت" contains "أخ",
+  // "ابنة" contains "ابن" (and "grandson"/"daughter" are not "son").
   if (s.includes("mother") || s.includes("والدة") || s.includes("أم"))
     return "والدة";
+  if (s.includes("father") || s.includes("والد") || s.includes("أب"))
+    return "والد";
   if (s.includes("wife") || s.includes("زوجة")) return "زوجة";
   if (s.includes("husband") || s.includes("زوج")) return "زوج";
-  if (s.includes("brother") || s.includes("أخ")) return "أخ";
   if (s.includes("sister") || s.includes("أخت")) return "أخت";
-  if (s.includes("son") || s.includes("ابن")) return "ابن";
+  if (s.includes("brother") || s.includes("أخ")) return "أخ";
   if (s.includes("daughter") || s.includes("ابنة")) return "ابنة";
+  if (s.includes("son") || s.includes("ابن")) return "ابن";
   if (s.includes("friend") || s.includes("صديق")) return "صديق";
   return val;
 }

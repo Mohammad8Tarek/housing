@@ -357,6 +357,43 @@ export function processReservations(ctx: ReportProcessorContext): any[] {
 }
 
 // 7. GUEST HOSTINGS (الاستضافات والزوار)
+//
+// Rows come from GET /hostings: each hosting carries its guests in
+// `companions` (no flat guestName/relationship fields exist), its joined
+// `profile` / `room`, and — when the stored profile or room no longer
+// resolves in this property — `hostName` / `hostClockNumber` /
+// `hostDepartment` / `externalRoom` taken from the hosting request it came
+// from. Hostings have no fee fields, so Daily Rate / Total Fee stay "—"
+// unless a row carries them.
+
+/** The host's profile: the one the API joined, else the profiles list. */
+function hostingHost(h: any, empMap: any): any | null {
+  const p = h.profile ?? (h.profileId != null ? empMap[h.profileId] : null);
+  return p && typeof p === "object" ? p : null;
+}
+
+export function hostingHostName(h: any, empMap: any, ar: boolean): string {
+  const emp = hostingHost(h, empMap);
+  if (emp) {
+    const name = getProfileDisplayName(emp, ar);
+    if (name && name !== "—") return name;
+  }
+  if (h.hostName) return String(h.hostName);
+  if (h.profileId == null) return "—";
+  return ar ? `ملف محذوف #${h.profileId}` : `Deleted profile #${h.profileId}`;
+}
+
+function hostingCompanions(h: any): any[] {
+  return Array.isArray(h.companions) ? h.companions : [];
+}
+
+function joinValues(values: unknown[]): string {
+  return values
+    .map((v) => (v == null ? "" : String(v).trim()))
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function processHostings(ctx: ReportProcessorContext): any[] {
   const {
     ar,
@@ -371,9 +408,13 @@ export function processHostings(ctx: ReportProcessorContext): any[] {
     filteredFloorIds,
     applySearchAndDate,
   } = ctx;
+  const roomOf = (h: any) =>
+    (h.roomId != null ? roomMap[h.roomId] : null) ?? h.room ?? null;
+  const deptOf = (h: any) =>
+    hostingHost(h, empMap)?.department ?? h.hostDepartment ?? null;
   const list = hostings
     .filter((h: any) => {
-      const room = h.roomId ? roomMap[h.roomId] : null;
+      const room = roomOf(h);
       if (
         filterBuilding !== "all" &&
         room &&
@@ -388,28 +429,63 @@ export function processHostings(ctx: ReportProcessorContext): any[] {
       )
         return false;
       if (filterDepartment !== "all") {
-        const emp = empMap[h.profileId];
-        if (emp?.department !== filterDepartment) return false;
+        if (deptOf(h) !== filterDepartment) return false;
       }
       return true;
     })
     .map((h: any) => {
-      const emp = empMap[h.profileId] || {};
-      const room = h.roomId ? roomMap[h.roomId] : null;
+      const emp = hostingHost(h, empMap);
+      const room = roomOf(h);
+      const ext = room ? null : h.externalRoom;
+      const companions = hostingCompanions(h);
+      const names = companions.map((c: any) => c?.name).filter(Boolean);
+      const rawGuest =
+        joinValues(names.length ? names : [h.guestName]) ||
+        (Number(h.guestsCount) > 0
+          ? ar
+            ? `${h.guestsCount} ضيف`
+            : `${h.guestsCount} guest(s)`
+          : "");
+      const guestName = !rawGuest
+        ? "—"
+        : ar && names.length
+          ? names
+              .map((n: string) =>
+                hasArabicCharacters(n) ? n : transliterateFullName(n, "ar"),
+              )
+              .join(", ")
+          : rawGuest;
+      const relations = companions.length
+        ? companions.map((c: any) => c?.relation)
+        : [h.relationship];
+      const relation =
+        joinValues(
+          relations.map((r: any) =>
+            r && ar ? translateHostingRelation(String(r), true) : r,
+          ),
+        ) || "—";
+      const guestId =
+        joinValues(
+          companions.length
+            ? companions.map((c: any) => c?.idNumber)
+            : [h.guestNationalId],
+        ) || "—";
       return {
         id: h.id,
-        hostEmployee: getProfileDisplayName(emp, ar) || `#${h.profileId}`,
-        hostDept: getProfileDisplayDepartment(emp, ar) || "—",
-        guestName: ar
-          ? hasArabicCharacters(h.guestName)
-            ? h.guestName
-            : transliterateFullName(h.guestName, "ar")
-          : h.guestName || "—",
-        relation: ar
-          ? translateHostingRelation(h.relationship, true)
-          : h.relationship || "—",
-        guestId: h.guestNationalId || "—",
-        roomNumber: room ? room.roomNumber : "—",
+        hostEmployee: hostingHostName(h, empMap, ar),
+        hostDept: emp
+          ? getProfileDisplayDepartment(emp, ar) || "—"
+          : h.hostDepartment || "—",
+        guestName,
+        relation,
+        guestId,
+        roomNumber: room?.roomNumber
+          ? room.roomNumber
+          : ext?.roomNumber
+            ? ext.propertyName
+              ? `${ext.roomNumber} (${ext.propertyName})`
+              : ext.roomNumber
+            : "—",
         checkInDate: formatDate(h.expectedFrom, "—"),
         checkOutDate: formatDate(h.expectedTo, "—"),
         dailyRate: h.dailyRate ? `${h.dailyRate} EGP` : "—",
