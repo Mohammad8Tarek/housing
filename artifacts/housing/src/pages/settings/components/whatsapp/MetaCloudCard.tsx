@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
@@ -315,8 +316,7 @@ export function renderMetaCloudCard(s: WhatsAppSettingsSectionState) {
                 </Badge>
               )}
             </div>
-            <Input
-              type="password"
+            <PasswordInput
               placeholder={
                 hasMetaToken
                   ? ar

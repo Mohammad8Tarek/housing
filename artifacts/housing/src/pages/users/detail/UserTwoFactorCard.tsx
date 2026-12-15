@@ -20,7 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { ShieldCheck } from "lucide-react";
@@ -150,9 +150,8 @@ export function UserTwoFactorCard({
               <Label htmlFor="reset-2fa-password">
                 {ar ? "كلمة المرور بتاعتك" : "Your password"}
               </Label>
-              <Input
+              <PasswordInput
                 id="reset-2fa-password"
-                type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

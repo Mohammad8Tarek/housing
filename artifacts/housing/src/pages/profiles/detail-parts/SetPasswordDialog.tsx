@@ -1,6 +1,6 @@
 // Set a new resident portal password.
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -40,8 +40,7 @@ export function renderSetPasswordDialog(
         <div className="space-y-4">
           <div className="space-y-2">
             <Label>{ar ? "كلمة المرور الجديدة" : "New password"}</Label>
-            <Input
-              type="password"
+            <PasswordInput
               value={pwForm.password}
               onChange={(e) =>
                 setPwForm((p) => ({ ...p, password: e.target.value }))
@@ -51,8 +50,7 @@ export function renderSetPasswordDialog(
           </div>
           <div className="space-y-2">
             <Label>{ar ? "تأكيد كلمة المرور" : "Confirm password"}</Label>
-            <Input
-              type="password"
+            <PasswordInput
               value={pwForm.confirm}
               onChange={(e) =>
                 setPwForm((p) => ({ ...p, confirm: e.target.value }))

@@ -38,6 +38,7 @@ import {
   recordPasswordHistory,
   cleanupOldPasswordHistory,
   isPasswordExpired,
+  isPasswordRulesExempt,
 } from "../lib/password-policy.js";
 import { BCRYPT_ROUNDS } from "../lib/security-constants.js";
 import { formatZodError } from "../utils/error-response.js";
@@ -118,9 +119,13 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   const policy = propertyId
     ? await getPasswordPolicy(propertyId)
     : await getPasswordPolicy(0);
+  // Super / system admins are never locked out and their password never
+  // expires (owner's decision): a wrong password is still refused and
+  // logged, and the per-device login rate limit still applies.
+  const exempt = isPasswordRulesExempt(user.roles);
 
   // ─── Account Lockout Check ──────────────────────────────────────────
-  if (user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
+  if (!exempt && user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
     const remaining = Math.ceil(
       (new Date(user.lockedUntil).getTime() - Date.now()) / 60000,
     );
@@ -146,6 +151,23 @@ router.post("/auth/login", async (req, res): Promise<void> => {
   }
 
   const valid = await bcrypt.compare(password, user.passwordHash);
+  if (!valid && exempt) {
+    await logActivity({
+      req,
+      propertyId,
+      username,
+      userId: user.id,
+      userRole: user.roles?.[0],
+      action: "LOGIN_FAILED",
+      actionType: "SECURITY",
+      module: "auth",
+      severity: "warning",
+      details: `Failed login attempt from ${ip} (account is exempt from lockout)`,
+      ipAddress: ip,
+    });
+    res.status(401).json(INVALID_CREDENTIALS_BODY);
+    return;
+  }
   if (!valid) {
     const threshold = policy.lockoutThreshold ?? 5;
 
@@ -287,8 +309,10 @@ async function finishLogin(
   // ✅ إعادة تعيين عداد rate limit بعد نجاح الدخول
   resetLoginAttempts(req);
 
-  // ─── Check password expiry ──────────────────────────────────────────
-  const passwordExpired = await isPasswordExpired(user, policy);
+  // ─── Check password expiry (never for super / system admins) ────────
+  const passwordExpired =
+    !isPasswordRulesExempt(user.roles) &&
+    (await isPasswordExpired(user, policy));
 
   // ✅ Session Regeneration — prevents Session Fixation Attack
   // Also prevents 502 when browser sends a stale/destroyed session cookie
@@ -407,7 +431,12 @@ router.post(
     }
     const propertyId = user.propertyId ?? 0;
     const policy = await getPasswordPolicy(propertyId);
-    if (user.lockedUntil && new Date(user.lockedUntil) > new Date()) {
+    const exempt = isPasswordRulesExempt(user.roles);
+    if (
+      !exempt &&
+      user.lockedUntil &&
+      new Date(user.lockedUntil) > new Date()
+    ) {
       delete (req.session as any).pendingMfa;
       res.status(423).json({
         error: "الحساب مقفل مؤقتاً / Account temporarily locked",
@@ -424,19 +453,22 @@ router.post(
 
     if (step == null && recoveryIdx < 0) {
       pending.attempts += 1;
-      // Wrong codes count toward the account lockout like wrong passwords.
-      const threshold = policy.lockoutThreshold ?? 5;
-      await db
-        .update(usersTable)
-        .set({
-          failedLoginAttempts: sql`${usersTable.failedLoginAttempts} + 1`,
-          lockedUntil: sql`CASE
-            WHEN ${usersTable.failedLoginAttempts} + 1 >= ${threshold}
-            THEN NOW() + INTERVAL '1 minute' * ${policy.lockoutDurationMinutes ?? 15}
-            ELSE NULL
-          END`,
-        })
-        .where(eq(usersTable.id, user.id));
+      // Wrong codes count toward the account lockout like wrong passwords
+      // (super / system admins are never locked out).
+      if (!exempt) {
+        const threshold = policy.lockoutThreshold ?? 5;
+        await db
+          .update(usersTable)
+          .set({
+            failedLoginAttempts: sql`${usersTable.failedLoginAttempts} + 1`,
+            lockedUntil: sql`CASE
+              WHEN ${usersTable.failedLoginAttempts} + 1 >= ${threshold}
+              THEN NOW() + INTERVAL '1 minute' * ${policy.lockoutDurationMinutes ?? 15}
+              ELSE NULL
+            END`,
+          })
+          .where(eq(usersTable.id, user.id));
+      }
       await logActivity({
         req,
         propertyId,
@@ -617,6 +649,10 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     roles.includes("super_admin") || roles.includes("system_admin");
 
   const session = req.session as any;
+  // A super / system admin's password never expires; this also clears the
+  // flag on a session that was started before that rule.
+  if (isSystemAdmin && session?.passwordExpired)
+    session.passwordExpired = false;
   const passwordExpired = session?.passwordExpired ?? false;
 
   const { passwordHash: _, ...safeUser } = user;

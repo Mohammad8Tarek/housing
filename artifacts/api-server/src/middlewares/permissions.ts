@@ -644,6 +644,11 @@ export async function loadAuthUser(
   // use the session directly (/auth/me, /auth/change-password, /auth/logout,
   // /auth/2fa*) keep working until it is changed; the admin app shows a
   // change-password screen meanwhile.
+  // A super / system admin's password never expires (also covers a session
+  // started before that rule).
+  if (session?.passwordExpired && session?.isSystemAdmin) {
+    session.passwordExpired = false;
+  }
   if (session?.passwordExpired) {
     res.status(403).json({
       error:
