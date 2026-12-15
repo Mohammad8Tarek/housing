@@ -990,11 +990,11 @@ export const SERVER_REPORTS = [
 ] as const;
 export const ReportRowsParams = z.object({ report: z.enum(SERVER_REPORTS) });
 export const ReportFilterOptionsQuery = z
-  .object({ propertyId: z.string().regex(/^\d{1,10}$/) })
+  .object({ propertyId: z.string().regex(/^(\d{1,10}|all)$/) })
   .passthrough();
 export const ReportRowsQuery = z
   .object({
-    propertyId: z.string().regex(/^\d{1,10}$/),
+    propertyId: z.string().regex(/^(\d{1,10}|all)$/),
     page: z
       .string()
       .regex(/^\d{1,6}$/)
@@ -1050,7 +1050,7 @@ export const ReportAnalyticsQuery = z
 // ─── GET /api/reports/manager-flash ─────────────────────────────────────────
 export const ManagerFlashQuery = z
   .object({
-    propertyId: z.string().regex(/^\d{1,10}$/),
+    propertyId: z.string().regex(/^(\d{1,10}|all)$/),
     lang: z.enum(["ar", "en"]).optional(),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   })
@@ -1059,7 +1059,7 @@ export const ManagerFlashQuery = z
 // ─── GET /api/reports/occupancy-forecast ────────────────────────────────────
 export const OccupancyForecastQuery = z
   .object({
-    propertyId: z.string().regex(/^\d{1,10}$/),
+    propertyId: z.string().regex(/^(\d{1,10}|all)$/),
     lang: z.enum(["ar", "en"]).optional(),
     horizon: z.enum(["7", "14", "30"]),
     buildingId: z

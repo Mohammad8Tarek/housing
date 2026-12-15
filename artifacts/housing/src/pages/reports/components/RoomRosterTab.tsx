@@ -36,11 +36,18 @@ export function RoomRosterTab({
   const [floor, setFloor] = useState<string>("all");
   const [search, setSearch] = useState("");
 
-  const propertyId =
-    typeof activePropertyId === "number"
-      ? activePropertyId
-      : properties?.[0]?.id;
-  const propObj = properties?.find((p: any) => p.id === propertyId);
+  // All Properties mode: every hotel the user may see (the API keeps a user
+  // with one hotel to that hotel), buildings named with their hotel.
+  const propertyId: number | "all" | undefined =
+    activePropertyId === "all"
+      ? "all"
+      : typeof activePropertyId === "number"
+        ? activePropertyId
+        : properties?.[0]?.id;
+  const propObj =
+    propertyId === "all"
+      ? { name: ar ? "كل الفنادق" : "All Properties" }
+      : properties?.find((p: any) => p.id === propertyId);
 
   const { data, isLoading } = useQuery({
     queryKey: ["/api/dashboard/housing-breakdown", propertyId, "roster"],

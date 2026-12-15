@@ -61,6 +61,24 @@ export function useReportExport({
       scope === "page" && typeof currentPageData === "function"
         ? currentPageData()
         : currentData();
+    const out = mapRows(data);
+    // All Properties mode: rows from several hotels lead with their hotel.
+    if (
+      Array.isArray(data) &&
+      Array.isArray(out) &&
+      out.length === data.length &&
+      data.some((r: any) => r?.propertyName)
+    ) {
+      const label = ar ? "الفندق" : "Property";
+      return out.map((row: any, i: number) => ({
+        [label]: data[i]?.propertyName ?? "",
+        ...row,
+      }));
+    }
+    return out;
+  };
+
+  const mapRows = (data: any): Record<string, any>[] => {
     switch (activeTab) {
       case "manager_flash":
         return data.map((b: any) => ({
@@ -680,6 +698,13 @@ export function useReportExport({
         return data.map((item: any) => {
           const outItem: Record<string, any> = {};
           for (const [key, val] of Object.entries(item)) {
+            // Hotel tags of All Properties rows (the hotel leads the row).
+            if (
+              key === "propertyId" ||
+              key === "propertyName" ||
+              key === "_rowKey"
+            )
+              continue;
             const header = ar ? translateReportHeader(key, true) : key;
             outItem[header] = flattenCell(val);
           }

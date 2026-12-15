@@ -142,7 +142,9 @@ export function buildReportRows(
 export function groupRowsByRoom(rows: any[]): [string, any[]][] {
   const map = new Map<string, any[]>();
   rows.forEach((a: any) => {
-    const key = String(a.roomId || a.roomNumber || "unassigned");
+    // Room ids are per hotel: in All Properties mode rows carry their hotel.
+    const room = String(a.roomId || a.roomNumber || "unassigned");
+    const key = a.propertyId != null ? `${a.propertyId}:${room}` : room;
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(a);
   });

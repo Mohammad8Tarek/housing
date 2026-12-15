@@ -60,11 +60,18 @@ export function GroupedReportTab({
 
   const isCheckout = kind === "checkout";
 
-  const propertyId =
-    typeof activePropertyId === "number"
-      ? activePropertyId
-      : properties?.[0]?.id;
-  const propObj = properties?.find((p: any) => p.id === propertyId);
+  // All Properties mode: every hotel the user may see (the API keeps a user
+  // with one hotel to that hotel), buildings named with their hotel.
+  const propertyId: number | "all" | undefined =
+    activePropertyId === "all"
+      ? "all"
+      : typeof activePropertyId === "number"
+        ? activePropertyId
+        : properties?.[0]?.id;
+  const propObj =
+    propertyId === "all"
+      ? { name: ar ? "كل الفنادق" : "All Properties" }
+      : properties?.find((p: any) => p.id === propertyId);
 
   // Checkout log reads the assignment history (departed stays); the other
   // three kinds read the active housing breakdown.
@@ -135,7 +142,11 @@ export function GroupedReportTab({
           profileId: row.profileCode,
         }),
         roomNumber: row.roomNumber,
-        buildingName: row.buildingName,
+        // All Properties mode: the hotel goes with the building.
+        buildingName:
+          propertyId === "all" && row.propertyName
+            ? `${row.propertyName} - ${row.buildingName || "—"}`
+            : row.buildingName,
         nationalId: row.profileNationalId,
         nationality: row.profileNationality,
         department: row.profileDepartment,
@@ -160,7 +171,7 @@ export function GroupedReportTab({
               roomNumber: r.roomNumber,
             });
     return out;
-  }, [data, ar]);
+  }, [data, ar, propertyId]);
 
   const titles: Record<
     GroupedReportKind,

@@ -52,8 +52,9 @@ interface OccupancyForecastTabProps {
   isLoading: boolean;
   properties: any[];
   activePropertyId?: string | number | null;
-  /** Property the API computes the forecast for (GET /api/reports/occupancy-forecast). */
-  propId?: number;
+  /** Property the API computes the forecast for (GET /api/reports/occupancy-forecast);
+   *  "all" in All Properties mode (every hotel the user may see). */
+  propId?: number | "all";
   /** Building choices for the filter. */
   buildings: any[];
   onExportPDF?: () => void;
@@ -86,11 +87,13 @@ export function OccupancyForecastTab({
   const [horizonDays, setHorizonDays] = useState<number>(7);
   const [selectedBuildingId, setSelectedBuildingId] = useState<string>("all");
 
+  const allHotels = propId === "all";
   const activePropObj = useMemo(() => {
+    if (allHotels) return { name: ar ? "كل الفنادق" : "All Properties" };
     return properties.find(
       (p: any) => String(p.id) === String(activePropertyId),
     );
-  }, [properties, activePropertyId]);
+  }, [properties, activePropertyId, allHotels, ar]);
 
   // Computed by the API in the browser's time zone (same code as before, now
   // in @workspace/report-rows), so this tab needs no stay/reservation lists.
@@ -107,7 +110,8 @@ export function OccupancyForecastTab({
         propertyId: String(propId),
         lang: ar ? "ar" : "en",
         horizon: String(horizonDays),
-        buildingId: selectedBuildingId,
+        // Building ids are per hotel, so no building filter across hotels.
+        buildingId: allHotels ? "all" : selectedBuildingId,
       });
       if (BROWSER_TIME_ZONE) qs.set("tz", BROWSER_TIME_ZONE);
       return customFetch<OccupancyForecast>(
@@ -170,22 +174,24 @@ export function OccupancyForecastTab({
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            {/* Building filter */}
-            <select
-              value={selectedBuildingId}
-              onChange={(e) => setSelectedBuildingId(e.target.value)}
-              aria-label={ar ? "تصفية حسب المبنى" : "Filter by building"}
-              className="bg-violet-950/60 text-white text-xs border border-violet-700/50 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-violet-400"
-            >
-              <option value="all">
-                {ar ? "كافة المباني (السكن بالكامل)" : "All Buildings"}
-              </option>
-              {buildings.map((b: any) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
+            {/* Building filter (one hotel only: building ids are per hotel) */}
+            {!allHotels && (
+              <select
+                value={selectedBuildingId}
+                onChange={(e) => setSelectedBuildingId(e.target.value)}
+                aria-label={ar ? "تصفية حسب المبنى" : "Filter by building"}
+                className="bg-violet-950/60 text-white text-xs border border-violet-700/50 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-violet-400"
+              >
+                <option value="all">
+                  {ar ? "كافة المباني (السكن بالكامل)" : "All Buildings"}
                 </option>
-              ))}
-            </select>
+                {buildings.map((b: any) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {/* Horizon Selector */}
             <div className="inline-flex rounded-lg bg-violet-950/80 p-1 border border-violet-700/50">

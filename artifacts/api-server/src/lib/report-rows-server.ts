@@ -13,6 +13,7 @@ import {
   loadReportDatasets,
   type ReportDatasetKey,
 } from "./report-datasets.js";
+import { reportPropertyList } from "./report-property-list.js";
 
 export type ServerReport = (typeof SERVER_REPORTS)[number];
 
@@ -81,8 +82,49 @@ export function validTimeZone(tz: string | undefined): string | undefined {
   }
 }
 
-/** Report rows for `report`, filtered and sorted like the Reports page. */
+/**
+ * Report rows for `report`, filtered and sorted like the Reports page.
+ * `"all"` builds the report for every hotel the user may see (only their own
+ * hotel for a user scoped to one), each hotel from its own lists, and tags
+ * every row with its hotel.
+ */
 export async function buildServerReportRows(
+  req: Request,
+  propertyId: number | "all",
+  report: ServerReport,
+  q: Record<string, string | undefined>,
+): Promise<any[]> {
+  if (propertyId === "all") {
+    const props = await reportPropertyList(req);
+    // Building and floor ids are per hotel: their filters can't span hotels.
+    const perHotel = { ...q, filterBuilding: "all", filterFloor: "all" };
+    const rows: any[] = [];
+    for (const p of props) {
+      const hotelRows = await buildOneHotelRows(req, p.id, report, perHotel);
+      hotelRows.forEach((r, i) =>
+        rows.push({
+          ...r,
+          propertyId: p.id,
+          propertyName: p.name,
+          _rowKey: `${p.id}-${r?.id ?? i}`,
+        }),
+      );
+    }
+    return sortReportRows(rows, rowSort(q));
+  }
+  return buildOneHotelRows(req, propertyId, report, q);
+}
+
+function rowSort(q: Record<string, string | undefined>) {
+  return q.sortKey
+    ? {
+        key: q.sortKey,
+        dir: q.sortDir === "desc" ? ("desc" as const) : ("asc" as const),
+      }
+    : null;
+}
+
+async function buildOneHotelRows(
   req: Request,
   propertyId: number,
   report: ServerReport,
@@ -113,11 +155,5 @@ export async function buildServerReportRows(
     dateTo: q.dateTo || "",
     timeZone: validTimeZone(q.tz),
   };
-  const sort = q.sortKey
-    ? {
-        key: q.sortKey,
-        dir: q.sortDir === "desc" ? ("desc" as const) : ("asc" as const),
-      }
-    : null;
-  return sortReportRows(buildReportRows(filters, datasets, maps), sort);
+  return sortReportRows(buildReportRows(filters, datasets, maps), rowSort(q));
 }

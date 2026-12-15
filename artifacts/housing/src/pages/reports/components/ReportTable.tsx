@@ -32,6 +32,8 @@ export function ReportTable({
   empMap,
   roomMap,
   visibleCols,
+  /** All Properties mode: rows come from several hotels, shown in a column. */
+  showProperty = false,
   waterCheckState: externalWaterCheckState,
   onToggleWaterCheck: externalToggleWaterCheck,
 }: any) {
@@ -103,23 +105,26 @@ export function ReportTable({
     );
   }
 
+  // Ids repeat between hotels in All Properties mode; the API gives each row
+  // a key with its hotel.
+  const rowKey = (r: any) => r?._rowKey ?? r?.id;
   const isAllSelected =
     paginatedData.length > 0 &&
-    paginatedData.every((r: any) => selectedRows.has(r.id));
+    paginatedData.every((r: any) => selectedRows.has(rowKey(r)));
 
   const toggleAll = (checked: boolean) => {
     if (checked) {
       const next = new Set(selectedRows);
-      paginatedData.forEach((r: any) => next.add(r.id));
+      paginatedData.forEach((r: any) => next.add(rowKey(r)));
       setSelectedRows(next);
     } else {
       const next = new Set(selectedRows);
-      paginatedData.forEach((r: any) => next.delete(r.id));
+      paginatedData.forEach((r: any) => next.delete(rowKey(r)));
       setSelectedRows(next);
     }
   };
 
-  const toggleOne = (id: number) => {
+  const toggleOne = (id: number | string) => {
     const next = new Set(selectedRows);
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -170,17 +175,18 @@ export function ReportTable({
               />
             </TableHead>
 
+            {showProperty && H("propertyName", ar ? "الفندق" : "Property")}
             {columns?.header(tableCtx)}
           </TableRow>
         </TableHeader>
 
         <TableBody>
           {paginatedData.map((row: any, idx: number) => {
-            const isSelected = selectedRows.has(row.id);
+            const isSelected = selectedRows.has(rowKey(row));
 
             return (
               <TableRow
-                key={`${activeTab}-${row.id ?? "row"}-${idx}`}
+                key={`${activeTab}-${rowKey(row) ?? "row"}-${idx}`}
                 className={`hover:bg-muted/50 transition-colors ${
                   isSelected ? "bg-primary/5" : ""
                 }`}
@@ -188,9 +194,15 @@ export function ReportTable({
                 <TableCell className="px-3">
                   <Checkbox
                     checked={isSelected}
-                    onCheckedChange={() => toggleOne(row.id)}
+                    onCheckedChange={() => toggleOne(rowKey(row))}
                   />
                 </TableCell>
+
+                {showProperty && (
+                  <TableCell className="text-xs font-semibold whitespace-nowrap">
+                    {row.propertyName ?? "—"}
+                  </TableCell>
+                )}
 
                 {columns?.cells({ ...tableCtx, row, idx, isSelected })}
               </TableRow>
