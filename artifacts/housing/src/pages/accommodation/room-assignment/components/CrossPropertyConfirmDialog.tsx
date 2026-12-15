@@ -7,11 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  ArrowRightLeft,
-  UserCircle,
-  Loader2,
-} from "lucide-react";
+import { ArrowRightLeft, UserCircle, Loader2 } from "lucide-react";
 import type { ProfileResult } from "../../shared/profile-search";
 
 /** ── نافذة تأكيد وسؤال نقل الموظف عبر الفنادق (Cross-Property Transfer Modal) ── */
