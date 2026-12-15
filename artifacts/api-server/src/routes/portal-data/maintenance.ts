@@ -4,6 +4,7 @@ import { Router } from "express";
 import { withTenant } from "@workspace/db";
 import {
   assignmentsTable,
+  maintenanceEventsTable,
   maintenanceTable,
   workersTable,
   profilesTable,
@@ -38,7 +39,21 @@ router.get(
         .limit(1);
 
       const userFilters = [
-        eq(maintenanceTable.reportedBy, sess.fullName),
+        // Tickets this resident raised: recorded by profile id on the
+        // ticket's "created" event. The name stored in reportedBy is only
+        // trusted for older tickets that have no such event, since two
+        // residents can share a full name.
+        sql`EXISTS (SELECT 1 FROM ${maintenanceEventsTable} e
+              WHERE e.ticket_id = ${maintenanceTable.id}
+                AND e.type = 'created'
+                AND e.actor_profile_id = ${sess.profileDbId})`,
+        and(
+          eq(maintenanceTable.reportedBy, sess.fullName),
+          sql`NOT EXISTS (SELECT 1 FROM ${maintenanceEventsTable} e
+                WHERE e.ticket_id = ${maintenanceTable.id}
+                  AND e.type = 'created'
+                  AND e.actor_profile_id IS NOT NULL)`,
+        )!,
         eq(maintenanceTable.reportedBy, String(sess.profileDbId)),
         eq(maintenanceTable.assignedTo, sess.profileDbId),
         eq(maintenanceTable.ratedByProfileId, sess.profileDbId),
@@ -296,13 +311,28 @@ router.post("/rate-maintenance", async (req, res): Promise<void> => {
     // Who may rate: the resident who reported it (exact match, not a
     // substring: profile "1" must not match "12"), or the room's current
     // resident for a ticket raised during their stay, or whoever rated it.
+    // When the ticket's "created" event names the resident who raised it,
+    // that decides; the stored name is only used for older tickets without
+    // one (two residents can share a full name).
+    const [created] = await tenantDb
+      .select({ actorProfileId: maintenanceEventsTable.actorProfileId })
+      .from(maintenanceEventsTable)
+      .where(
+        and(
+          eq(maintenanceEventsTable.ticketId, ticket.id),
+          eq(maintenanceEventsTable.type, "created"),
+          sql`${maintenanceEventsTable.actorProfileId} IS NOT NULL`,
+        ),
+      )
+      .limit(1);
     const reporter = String(ticket.reportedBy ?? "").trim();
-    const reportedBySelf =
-      !!reporter &&
-      [sess.fullName, sess.profileId, String(sess.profileDbId)]
-        .filter(Boolean)
-        .map((v) => String(v).trim())
-        .includes(reporter);
+    const reportedBySelf = created
+      ? created.actorProfileId === sess.profileDbId
+      : !!reporter &&
+        [sess.fullName, sess.profileId, String(sess.profileDbId)]
+          .filter(Boolean)
+          .map((v) => String(v).trim())
+          .includes(reporter);
 
     const [assignment] = await tenantDb
       .select({ checkInDate: assignmentsTable.checkInDate })
