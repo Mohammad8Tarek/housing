@@ -14,6 +14,7 @@ import { logActivity } from "../../lib/activity-logger.js";
 import { logger } from "../../lib/logger.js";
 import {
   requirePermission,
+  requireAnyPermission,
   hasPermission,
 } from "../../middlewares/permissions.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
@@ -683,7 +684,10 @@ router.post(
 // ─── POST /assignments/:id/send-whatsapp ─────────────────────────────────
 router.post(
   "/assignments/:id/send-whatsapp",
-  requirePermission("accommodation", "view"),
+  // Messages the resident in the company's name: a write-level action, not
+  // something view access allows (same permissions the in-house menu shows
+  // the button for).
+  requireAnyPermission(["whatsapp", "create"], ["accommodation", "edit"]),
   validate({ params: IdParams }),
   validate({ body: SendWhatsAppBody }),
   async (req, res): Promise<void> => {
