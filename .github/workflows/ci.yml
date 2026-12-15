@@ -66,6 +66,10 @@ jobs:
           pnpm run build
 
       - name: Build Docker images
+        # The compose file requires POSTGRES_PASSWORD; building images does not
+        # start the database, so a placeholder is enough here.
+        env:
+          POSTGRES_PASSWORD: build-only-placeholder
         run: |
           docker compose -f docker-compose.yml build
 
