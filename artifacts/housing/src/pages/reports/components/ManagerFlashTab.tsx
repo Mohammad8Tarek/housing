@@ -57,8 +57,9 @@ interface ManagerFlashTabProps {
   isLoading: boolean;
   properties: any[];
   activePropertyId?: number | string;
-  /** Property whose figures the API computes (GET /api/reports/manager-flash). */
-  propId?: number;
+  /** Property whose figures the API computes (GET /api/reports/manager-flash);
+   *  "all" in All Properties mode (every hotel the user may see). */
+  propId?: number | "all";
   onExportPDF?: () => void;
   onExportExcel?: () => void;
   onRegisterExport?: (actions: {
@@ -93,10 +94,16 @@ export function ManagerFlashTab({
   useEffect(() => {
     if (defaultPropertyId) setSelectedPropertyFilter(String(defaultPropertyId));
   }, [defaultPropertyId]);
-  const flashPropId = Number(selectedPropertyFilter) || propId;
+  const flashPropId: number | "all" | undefined =
+    selectedPropertyFilter === "all"
+      ? "all"
+      : Number(selectedPropertyFilter) || propId;
 
   // Active Property Name and details
   const currentProperty = useMemo(() => {
+    if (selectedPropertyFilter === "all") {
+      return { name: ar ? "كل الفنادق" : "All Properties", code: "ALL" };
+    }
     if (!selectedPropertyFilter) {
       return properties[0] || { name: "سكن منتجعات صن رايز", code: "SUNRISE" };
     }
@@ -108,7 +115,7 @@ export function ManagerFlashTab({
         code: "SUNRISE",
       }
     );
-  }, [properties, selectedPropertyFilter]);
+  }, [properties, selectedPropertyFilter, ar]);
 
   // Figures are computed by the API for the selected date (same code as before,
   // now in @workspace/report-rows), so this tab needs no stay/profile lists.
@@ -317,6 +324,11 @@ export function ManagerFlashTab({
               aria-label={ar ? "اختيار الفندق أو السكن" : "Select property"}
               className="bg-slate-800 text-white text-xs border border-slate-700 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-amber-400"
             >
+              {propId === "all" && (
+                <option value="all">
+                  {ar ? "كل الفنادق" : "All Properties"}
+                </option>
+              )}
               {properties.map((p: any) => (
                 <option key={p.id} value={p.id}>
                   {p.name}

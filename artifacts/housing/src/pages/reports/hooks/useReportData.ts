@@ -62,6 +62,11 @@ export function useReportData(
     query: { queryKey: getListPropertiesQueryKey(), enabled: true },
   });
 
+  // All Properties mode with no single hotel picked: reports cover every
+  // hotel the user may see.
+  const allHotels =
+    allProperties && (filterProperty === "all" || filterProperty === "");
+
   const propId = useMemo(() => {
     if (filterProperty !== "all" && filterProperty !== "")
       return Number(filterProperty);
@@ -257,13 +262,15 @@ export function useReportData(
   );
 
   // Filter choices come from the API so table tabs need no profile list.
+  // All Properties mode: the choices of every hotel the user may see.
+  const filterOptionsProp = allHotels ? "all" : propId;
   const { data: filterOptions } = useQuery({
-    queryKey: ["report-filter-options", propId],
+    queryKey: ["report-filter-options", filterOptionsProp],
     queryFn: () =>
       customFetch<{ departments: string[]; nationalities: string[] }>(
-        `/api/reports/filter-options?propertyId=${propId}`,
+        `/api/reports/filter-options?propertyId=${filterOptionsProp}`,
       ),
-    enabled: !!propId,
+    enabled: !!filterOptionsProp,
   });
   const departments = filterOptions?.departments ?? EMPTY;
   const nationalities = filterOptions?.nationalities ?? EMPTY;
@@ -296,6 +303,7 @@ export function useReportData(
   return {
     properties,
     propId,
+    allHotels,
     settings,
     buildings,
     floors,

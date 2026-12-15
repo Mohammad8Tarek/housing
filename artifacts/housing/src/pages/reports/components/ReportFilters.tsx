@@ -28,6 +28,8 @@ export function ReportFilters({
   nationalities,
   filterProperty,
   setFilterProperty,
+  /** All Properties mode: building/floor ids are per hotel, so no filter. */
+  allHotels = false,
   filterBuilding,
   setFilterBuilding,
   filterFloor,
@@ -609,7 +611,7 @@ export function ReportFilters({
       {/* Filter Selects Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
         {/* Building Filter */}
-        {showBuildingFloor && (
+        {showBuildingFloor && !allHotels && (
           <div className="space-y-1">
             <Label className="text-[11px] font-bold text-muted-foreground">
               {ar ? "المبنى" : "Building"}
@@ -641,7 +643,7 @@ export function ReportFilters({
         )}
 
         {/* Floor Filter */}
-        {showBuildingFloor && (
+        {showBuildingFloor && !allHotels && (
           <div className="space-y-1">
             <Label className="text-[11px] font-bold text-muted-foreground">
               {ar ? "الطابق" : "Floor"}

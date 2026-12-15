@@ -31,9 +31,13 @@ export function InHouseGroupedRoomsView({
     const map = new Map<string, { roomInfo: any; occupants: any[] }>();
 
     assignments.forEach((a: any) => {
-      const rId = String(a.roomId || a.roomNumber || "unassigned");
+      // All Properties mode: rows carry their hotel, and room ids repeat
+      // between hotels, so the room is looked up per hotel from the row.
+      const hotel = a.propertyId != null;
+      const room = String(a.roomId || a.roomNumber || "unassigned");
+      const rId = hotel ? `${a.propertyId}:${room}` : room;
       if (!map.has(rId)) {
-        const roomObj = roomMap[a.roomId] || {
+        const roomObj = (!hotel && roomMap[a.roomId]) || {
           roomNumber: a.roomNumber || `#${a.roomId}`,
           capacity: a.capacity || 1,
           roomType: a.roomType || "Standard",
@@ -44,9 +48,11 @@ export function InHouseGroupedRoomsView({
         map.set(rId, {
           roomInfo: {
             ...roomObj,
-            buildingName:
-              a.buildingName || buildingMap[roomObj.buildingId] || "—",
-            floorName: a.floorName || floorMap[roomObj.floorId] || "—",
+            buildingName: hotel
+              ? `${a.propertyName ?? ""} - ${a.buildingName || "—"}`
+              : a.buildingName || buildingMap[roomObj.buildingId] || "—",
+            floorName:
+              a.floorName || (!hotel && floorMap[roomObj.floorId]) || "—",
             roomType: a.roomType || roomObj.roomType || "—",
             capacity: Number(a.capacity || roomObj.capacity || 1),
           },
@@ -110,7 +116,7 @@ export function InHouseGroupedRoomsView({
 
   return (
     <div className="space-y-4 p-3">
-      {groupedRooms.map(({ roomInfo, occupants }) => {
+      {groupedRooms.map(({ roomInfo, occupants }, roomIdx) => {
         const capacity = Math.max(1, roomInfo.capacity || occupants.length);
         const occupiedCount = occupants.length;
         const vacantCount = Math.max(0, capacity - occupiedCount);
@@ -168,7 +174,7 @@ export function InHouseGroupedRoomsView({
 
         return (
           <div
-            key={roomInfo.roomNumber}
+            key={`${roomInfo.buildingName}-${roomInfo.roomNumber}-${roomIdx}`}
             className="rounded-xl border bg-card shadow-xs overflow-hidden transition-all hover:border-primary/40"
           >
             {/* Room Header Bar */}

@@ -67,8 +67,15 @@ export function HousingMapReportTab({
       ? Number(activePropertyId)
       : properties[0]?.id || 1;
 
-  const [selectedPropertyId, setSelectedPropertyId] =
-    useState<number>(initialPropId);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<number | "all">(
+    activePropertyId === "all" ? "all" : initialPropId,
+  );
+  const allHotelsMode = selectedPropertyId === "all";
+  const selectedPropertyName = allHotelsMode
+    ? ar
+      ? "كل الفنادق"
+      : "All Properties"
+    : properties.find((p: any) => p.id === selectedPropertyId)?.name;
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedBuildingId, setSelectedBuildingId] = useState<string>("all");
   const [selectedFloorId, setSelectedFloorId] = useState<string>("all");
@@ -216,7 +223,9 @@ export function HousingMapReportTab({
 
   // Sync selectedPropertyId if parent activePropertyId changes
   React.useEffect(() => {
-    if (activePropertyId && activePropertyId !== "all") {
+    if (activePropertyId === "all") {
+      setSelectedPropertyId("all");
+    } else if (activePropertyId) {
       setSelectedPropertyId(Number(activePropertyId));
     }
   }, [activePropertyId]);
@@ -584,8 +593,7 @@ export function HousingMapReportTab({
       ar ? "خريطة السكن" : "Housing Map",
     );
 
-    const currentPropName =
-      properties.find((p) => p.id === selectedPropertyId)?.name || "Housing";
+    const currentPropName = selectedPropertyName || "Housing";
     await writeSunriseWorkbook(
       workbook,
       getExportFileName(`Housing_Map_Report_${currentPropName}`, "xlsx"),
@@ -779,8 +787,8 @@ export function HousingMapReportTab({
                 : "Housing Map & Room Structure Report"}
             </h1>
             <p className="text-xs text-muted-foreground mt-1">
-              {properties.find((p) => p.id === selectedPropertyId)?.name || ""}{" "}
-              · {ar ? "تاريخ الإصدار:" : "Generated on:"}{" "}
+              {selectedPropertyName || ""} ·{" "}
+              {ar ? "تاريخ الإصدار:" : "Generated on:"}{" "}
               {new Date().toLocaleString(ar ? "ar-EG" : "en-US")}
             </p>
           </div>
@@ -829,7 +837,9 @@ export function HousingMapReportTab({
           {properties && properties.length > 1 && (
             <Select
               value={String(selectedPropertyId)}
-              onValueChange={(val) => setSelectedPropertyId(Number(val))}
+              onValueChange={(val) =>
+                setSelectedPropertyId(val === "all" ? "all" : Number(val))
+              }
             >
               <SelectTrigger className="w-[180px] h-9 text-xs font-semibold rounded-xl">
                 <SelectValue
@@ -837,6 +847,9 @@ export function HousingMapReportTab({
                 />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="all" className="text-xs">
+                  {ar ? "كل الفنادق" : "All Properties"}
+                </SelectItem>
                 {properties.map((p) => (
                   <SelectItem
                     key={p.id}
@@ -1606,9 +1619,7 @@ export function HousingMapReportTab({
         onOpenChange={setIsStudioOpen}
         title="Housing Map & Room Structure Report"
         titleAr="تقرير خريطة السكن وتوزيع الغرف والأسرة"
-        propertyName={
-          properties.find((p: any) => p.id === selectedPropertyId)?.name
-        }
+        propertyName={selectedPropertyName}
         availableColumns={studioColumns}
         allRows={studioRows}
         initialLanguage={ar ? "ar" : "en"}

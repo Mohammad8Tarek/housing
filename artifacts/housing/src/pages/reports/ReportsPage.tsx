@@ -81,6 +81,12 @@ export default function Reports() {
           (f: any) => String(f.buildingId) === String(filters.filterBuilding),
         );
 
+  // All Properties mode: reports built by the API cover every hotel the user
+  // may see (a user with one hotel only ever gets that hotel).
+  const reportPropId: number | "all" | undefined = data.allHotels
+    ? "all"
+    : data.propId;
+
   // Analytics are computed by the API; only the Analytics tab (and its PDF) use them.
   const serverAnalytics = useServerAnalytics({
     enabled: filters.activeTab === "analytics",
@@ -183,7 +189,7 @@ export default function Reports() {
     // These tabs show their own view; their rows load only for export.
     enabled: isServerTab && !OWN_VIEW_TABS.has(filters.activeTab),
     report: filters.activeTab,
-    propId: data.propId,
+    propId: reportPropId,
     ar,
     filters,
     search: filters.search,
@@ -322,14 +328,34 @@ export default function Reports() {
   const activeProperty = data.properties?.find(
     (p: any) => String(p.id) === String(activePropertyId),
   );
-  const propertyLabel = activeProperty
+  const propertyLabel = data.allHotels
     ? ar
-      ? (activeProperty as any).nameAr || activeProperty.name
-      : activeProperty.name
-    : undefined;
+      ? "كل الفنادق"
+      : "All Properties"
+    : activeProperty
+      ? ar
+        ? (activeProperty as any).nameAr || activeProperty.name
+        : activeProperty.name
+      : undefined;
 
+  // All Properties mode: smart exports lead with each row's hotel.
+  const smartColumns = useMemo(
+    () =>
+      data.allHotels && isServerTab && smartDef
+        ? [
+            {
+              key: "propertyName",
+              header: "Property",
+              headerAr: "الفندق",
+              type: "text-short" as const,
+            },
+            ...smartDef.columns,
+          ]
+        : (smartDef?.columns ?? []),
+    [data.allHotels, isServerTab, smartDef],
+  );
   const smartExport = useSmartReportExport({
-    columns: smartDef?.columns ?? [],
+    columns: smartColumns,
     getData: async () =>
       (isServerTab ? await server.loadAllRows() : sortedData) as Record<
         string,
@@ -454,7 +480,7 @@ export default function Reports() {
           isLoading={data.isLoading}
           properties={data.properties}
           activePropertyId={activePropertyId}
-          propId={data.propId}
+          propId={reportPropId}
           onExportPDF={handleExportPDF}
           onExportExcel={handleExportExcel}
           onRegisterExport={handleRegisterExport}
@@ -480,7 +506,7 @@ export default function Reports() {
           isLoading={data.isLoading}
           properties={data.properties}
           activePropertyId={activePropertyId}
-          propId={data.propId}
+          propId={reportPropId}
           buildings={data.buildings}
           onExportPDF={handleExportPDF}
           onExportExcel={handleExportExcel}
@@ -622,6 +648,7 @@ export default function Reports() {
               nationalities={data.nationalities}
               filterProperty={filters.filterProperty}
               setFilterProperty={filters.setFilterProperty}
+              allHotels={data.allHotels}
               filterBuilding={filters.filterBuilding}
               setFilterBuilding={filters.setFilterBuilding}
               filterFloor={filters.filterFloor}
@@ -816,6 +843,7 @@ export default function Reports() {
                   empMap={data.empMap}
                   roomMap={data.roomMap}
                   visibleCols={reportCols.visible}
+                  showProperty={isServerTab && data.allHotels}
                   waterCheckState={waterCheckState}
                   onToggleWaterCheck={toggleWaterCheck}
                 />

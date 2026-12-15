@@ -96,7 +96,8 @@ export function useServerReportRows({
 }: {
   enabled: boolean;
   report: string;
-  propId: number | undefined;
+  /** "all": every hotel the user may see (All Properties mode). */
+  propId: number | "all" | undefined;
   ar: boolean;
   filters: Record<string, any>;
   search: string;

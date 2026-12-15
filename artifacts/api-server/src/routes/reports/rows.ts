@@ -27,10 +27,8 @@ import {
   validTimeZone,
 } from "../../lib/report-rows-server.js";
 import { loadReportDatasets } from "../../lib/report-datasets.js";
-import {
-  isAllPropertiesRequest,
-  reportPropertyList,
-} from "../../lib/report-property-list.js";
+import { isAllPropertiesRequest } from "../../lib/report-property-list.js";
+import { loadAllPropertiesDatasets } from "../../lib/report-all-properties.js";
 
 const router: Router = Router();
 
@@ -48,7 +46,10 @@ router.get(
     try {
       const report = req.params.report as (typeof SERVER_REPORTS)[number];
       const q = req.query as Record<string, string | undefined>;
-      const propertyId = Number(q.propertyId);
+      // "all": every hotel the user may see, each row tagged with its hotel.
+      const propertyId = isAllPropertiesRequest(req)
+        ? "all"
+        : Number(q.propertyId);
 
       const rows = await buildServerReportRows(req, propertyId, report, q);
       const grouped = q.groupBy === "room" && report === "assignments";
@@ -88,11 +89,12 @@ router.get(
   validate({ query: ReportFilterOptionsQuery }),
   async (req, res, next) => {
     try {
-      const propertyId = Number(req.query.propertyId);
-      const d = await loadReportDatasets(req, propertyId, [
-        "profiles",
-        "reservations",
-      ]);
+      const d = isAllPropertiesRequest(req)
+        ? await loadAllPropertiesDatasets(req, ["profiles", "reservations"])
+        : await loadReportDatasets(req, Number(req.query.propertyId), [
+            "profiles",
+            "reservations",
+          ]);
       const departments = new Set<string>();
       d.profiles.forEach(
         (e: any) =>
@@ -141,18 +143,7 @@ router.get(
       if (isAllPropertiesRequest(req)) {
         // All Properties: every hotel's data, ids kept apart per hotel and
         // building names prefixed with the hotel, then counted once.
-        const props = await reportPropertyList(req);
-        const parts: ReturnType<typeof namespaceDatasets>[] = [];
-        for (const p of props) {
-          parts.push(
-            namespaceDatasets(
-              await loadReportDatasets(req, p.id, keys),
-              p.id,
-              props.length > 1 ? p.name : "",
-            ),
-          );
-        }
-        const merged = mergeDatasets(parts);
+        const merged = await loadAllPropertiesDatasets(req, keys);
         res.json(
           computeReportAnalytics({
             ar: q.lang !== "en",
@@ -202,7 +193,7 @@ router.get(
   async (req, res, next) => {
     try {
       const q = req.query as Record<string, string | undefined>;
-      const d = await loadReportDatasets(req, Number(q.propertyId), [
+      const keys = [
         "buildings",
         "floors",
         "rooms",
@@ -210,7 +201,11 @@ router.get(
         "reservations",
         "maintenance",
         "profiles",
-      ]);
+      ] as const;
+      // "all": every hotel the user may see, buildings named with their hotel.
+      const d = isAllPropertiesRequest(req)
+        ? await loadAllPropertiesDatasets(req, keys)
+        : await loadReportDatasets(req, Number(q.propertyId), keys);
       res.json(
         computeManagerFlash({
           ar: q.lang !== "en",
@@ -240,11 +235,11 @@ router.get(
   async (req, res, next) => {
     try {
       const q = req.query as Record<string, string | undefined>;
-      const d = await loadReportDatasets(req, Number(q.propertyId), [
-        "rooms",
-        "assignments",
-        "reservations",
-      ]);
+      const keys = ["rooms", "assignments", "reservations"] as const;
+      const allHotels = isAllPropertiesRequest(req);
+      const d = allHotels
+        ? await loadAllPropertiesDatasets(req, keys)
+        : await loadReportDatasets(req, Number(q.propertyId), keys);
       res.json(
         computeOccupancyForecast({
           ar: q.lang !== "en",
@@ -252,7 +247,9 @@ router.get(
           assignments: d.assignments,
           reservations: d.reservations,
           horizonDays: Number(q.horizon),
-          buildingId: q.buildingId || "all",
+          // Building ids are per hotel, so a building filter has no meaning
+          // across hotels.
+          buildingId: allHotels ? "all" : q.buildingId || "all",
           timeZone: validTimeZone(q.tz),
         }),
       );
@@ -263,51 +260,3 @@ router.get(
 );
 
 export default router;
-
-// ─── All Properties helpers ──────────────────────────────────────────────────
-// Ids are numbered per hotel, so rows from two hotels can share an id. Before
-// counting them together, every id and the ids that point at it get the
-// hotel's number in front (hotel 3, room 12 -> 3_000_000_012).
-const HOTEL_ID_STEP = 1_000_000_000;
-const hotelId = (pid: number, id: unknown) =>
-  id == null || id === "" ? id : pid * HOTEL_ID_STEP + Number(id);
-
-function namespaceDatasets(d: any, pid: number, hotelName: string) {
-  const prefix = hotelName ? `${hotelName} - ` : "";
-  const keyed = (rows: any[], fields: string[]) =>
-    (Array.isArray(rows) ? rows : []).map((r) => {
-      const out = { ...r };
-      for (const f of fields) if (f in out) out[f] = hotelId(pid, out[f]);
-      return out;
-    });
-  return {
-    buildings: keyed(d.buildings, ["id"]).map((b) => ({
-      ...b,
-      name: `${prefix}${b.name ?? ""}`,
-    })),
-    floors: keyed(d.floors, ["id", "buildingId"]),
-    rooms: keyed(d.rooms, ["id", "buildingId", "floorId"]),
-    profiles: keyed(d.profiles, ["id"]),
-    assignments: keyed(d.assignments, ["id", "roomId", "profileId", "bedId"]),
-    maintenance: keyed(d.maintenance, ["id", "roomId"]),
-    reservations: keyed(d.reservations, ["id", "roomId", "profileId"]),
-    hostings: keyed(d.hostings, ["id", "roomId", "profileId"]),
-  };
-}
-
-function mergeDatasets(parts: ReturnType<typeof namespaceDatasets>[]) {
-  const out: ReturnType<typeof namespaceDatasets> = {
-    buildings: [],
-    floors: [],
-    rooms: [],
-    profiles: [],
-    assignments: [],
-    maintenance: [],
-    reservations: [],
-    hostings: [],
-  };
-  for (const p of parts)
-    for (const k of Object.keys(out) as (keyof typeof out)[])
-      out[k] = out[k].concat(p[k]);
-  return out;
-}

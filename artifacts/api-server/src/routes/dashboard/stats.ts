@@ -18,6 +18,10 @@ import {
   requireSuperAdmin,
 } from "../../middlewares/permissions.js";
 import { getTenantId } from "../../lib/request-utils.js";
+import {
+  isAllPropertiesRequest,
+  reportPropertyList,
+} from "../../lib/report-property-list.js";
 import { isDirtyRoomStatus } from "../../lib/room-status.js";
 import { safeCount, safeSelect, statusEq } from "./shared.js";
 import { logger } from "../../lib/logger.js";
@@ -654,349 +658,27 @@ router.get(
   "/dashboard/housing-breakdown",
   requirePermission("dashboard", "view"),
   async (req, res): Promise<void> => {
-    const propertyId = getTenantId(req);
-    if (!propertyId) {
-      res
-        .status(400)
-        .json({ success: false, message: "propertyId is required" });
-      return;
-    }
-
     try {
-      const data = await withTenant(propertyId, async (tenantDb) => {
-        const [propertyRow] = await db
-          .select({
-            id: propertiesTable.id,
-            name: propertiesTable.name,
-            displayName: propertiesTable.displayName,
-            code: propertiesTable.code,
-          })
-          .from(propertiesTable)
-          .where(eq(propertiesTable.id, propertyId))
-          .limit(1);
-
-        const [buildings, floors, rooms, assignments, profiles] =
-          await Promise.all([
-            safeSelect(() => tenantDb.select().from(buildingsTable)),
-            safeSelect(() => tenantDb.select().from(floorsTable)),
-            safeSelect(() => tenantDb.select().from(roomsTable)),
-            safeSelect(() =>
-              tenantDb
-                .select()
-                .from(assignmentsTable)
-                .where(
-                  sql`lower(${assignmentsTable.status}) IN ('active', 'vacation', 'occupied_vacation')`,
-                ),
-            ),
-            safeSelect(() => tenantDb.select().from(profilesTable)),
-          ]);
-
-        const profileMap = new Map<number, any>();
-        // National ID / phone / address only for profiles.view_sensitive.
-        const showSensitive = canViewSensitive(req);
-        for (const p of profiles) {
-          const fullName =
-            `${p.firstName || ""} ${p.lastName || ""}`.trim() ||
-            (p as any).fullName ||
-            (p as any).name ||
-            `Staff #${p.profileId || p.id}`;
-          const fullNameAr =
-            `${(p as any).firstNameAr || ""} ${(p as any).lastNameAr || ""}`.trim();
-          const entry = {
-            id: p.id,
-            profileId: p.profileId || (p as any).code || String(p.id),
-            fullName,
-            fullNameAr,
-            name: fullName,
-            nameAr: fullNameAr,
-            department: p.department || "General",
-            departmentAr: (p as any).departmentAr || "",
-            jobTitle: p.jobTitle || (p as any).position || "Staff",
-            jobTitleAr: (p as any).jobTitleAr || "",
-            gender: p.gender || "M",
-            phone: p.phone || "",
-            nationality: p.nationality || "",
-            nationalId: (p as any).nationalId || "",
-            address: (p as any).address || "",
-            companyName: (p as any).companyName || "",
-            employeeNumber: p.profileId || (p as any).code || String(p.id),
-          };
-          profileMap.set(
-            p.id,
-            showSensitive ? entry : maskSensitiveRecord(entry),
-          );
+      // All Properties mode: every hotel the user may see (only their own
+      // hotel for a user scoped to one), buildings named with their hotel.
+      if (isAllPropertiesRequest(req)) {
+        const props = await reportPropertyList(req, "dashboard", "view");
+        const parts = [];
+        for (const p of props) {
+          parts.push({ p, data: await housingBreakdown(req, p.id) });
         }
+        res.json({ success: true, ...combineHousingBreakdowns(parts) });
+        return;
+      }
 
-        // Map active assignments by roomId
-        const assignmentsByRoom = new Map<number, any[]>();
-        for (const a of assignments) {
-          if (!a.roomId) continue;
-          const list = assignmentsByRoom.get(a.roomId) || [];
-          const prof = profileMap.get(a.profileId) || {
-            id: a.profileId,
-            profileId: String(a.profileId),
-            fullName: "Resident",
-            fullNameAr: "",
-            name: "Resident",
-            nameAr: "",
-            department: "General",
-            departmentAr: "",
-            jobTitle: "Staff",
-            jobTitleAr: "",
-            gender: "M",
-            phone: "",
-            nationality: "",
-            nationalId: "",
-            address: "",
-            companyName: "",
-            employeeNumber: String(a.profileId),
-          };
-          list.push({
-            assignmentId: a.id,
-            bedNumber: a.bedNumber ?? list.length + 1,
-            isEntireRoom: Boolean(a.isEntireRoom),
-            checkInDate: a.checkInDate,
-            expectedCheckOutDate: a.expectedCheckOutDate,
-            name: prof.fullName,
-            nameAr: prof.fullNameAr,
-            fullName: prof.fullName,
-            fullNameAr: prof.fullNameAr,
-            employeeNumber: prof.profileId,
-            profileCode: prof.profileId,
-            department: prof.department,
-            departmentAr: prof.departmentAr,
-            jobTitle: prof.jobTitle,
-            jobTitleAr: prof.jobTitleAr,
-            gender: prof.gender,
-            phone: prof.phone,
-            nationality: prof.nationality,
-            nationalId: prof.nationalId,
-            address: prof.address,
-            companyName: prof.companyName,
-            status: a.status,
-            profile: prof,
-          });
-          assignmentsByRoom.set(a.roomId, list);
-        }
-
-        // Group rooms by floorId
-        const roomsByFloor = new Map<number, any[]>();
-        for (const r of rooms) {
-          const fId = r.floorId;
-          const list = roomsByFloor.get(fId) || [];
-          const roomAssigns = assignmentsByRoom.get(r.id) || [];
-          const cap = Number(r.capacity) || 1;
-          const occ = roomAssigns.length;
-          const isEntire = roomAssigns.some((a) => a.isEntireRoom);
-          const occupiedBeds = isEntire ? cap : occ;
-          const vacantBeds = Math.max(0, cap - occupiedBeds);
-
-          let displayStatus = (r.status || "available").toLowerCase();
-          const rawSt = (r.status || "available").toLowerCase();
-          if (displayStatus === "available" && occ > 0) {
-            displayStatus =
-              occupiedBeds >= cap ? "occupied" : "partially_occupied";
-          } else if (displayStatus === "occupied" && occ < cap && !isEntire) {
-            displayStatus = occ === 0 ? "available" : "partially_occupied";
-          }
-
-          let statusCategory = "available";
-          if (
-            rawSt.includes("out_of_service") ||
-            rawSt.includes("out_of_order") ||
-            rawSt.includes("maintenance")
-          ) {
-            statusCategory = "maintenance";
-          } else if (displayStatus === "occupied" || occupiedBeds >= cap) {
-            statusCategory = "occupied";
-          } else if (
-            displayStatus === "partially_occupied" ||
-            (occupiedBeds > 0 && occupiedBeds < cap)
-          ) {
-            statusCategory = "partial";
-          }
-
-          const cleanlinessStatus = rawSt.includes("dirty")
-            ? "dirty"
-            : rawSt.includes("inspected")
-              ? "inspected"
-              : "clean";
-
-          list.push({
-            id: r.id,
-            roomNumber: r.roomNumber,
-            roomType: r.roomType || "standard",
-            capacity: cap,
-            occupiedBeds,
-            occupiedCount: occupiedBeds,
-            vacantBeds,
-            availableBeds: vacantBeds,
-            currentOccupancy: occ,
-            status: displayStatus,
-            statusCategory,
-            cleanlinessStatus,
-            rawStatus: r.status,
-            gender: r.gender,
-            separatorDoor: r.separatorDoor,
-            buildingId: r.buildingId,
-            floorId: r.floorId,
-            residents: roomAssigns,
-          });
-          roomsByFloor.set(fId, list);
-        }
-
-        // Group floors by buildingId
-        const floorsByBuilding = new Map<number, any[]>();
-        for (const f of floors) {
-          const bId = f.buildingId;
-          const list = floorsByBuilding.get(bId) || [];
-          const fRooms = roomsByFloor.get(f.id) || [];
-
-          let floorCapacity = 0;
-          let floorOccupiedBeds = 0;
-          let floorOccupiedRooms = 0;
-
-          for (const rm of fRooms) {
-            floorCapacity += rm.capacity;
-            floorOccupiedBeds += rm.occupiedBeds;
-            if (rm.occupiedBeds > 0) floorOccupiedRooms++;
-          }
-
-          const floorVacantBeds = Math.max(
-            0,
-            floorCapacity - floorOccupiedBeds,
-          );
-          const floorOccupancyRate =
-            floorCapacity > 0
-              ? Math.round((floorOccupiedBeds / floorCapacity) * 1000) / 10
-              : 0;
-
-          list.push({
-            id: f.id,
-            floorNumber: f.floorNumber,
-            description: f.description,
-            buildingId: f.buildingId,
-            totalRooms: fRooms.length,
-            occupiedRooms: floorOccupiedRooms,
-            availableRooms: Math.max(0, fRooms.length - floorOccupiedRooms),
-            totalCapacity: floorCapacity,
-            occupiedBeds: floorOccupiedBeds,
-            vacantBeds: floorVacantBeds,
-            occupancyRate: floorOccupancyRate,
-            rooms: fRooms.sort((a, b) =>
-              a.roomNumber.localeCompare(b.roomNumber, undefined, {
-                numeric: true,
-              }),
-            ),
-          });
-          floorsByBuilding.set(bId, list);
-        }
-
-        // Build buildings array
-        let totalHousingCapacity = 0;
-        let totalHousingOccupiedBeds = 0;
-        let totalHousingOccupiedRooms = 0;
-        const totalHousingRooms = rooms.length;
-
-        const enrichedBuildings = buildings.map((b) => {
-          const bFloors = floorsByBuilding.get(b.id) || [];
-          let bTotalRooms = 0;
-          let bOccupiedRooms = 0;
-          let bCapacity = 0;
-          let bOccupiedBeds = 0;
-
-          for (const fl of bFloors) {
-            bTotalRooms += fl.totalRooms;
-            bOccupiedRooms += fl.occupiedRooms;
-            bCapacity += fl.totalCapacity;
-            bOccupiedBeds += fl.occupiedBeds;
-          }
-
-          const bVacantBeds = Math.max(0, bCapacity - bOccupiedBeds);
-          const bOccupancyRate =
-            bCapacity > 0
-              ? Math.round((bOccupiedBeds / bCapacity) * 1000) / 10
-              : 0;
-
-          totalHousingCapacity += bCapacity;
-          totalHousingOccupiedBeds += bOccupiedBeds;
-          totalHousingOccupiedRooms += bOccupiedRooms;
-
-          return {
-            id: b.id,
-            name: b.name,
-            location: b.location,
-            status: b.status,
-            totalFloors: bFloors.length,
-            totalRooms: bTotalRooms,
-            occupiedRooms: bOccupiedRooms,
-            availableRooms: Math.max(0, bTotalRooms - bOccupiedRooms),
-            totalCapacity: bCapacity,
-            occupiedBeds: bOccupiedBeds,
-            vacantBeds: bVacantBeds,
-            occupancyRate: bOccupancyRate,
-            floors: bFloors.sort((a, b) =>
-              String(a.floorNumber).localeCompare(
-                String(b.floorNumber),
-                undefined,
-                {
-                  numeric: true,
-                },
-              ),
-            ),
-          };
-        });
-
-        const totalHousingVacantBeds = Math.max(
-          0,
-          totalHousingCapacity - totalHousingOccupiedBeds,
-        );
-        const bedOccupancyRate =
-          totalHousingCapacity > 0
-            ? Math.round(
-                (totalHousingOccupiedBeds / totalHousingCapacity) * 1000,
-              ) / 10
-            : 0;
-        const roomOccupancyRate =
-          totalHousingRooms > 0
-            ? Math.round(
-                (totalHousingOccupiedRooms / totalHousingRooms) * 1000,
-              ) / 10
-            : 0;
-
-        const housingSummary = {
-          propertyId,
-          propertyName:
-            propertyRow?.displayName || propertyRow?.name || "Sunrise Housing",
-          propertyCode: propertyRow?.code || "",
-          totalBuildings: buildings.length,
-          totalFloors: floors.length,
-          totalRooms: totalHousingRooms,
-          occupiedRooms: totalHousingOccupiedRooms,
-          availableRooms: Math.max(
-            0,
-            totalHousingRooms - totalHousingOccupiedRooms,
-          ),
-          totalCapacity: totalHousingCapacity,
-          totalBeds: totalHousingCapacity,
-          occupiedBeds: totalHousingOccupiedBeds,
-          availableBeds: totalHousingVacantBeds,
-          vacantBeds: totalHousingVacantBeds,
-          bedOccupancyRate,
-          roomOccupancyRate,
-          totalProfiles: profiles.length,
-          activeAssignments: assignments.length,
-        };
-
-        return {
-          housing: housingSummary,
-          summary: housingSummary,
-          buildings: enrichedBuildings.sort((a, b) =>
-            a.name.localeCompare(b.name),
-          ),
-        };
-      });
-
+      const propertyId = getTenantId(req);
+      if (!propertyId) {
+        res
+          .status(400)
+          .json({ success: false, message: "propertyId is required" });
+        return;
+      }
+      const data = await housingBreakdown(req, propertyId);
       res.json({ success: true, ...data });
     } catch (err: any) {
       logger.error({ err }, "[DashboardHousingBreakdown] Error");
@@ -1007,6 +689,406 @@ router.get(
     }
   },
 );
+
+/** One hotel's Housing -> Buildings -> Floors -> Rooms breakdown. */
+async function housingBreakdown(req: any, propertyId: number) {
+  return withTenant(propertyId, async (tenantDb) => {
+    const [propertyRow] = await db
+      .select({
+        id: propertiesTable.id,
+        name: propertiesTable.name,
+        displayName: propertiesTable.displayName,
+        code: propertiesTable.code,
+      })
+      .from(propertiesTable)
+      .where(eq(propertiesTable.id, propertyId))
+      .limit(1);
+
+    const [buildings, floors, rooms, assignments, profiles] = await Promise.all(
+      [
+        safeSelect(() => tenantDb.select().from(buildingsTable)),
+        safeSelect(() => tenantDb.select().from(floorsTable)),
+        safeSelect(() => tenantDb.select().from(roomsTable)),
+        safeSelect(() =>
+          tenantDb
+            .select()
+            .from(assignmentsTable)
+            .where(
+              sql`lower(${assignmentsTable.status}) IN ('active', 'vacation', 'occupied_vacation')`,
+            ),
+        ),
+        safeSelect(() => tenantDb.select().from(profilesTable)),
+      ],
+    );
+
+    const profileMap = new Map<number, any>();
+    // National ID / phone / address only for profiles.view_sensitive.
+    const showSensitive = canViewSensitive(req);
+    for (const p of profiles) {
+      const fullName =
+        `${p.firstName || ""} ${p.lastName || ""}`.trim() ||
+        (p as any).fullName ||
+        (p as any).name ||
+        `Staff #${p.profileId || p.id}`;
+      const fullNameAr =
+        `${(p as any).firstNameAr || ""} ${(p as any).lastNameAr || ""}`.trim();
+      const entry = {
+        id: p.id,
+        profileId: p.profileId || (p as any).code || String(p.id),
+        fullName,
+        fullNameAr,
+        name: fullName,
+        nameAr: fullNameAr,
+        department: p.department || "General",
+        departmentAr: (p as any).departmentAr || "",
+        jobTitle: p.jobTitle || (p as any).position || "Staff",
+        jobTitleAr: (p as any).jobTitleAr || "",
+        gender: p.gender || "M",
+        phone: p.phone || "",
+        nationality: p.nationality || "",
+        nationalId: (p as any).nationalId || "",
+        address: (p as any).address || "",
+        companyName: (p as any).companyName || "",
+        employeeNumber: p.profileId || (p as any).code || String(p.id),
+      };
+      profileMap.set(p.id, showSensitive ? entry : maskSensitiveRecord(entry));
+    }
+
+    // Map active assignments by roomId
+    const assignmentsByRoom = new Map<number, any[]>();
+    for (const a of assignments) {
+      if (!a.roomId) continue;
+      const list = assignmentsByRoom.get(a.roomId) || [];
+      const prof = profileMap.get(a.profileId) || {
+        id: a.profileId,
+        profileId: String(a.profileId),
+        fullName: "Resident",
+        fullNameAr: "",
+        name: "Resident",
+        nameAr: "",
+        department: "General",
+        departmentAr: "",
+        jobTitle: "Staff",
+        jobTitleAr: "",
+        gender: "M",
+        phone: "",
+        nationality: "",
+        nationalId: "",
+        address: "",
+        companyName: "",
+        employeeNumber: String(a.profileId),
+      };
+      list.push({
+        assignmentId: a.id,
+        bedNumber: a.bedNumber ?? list.length + 1,
+        isEntireRoom: Boolean(a.isEntireRoom),
+        checkInDate: a.checkInDate,
+        expectedCheckOutDate: a.expectedCheckOutDate,
+        name: prof.fullName,
+        nameAr: prof.fullNameAr,
+        fullName: prof.fullName,
+        fullNameAr: prof.fullNameAr,
+        employeeNumber: prof.profileId,
+        profileCode: prof.profileId,
+        department: prof.department,
+        departmentAr: prof.departmentAr,
+        jobTitle: prof.jobTitle,
+        jobTitleAr: prof.jobTitleAr,
+        gender: prof.gender,
+        phone: prof.phone,
+        nationality: prof.nationality,
+        nationalId: prof.nationalId,
+        address: prof.address,
+        companyName: prof.companyName,
+        status: a.status,
+        profile: prof,
+      });
+      assignmentsByRoom.set(a.roomId, list);
+    }
+
+    // Group rooms by floorId
+    const roomsByFloor = new Map<number, any[]>();
+    for (const r of rooms) {
+      const fId = r.floorId;
+      const list = roomsByFloor.get(fId) || [];
+      const roomAssigns = assignmentsByRoom.get(r.id) || [];
+      const cap = Number(r.capacity) || 1;
+      const occ = roomAssigns.length;
+      const isEntire = roomAssigns.some((a) => a.isEntireRoom);
+      const occupiedBeds = isEntire ? cap : occ;
+      const vacantBeds = Math.max(0, cap - occupiedBeds);
+
+      let displayStatus = (r.status || "available").toLowerCase();
+      const rawSt = (r.status || "available").toLowerCase();
+      if (displayStatus === "available" && occ > 0) {
+        displayStatus = occupiedBeds >= cap ? "occupied" : "partially_occupied";
+      } else if (displayStatus === "occupied" && occ < cap && !isEntire) {
+        displayStatus = occ === 0 ? "available" : "partially_occupied";
+      }
+
+      let statusCategory = "available";
+      if (
+        rawSt.includes("out_of_service") ||
+        rawSt.includes("out_of_order") ||
+        rawSt.includes("maintenance")
+      ) {
+        statusCategory = "maintenance";
+      } else if (displayStatus === "occupied" || occupiedBeds >= cap) {
+        statusCategory = "occupied";
+      } else if (
+        displayStatus === "partially_occupied" ||
+        (occupiedBeds > 0 && occupiedBeds < cap)
+      ) {
+        statusCategory = "partial";
+      }
+
+      const cleanlinessStatus = rawSt.includes("dirty")
+        ? "dirty"
+        : rawSt.includes("inspected")
+          ? "inspected"
+          : "clean";
+
+      list.push({
+        id: r.id,
+        roomNumber: r.roomNumber,
+        roomType: r.roomType || "standard",
+        capacity: cap,
+        occupiedBeds,
+        occupiedCount: occupiedBeds,
+        vacantBeds,
+        availableBeds: vacantBeds,
+        currentOccupancy: occ,
+        status: displayStatus,
+        statusCategory,
+        cleanlinessStatus,
+        rawStatus: r.status,
+        gender: r.gender,
+        separatorDoor: r.separatorDoor,
+        buildingId: r.buildingId,
+        floorId: r.floorId,
+        residents: roomAssigns,
+      });
+      roomsByFloor.set(fId, list);
+    }
+
+    // Group floors by buildingId
+    const floorsByBuilding = new Map<number, any[]>();
+    for (const f of floors) {
+      const bId = f.buildingId;
+      const list = floorsByBuilding.get(bId) || [];
+      const fRooms = roomsByFloor.get(f.id) || [];
+
+      let floorCapacity = 0;
+      let floorOccupiedBeds = 0;
+      let floorOccupiedRooms = 0;
+
+      for (const rm of fRooms) {
+        floorCapacity += rm.capacity;
+        floorOccupiedBeds += rm.occupiedBeds;
+        if (rm.occupiedBeds > 0) floorOccupiedRooms++;
+      }
+
+      const floorVacantBeds = Math.max(0, floorCapacity - floorOccupiedBeds);
+      const floorOccupancyRate =
+        floorCapacity > 0
+          ? Math.round((floorOccupiedBeds / floorCapacity) * 1000) / 10
+          : 0;
+
+      list.push({
+        id: f.id,
+        floorNumber: f.floorNumber,
+        description: f.description,
+        buildingId: f.buildingId,
+        totalRooms: fRooms.length,
+        occupiedRooms: floorOccupiedRooms,
+        availableRooms: Math.max(0, fRooms.length - floorOccupiedRooms),
+        totalCapacity: floorCapacity,
+        occupiedBeds: floorOccupiedBeds,
+        vacantBeds: floorVacantBeds,
+        occupancyRate: floorOccupancyRate,
+        rooms: fRooms.sort((a, b) =>
+          a.roomNumber.localeCompare(b.roomNumber, undefined, {
+            numeric: true,
+          }),
+        ),
+      });
+      floorsByBuilding.set(bId, list);
+    }
+
+    // Build buildings array
+    let totalHousingCapacity = 0;
+    let totalHousingOccupiedBeds = 0;
+    let totalHousingOccupiedRooms = 0;
+    const totalHousingRooms = rooms.length;
+
+    const enrichedBuildings = buildings.map((b) => {
+      const bFloors = floorsByBuilding.get(b.id) || [];
+      let bTotalRooms = 0;
+      let bOccupiedRooms = 0;
+      let bCapacity = 0;
+      let bOccupiedBeds = 0;
+
+      for (const fl of bFloors) {
+        bTotalRooms += fl.totalRooms;
+        bOccupiedRooms += fl.occupiedRooms;
+        bCapacity += fl.totalCapacity;
+        bOccupiedBeds += fl.occupiedBeds;
+      }
+
+      const bVacantBeds = Math.max(0, bCapacity - bOccupiedBeds);
+      const bOccupancyRate =
+        bCapacity > 0 ? Math.round((bOccupiedBeds / bCapacity) * 1000) / 10 : 0;
+
+      totalHousingCapacity += bCapacity;
+      totalHousingOccupiedBeds += bOccupiedBeds;
+      totalHousingOccupiedRooms += bOccupiedRooms;
+
+      return {
+        id: b.id,
+        name: b.name,
+        location: b.location,
+        status: b.status,
+        totalFloors: bFloors.length,
+        totalRooms: bTotalRooms,
+        occupiedRooms: bOccupiedRooms,
+        availableRooms: Math.max(0, bTotalRooms - bOccupiedRooms),
+        totalCapacity: bCapacity,
+        occupiedBeds: bOccupiedBeds,
+        vacantBeds: bVacantBeds,
+        occupancyRate: bOccupancyRate,
+        floors: bFloors.sort((a, b) =>
+          String(a.floorNumber).localeCompare(
+            String(b.floorNumber),
+            undefined,
+            {
+              numeric: true,
+            },
+          ),
+        ),
+      };
+    });
+
+    const totalHousingVacantBeds = Math.max(
+      0,
+      totalHousingCapacity - totalHousingOccupiedBeds,
+    );
+    const bedOccupancyRate =
+      totalHousingCapacity > 0
+        ? Math.round((totalHousingOccupiedBeds / totalHousingCapacity) * 1000) /
+          10
+        : 0;
+    const roomOccupancyRate =
+      totalHousingRooms > 0
+        ? Math.round((totalHousingOccupiedRooms / totalHousingRooms) * 1000) /
+          10
+        : 0;
+
+    const housingSummary = {
+      propertyId,
+      propertyName:
+        propertyRow?.displayName || propertyRow?.name || "Sunrise Housing",
+      propertyCode: propertyRow?.code || "",
+      totalBuildings: buildings.length,
+      totalFloors: floors.length,
+      totalRooms: totalHousingRooms,
+      occupiedRooms: totalHousingOccupiedRooms,
+      availableRooms: Math.max(
+        0,
+        totalHousingRooms - totalHousingOccupiedRooms,
+      ),
+      totalCapacity: totalHousingCapacity,
+      totalBeds: totalHousingCapacity,
+      occupiedBeds: totalHousingOccupiedBeds,
+      availableBeds: totalHousingVacantBeds,
+      vacantBeds: totalHousingVacantBeds,
+      bedOccupancyRate,
+      roomOccupancyRate,
+      totalProfiles: profiles.length,
+      activeAssignments: assignments.length,
+    };
+
+    return {
+      housing: housingSummary,
+      summary: housingSummary,
+      buildings: enrichedBuildings.sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  });
+}
+
+/**
+ * Several hotels' breakdowns as one: buildings get the hotel in their name
+ * and a hotel-numbered id (ids repeat between hotels), totals are added up.
+ */
+function combineHousingBreakdowns(
+  parts: {
+    p: { id: number; name: string };
+    data: Awaited<ReturnType<typeof housingBreakdown>>;
+  }[],
+) {
+  const many = parts.length > 1;
+  const buildings = parts.flatMap(({ p, data }) =>
+    data.buildings.map((b: any) => {
+      const id = p.id * 1_000_000_000 + Number(b.id);
+      return {
+        ...b,
+        id,
+        propertyId: p.id,
+        propertyName: p.name,
+        name: many ? `${p.name} - ${b.name}` : b.name,
+        floors: b.floors.map((f: any) => ({
+          ...f,
+          buildingId: id,
+          rooms: f.rooms.map((r: any) => ({
+            ...r,
+            buildingId: id,
+            propertyId: p.id,
+            propertyName: p.name,
+          })),
+        })),
+      };
+    }),
+  );
+  const sum = (k: string) =>
+    parts.reduce(
+      (t, { data }) => t + (Number((data.housing as any)[k]) || 0),
+      0,
+    );
+  const totalRooms = sum("totalRooms");
+  const occupiedRooms = sum("occupiedRooms");
+  const totalCapacity = sum("totalCapacity");
+  const occupiedBeds = sum("occupiedBeds");
+  const vacantBeds = Math.max(0, totalCapacity - occupiedBeds);
+  const rate = (a: number, b: number) =>
+    b > 0 ? Math.round((a / b) * 1000) / 10 : 0;
+  const housing = {
+    propertyId: "all",
+    propertyName: many
+      ? "All Properties"
+      : (parts[0]?.data.housing.propertyName ?? ""),
+    propertyCode: many ? "ALL" : (parts[0]?.data.housing.propertyCode ?? ""),
+    totalBuildings: sum("totalBuildings"),
+    totalFloors: sum("totalFloors"),
+    totalRooms,
+    occupiedRooms,
+    availableRooms: Math.max(0, totalRooms - occupiedRooms),
+    totalCapacity,
+    totalBeds: totalCapacity,
+    occupiedBeds,
+    availableBeds: vacantBeds,
+    vacantBeds,
+    bedOccupancyRate: rate(occupiedBeds, totalCapacity),
+    roomOccupancyRate: rate(occupiedRooms, totalRooms),
+    totalProfiles: sum("totalProfiles"),
+    activeAssignments: sum("activeAssignments"),
+  };
+  return {
+    housing,
+    summary: housing,
+    buildings: buildings.sort((a: any, b: any) =>
+      String(a.name).localeCompare(String(b.name)),
+    ),
+  };
+}
 
 // ─── GET /dashboard/pending ────────────────────────────────────────────────
 router.get(
