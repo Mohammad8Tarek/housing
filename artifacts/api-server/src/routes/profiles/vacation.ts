@@ -11,6 +11,7 @@ import { logActivity } from "../../lib/activity-logger.js";
 import { requirePermission } from "../../middlewares/permissions.js";
 import { getTenantId, su } from "../../lib/request-utils.js";
 import { resolveProfileTenant } from "./shared.js";
+import { endNotBeforeStart } from "../../lib/date-range.js";
 import { assertPropertyAccess } from "../../lib/request-utils.js";
 import { validate } from "../../middlewares/validate.js";
 import {
@@ -37,6 +38,14 @@ router.post(
     const { startDate, endDate, notes } = req.body;
     if (!startDate || !endDate) {
       res.status(400).json({ error: "تاريخ البدء وتاريخ الانتهاء مطلوبان" });
+      return;
+    }
+    if (!endNotBeforeStart(startDate, endDate)) {
+      res.status(400).json({
+        error: "تاريخ نهاية الإجازة لازم يكون في نفس يوم البداية أو بعده",
+        errorEn: "The vacation end date must be on or after its start date",
+        code: "VACATION_END_BEFORE_START",
+      });
       return;
     }
 

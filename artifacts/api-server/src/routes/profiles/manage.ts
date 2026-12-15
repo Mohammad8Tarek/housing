@@ -34,6 +34,7 @@ import {
 } from "../../lib/upload-validation.js";
 import { resolveProfileTenant, normalizePhotoData } from "./shared.js";
 import { shrinkImageDataUrl } from "../../lib/image-resize.js";
+import { endNotBeforeStart } from "../../lib/date-range.js";
 import { validate } from "../../middlewares/validate.js";
 import {
   IdParams,
@@ -193,7 +194,7 @@ router.patch(
       idDocuments = checked.docs;
     }
 
-    const { previous, updated } = await withTenant(
+    const { previous, updated, vacationEndBeforeStart } = await withTenant(
       propertyId,
       async (tenantDb) => {
         const [existing] = await tenantDb
@@ -201,7 +202,12 @@ router.patch(
           .from(profilesTable)
           .where(eq(profilesTable.id, params.data.id))
           .limit(1);
-        if (!existing) return { previous: null, updated: null };
+        if (!existing)
+          return {
+            previous: null,
+            updated: null,
+            vacationEndBeforeStart: false,
+          };
 
         const allowedProfileColumns = [
           "profileId",
@@ -258,6 +264,27 @@ router.patch(
         }
         if (cleanProfileData.contractEndDate === "")
           cleanProfileData.contractEndDate = null;
+
+        // A vacation that ends before it starts is refused (only checked when
+        // this edit sets one of the two dates).
+        if (
+          ("vacationStartDate" in cleanProfileData ||
+            "vacationEndDate" in cleanProfileData) &&
+          !endNotBeforeStart(
+            "vacationStartDate" in cleanProfileData
+              ? cleanProfileData.vacationStartDate
+              : existing.vacationStartDate,
+            "vacationEndDate" in cleanProfileData
+              ? cleanProfileData.vacationEndDate
+              : existing.vacationEndDate,
+          )
+        ) {
+          return {
+            previous: existing,
+            updated: null,
+            vacationEndBeforeStart: true,
+          };
+        }
 
         // Dual-Layer RBAC & Data Integrity: Level cannot be manually modified — it is pulled direct from HR / job title lookup
         if (existing.employmentType !== "THIRD_PARTY" && existing.level) {
@@ -418,10 +445,22 @@ router.patch(
             );
           }
         }
-        return { previous: existing, updated: updatedProfile };
+        return {
+          previous: existing,
+          updated: updatedProfile,
+          vacationEndBeforeStart: false,
+        };
       },
     );
 
+    if (vacationEndBeforeStart) {
+      res.status(400).json({
+        error: "تاريخ نهاية الإجازة لازم يكون في نفس يوم البداية أو بعده",
+        errorEn: "The vacation end date must be on or after its start date",
+        code: "VACATION_END_BEFORE_START",
+      });
+      return;
+    }
     if (!updated) {
       res.status(404).json({ error: "Profile not found" });
       return;
