@@ -1261,6 +1261,29 @@ export const HOUSING_RATINGS_COLUMNS: ReportColumnDef[] = [
 ];
 
 // 25. ROOM MOVES & BED TRANSFERS
+export const ROOM_HISTORY_COLUMNS: ReportColumnDef[] = [
+  { key: "index", header: "#", headerAr: "#", type: "index" },
+  { key: "residentName", header: "Employee", headerAr: "الموظف", type: "text" },
+  { key: "employeeId", header: "Staff ID", headerAr: "كود الموظف", type: "id" },
+  {
+    key: "department",
+    header: "Department",
+    headerAr: "القسم",
+    type: "text-short",
+  },
+  {
+    key: "room",
+    header: "Room / Bed",
+    headerAr: "الغرفة / السرير",
+    type: "text-short",
+  },
+  { key: "checkIn", header: "Check-in", headerAr: "الدخول", type: "date" },
+  { key: "checkOut", header: "Check-out", headerAr: "الخروج", type: "date" },
+  { key: "status", header: "Status", headerAr: "الحالة", type: "text-short" },
+  { key: "reason", header: "Reason", headerAr: "السبب", type: "text" },
+  { key: "actionBy", header: "By", headerAr: "بواسطة", type: "text-short" },
+];
+
 export const ROOM_MOVES_COLUMNS: ReportColumnDef[] = [
   { key: "index", header: "#", headerAr: "#", type: "index" },
   {
@@ -1632,8 +1655,13 @@ export const SMART_REPORT_TABS: Record<
   },
   room_moves: {
     columns: ROOM_MOVES_COLUMNS,
-    title: "Room Moves & Bed Transfers",
-    titleAr: "حركات نقل وتغيير الغرف والأسرة",
+    title: "Room & Property Moves",
+    titleAr: "نقل الغرف والفنادق",
+  },
+  room_history: {
+    columns: ROOM_HISTORY_COLUMNS,
+    title: "Room & Bed History",
+    titleAr: "سجل الغرف والأسرة",
   },
   configuration: {
     columns: CONFIGURATION_COLUMNS,

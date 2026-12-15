@@ -4,6 +4,7 @@ import { TableCell } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { roomStatusBadge, getRoomStatusLabel } from "@/pages/housing/utils";
 import type { ReportTableCtx, ReportRowCtx } from "./context";
+import { stayMovementLabel } from "@workspace/report-rows/stay-movement";
 
 export function OccupancyForecastHeader(c: ReportTableCtx) {
   const { ar, H } = c;
@@ -122,6 +123,7 @@ export function AssignmentsHeader(c: ReportTableCtx) {
         H("contractEndDate", ar ? "انتهاء العقد" : "Contract End")}
       {isVis("expectedCheckOutDate") &&
         H("expectedCheckOutDate", ar ? "المغادرة المتوقعة" : "Expected Out")}
+      {isVis("reason") && H("reason", ar ? "السبب" : "Reason")}
       {isVis("email") && H("email", ar ? "البريد الإلكتروني" : "Email")}
       {isVis("emergencyContact") &&
         H("emergencyContact", ar ? "هاتف الطوارئ" : "Emergency Contact")}
@@ -265,6 +267,11 @@ export function AssignmentsCells(c: ReportRowCtx) {
       {isVis("expectedCheckOutDate") && (
         <TableCell className="text-xs">{row.expectedCheckOutDate}</TableCell>
       )}
+      {isVis("reason") && (
+        <TableCell className="text-xs whitespace-pre-wrap min-w-[180px]">
+          {row.reason || "—"}
+        </TableCell>
+      )}
       {isVis("email") && (
         <TableCell className="text-xs font-mono">{row.email}</TableCell>
       )}
@@ -303,7 +310,7 @@ export function AssignmentsCells(c: ReportRowCtx) {
               variant="outline"
               className="bg-blue-50 text-blue-700 border-blue-200 text-xs"
             >
-              {ar ? "تم النقل" : "Transferred"}
+              {stayMovementLabel(row, ar)}
             </Badge>
           ) : (
             <div className="flex flex-wrap items-center gap-1">

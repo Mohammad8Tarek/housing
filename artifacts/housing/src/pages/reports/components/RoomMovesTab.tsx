@@ -206,6 +206,15 @@ export function RoomMovesTab({
         : "-",
       [ar ? "المبنى الجديد" : "New Building"]: r.newBuildingName || "-",
       [ar ? "فئة الغرفة الجديدة" : "New Room Type"]: r.newRoomType || "-",
+      [ar ? "نوع الحركة" : "Move Type"]: String(r.reasonCode || "").startsWith(
+        "CROSS_PROPERTY",
+      )
+        ? ar
+          ? "نقل فندق"
+          : "Property Move"
+        : ar
+          ? "نقل غرفة"
+          : "Room Move",
       [ar ? "كود السبب" : "Reason Code"]: r.reasonCode || "-",
       [ar ? "سبب النقل" : "Move Reason"]: r.moveReason || "-",
       [ar ? "منفذ الحركة (User)" : "Action By"]: r.actionByUsername || "-",
@@ -295,11 +304,11 @@ export function RoomMovesTab({
           <span>
             {c === "CROSS_PROPERTY_OUT"
               ? ar
-                ? "نقل لفندق تاني"
-                : "Moved to another hotel"
+                ? "نقل فندق (خرج)"
+                : "Property Move (out)"
               : ar
-                ? "نقل من فندق تاني"
-                : "Moved from another hotel"}
+                ? "نقل فندق (دخل)"
+                : "Property Move (in)"}
           </span>
         </Badge>
       );
@@ -623,8 +632,8 @@ export function RoomMovesTab({
               <ArrowLeftRight className="w-4 h-4 text-primary" />
               <span>
                 {ar
-                  ? "كشف سجل حركات نقل الغرف (Room Moves Log)"
-                  : "Room Moves & Transfers PMS Manifest"}
+                  ? "سجل نقل الغرف والفنادق (Room / Property Moves)"
+                  : "Room & Property Moves Log"}
               </span>
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -822,8 +831,8 @@ export function RoomMovesTab({
       <ReportPrintStudioModal
         open={isStudioOpen}
         onOpenChange={setIsStudioOpen}
-        title="Room Moves & Transfers Report"
-        titleAr="كشف حركات نقل وتغيير الغرف"
+        title="Room & Property Moves Report"
+        titleAr="تقرير نقل الغرف والفنادق"
         subtitle={
           ar
             ? "سجل تدقيق وإدارة انتقالات الموظفين بين الغرف والأسرة"

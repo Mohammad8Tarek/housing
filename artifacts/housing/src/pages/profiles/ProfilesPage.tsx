@@ -612,7 +612,7 @@ export function ProfilesPage() {
             : e.status === "LEFT"
               ? "تمت المغادرة"
               : e.status === "TRANSFERRED"
-                ? "منقول لفندق آخر"
+                ? "نقل فندق"
                 : "غير مسكّن";
 
         const housingStatusEn = asgn
@@ -624,7 +624,7 @@ export function ProfilesPage() {
             : e.status === "LEFT"
               ? "Checked Out / Left"
               : e.status === "TRANSFERRED"
-                ? "Transferred"
+                ? "Property Move"
                 : "Unassigned";
 
         const roomNum = asgn?.roomNumber || "";
@@ -877,7 +877,7 @@ export function ProfilesPage() {
                   {ar ? "في إجازة" : "On Vacation"}
                 </SelectItem>
                 <SelectItem value="TRANSFERRED">
-                  {ar ? "منقول لفندق آخر" : "Transferred"}
+                  {ar ? "نقل فندق" : "Property Move"}
                 </SelectItem>
               </SelectContent>
             </Select>

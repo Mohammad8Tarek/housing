@@ -1,13 +1,18 @@
 import { Router } from "express";
 import {
+  db,
   withTenant,
   assignmentsTable,
   roomsTable,
   profilesTable,
   buildingsTable,
   floorsTable,
+  roomMovesTable,
+  activityLogsTable,
+  propertiesTable,
 } from "@workspace/db";
-import { eq, and, or, sql, SQL, desc } from "drizzle-orm";
+import { eq, and, or, sql, SQL, desc, inArray } from "drizzle-orm";
+import { stayMovement, stayReasons } from "@workspace/report-rows";
 import {
   ListAssignmentsQueryParams,
   ListAssignmentsResponse,
@@ -15,6 +20,7 @@ import {
 import {
   hasPermission,
   requirePermission,
+  scopeAllowsProperty,
 } from "../../middlewares/permissions.js";
 import { listStaleCheckedInReservations } from "../../lib/stale-reservations.js";
 import { getTenantId } from "../../lib/request-utils.js";
@@ -316,20 +322,73 @@ router.get(
   requirePermission("accommodation", "view"),
   validate({ query: CommonListQuery }),
   async (req, res): Promise<void> => {
-    const propertyId = getTenantId(req);
-    if (!propertyId) {
+    const query = req.query as any;
+    // All Properties mode: every hotel this user may view, merged.
+    const allMode = String(query.propertyId ?? "").toLowerCase() === "all";
+    const propertyId = allMode ? 0 : getTenantId(req);
+    if (!allMode && !propertyId) {
       res.status(400).json({ error: "propertyId is required" });
       return;
     }
 
-    const query = req.query as any;
     const page = Math.max(1, parseInt(query.page || "1"));
     const limit = Math.max(1, parseInt(query.limit || "20"));
     const offset = (page - 1) * limit;
 
-    const conditions: SQL[] = [
-      sql`upper(${assignmentsTable.status}) != 'ACTIVE'`,
-    ];
+    // Room / bed history (Room Log and the report) also wants current stays.
+    const includeActive = query.includeActive === "1";
+    const conditions: SQL[] = includeActive
+      ? []
+      : [sql`upper(${assignmentsTable.status}) != 'ACTIVE'`];
+
+    const posInt = (v: unknown): number | null => {
+      const n = Number(v);
+      return Number.isInteger(n) && n > 0 ? n : null;
+    };
+    const roomIdQ = posInt(query.roomId);
+    if (roomIdQ) conditions.push(eq(assignmentsTable.roomId, roomIdQ));
+    const buildingIdQ = posInt(query.buildingId);
+    if (buildingIdQ) conditions.push(eq(roomsTable.buildingId, buildingIdQ));
+    const profileIdQ = posInt(query.profileId);
+    if (profileIdQ) conditions.push(eq(assignmentsTable.profileId, profileIdQ));
+    // Stays that overlap [from, to] (dates as YYYY-MM-DD).
+    const day = (v: unknown): string | null =>
+      typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+    const fromQ = day(query.from);
+    const toQ = day(query.to);
+    if (toQ) {
+      conditions.push(sql`left(${assignmentsTable.checkInDate}, 10) <= ${toQ}`);
+    }
+    if (fromQ) {
+      conditions.push(
+        sql`left(COALESCE(${assignmentsTable.checkOutDate}, '9999-12-31'), 10) >= ${fromQ}`,
+      );
+    }
+    // Movement type, in the names people use.
+    const propertyMoveNote = sql`(${assignmentsTable.notes} ILIKE '%النقل إلى فندق%' OR ${assignmentsTable.notes} ILIKE '%نقل بين الفنادق%')`;
+    switch (String(query.type ?? "").toUpperCase()) {
+      case "ROOM_MOVE":
+        conditions.push(
+          sql`upper(${assignmentsTable.status}) IN ('TRANSFERRED','MOVED') AND NOT ${propertyMoveNote}`,
+        );
+        break;
+      case "PROPERTY_MOVE":
+        conditions.push(
+          sql`upper(${assignmentsTable.status}) IN ('TRANSFERRED','MOVED') AND ${propertyMoveNote}`,
+        );
+        break;
+      case "CHECKED_OUT":
+        conditions.push(
+          sql`upper(${assignmentsTable.status}) IN ('CHECKED_OUT','ENDED','LEFT','COMPLETED')`,
+        );
+        break;
+      case "ACTIVE":
+        conditions.push(sql`upper(${assignmentsTable.status}) = 'ACTIVE'`);
+        break;
+      case "POLICY_EXCEPTION":
+        conditions.push(eq(assignmentsTable.hasPolicyException, true));
+        break;
+    }
 
     if (query.status && query.status !== "ALL") {
       const s = String(query.status).toUpperCase();
@@ -357,92 +416,159 @@ router.get(
       }
     }
 
-    const result = await withTenant(propertyId, async (tenantDb) => {
-      const baseQuery = tenantDb
-        .select({
-          id: assignmentsTable.id,
-          assignment: assignmentsTable,
-          profileFirstName: profilesTable.firstName,
-          profileLastName: profilesTable.lastName,
-          profileFirstNameAr: profilesTable.firstNameAr,
-          profileLastNameAr: profilesTable.lastNameAr,
-          profileThirdNameAr: profilesTable.thirdNameAr,
-          profileFourthNameAr: profilesTable.fourthNameAr,
-          profileCode: profilesTable.profileId,
-          profileNationalId: profilesTable.nationalId,
-          profileNationality: profilesTable.nationality,
-          profileDepartment: profilesTable.department,
-          profileDepartmentAr: profilesTable.departmentAr,
-          profileJobTitle: profilesTable.jobTitle,
-          profileJobTitleAr: profilesTable.jobTitleAr,
-          profilePhotoUrl: profilesTable.photoUrl,
-          roomNumber: roomsTable.roomNumber,
-          roomType: roomsTable.roomType,
-          buildingId: roomsTable.buildingId,
-          floorId: roomsTable.floorId,
-          buildingName: buildingsTable.name,
-          floorNumber: floorsTable.floorNumber,
-        })
-        .from(assignmentsTable)
-        .leftJoin(
-          profilesTable,
-          eq(assignmentsTable.profileId, profilesTable.id),
-        )
-        .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
-        .leftJoin(buildingsTable, eq(roomsTable.buildingId, buildingsTable.id))
-        .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
-        .where(and(...conditions));
+    const fetchProperty = (pid: number, lim: number, off: number) =>
+      withTenant(pid, async (tenantDb) => {
+        const baseQuery = tenantDb
+          .select({
+            id: assignmentsTable.id,
+            assignment: assignmentsTable,
+            profileFirstName: profilesTable.firstName,
+            profileLastName: profilesTable.lastName,
+            profileFirstNameAr: profilesTable.firstNameAr,
+            profileLastNameAr: profilesTable.lastNameAr,
+            profileThirdNameAr: profilesTable.thirdNameAr,
+            profileFourthNameAr: profilesTable.fourthNameAr,
+            profileCode: profilesTable.profileId,
+            profileNationalId: profilesTable.nationalId,
+            profileNationality: profilesTable.nationality,
+            profileDepartment: profilesTable.department,
+            profileDepartmentAr: profilesTable.departmentAr,
+            profileJobTitle: profilesTable.jobTitle,
+            profileJobTitleAr: profilesTable.jobTitleAr,
+            profilePhotoUrl: profilesTable.photoUrl,
+            roomNumber: roomsTable.roomNumber,
+            roomType: roomsTable.roomType,
+            buildingId: roomsTable.buildingId,
+            floorId: roomsTable.floorId,
+            buildingName: buildingsTable.name,
+            floorNumber: floorsTable.floorNumber,
+          })
+          .from(assignmentsTable)
+          .leftJoin(
+            profilesTable,
+            eq(assignmentsTable.profileId, profilesTable.id),
+          )
+          .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
+          .leftJoin(
+            buildingsTable,
+            eq(roomsTable.buildingId, buildingsTable.id),
+          )
+          .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
+          .where(and(...conditions));
 
-      const countResult = await tenantDb
-        .select({ count: sql<number>`count(*)` })
-        .from(assignmentsTable)
-        .leftJoin(
-          profilesTable,
-          eq(assignmentsTable.profileId, profilesTable.id),
-        )
-        .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
-        .leftJoin(buildingsTable, eq(roomsTable.buildingId, buildingsTable.id))
-        .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
-        .where(and(...conditions));
+        const countResult = await tenantDb
+          .select({ count: sql<number>`count(*)` })
+          .from(assignmentsTable)
+          .leftJoin(
+            profilesTable,
+            eq(assignmentsTable.profileId, profilesTable.id),
+          )
+          .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
+          .leftJoin(
+            buildingsTable,
+            eq(roomsTable.buildingId, buildingsTable.id),
+          )
+          .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
+          .where(and(...conditions));
 
-      const total = Number(countResult[0]?.count || 0);
+        const total = Number(countResult[0]?.count || 0);
 
-      const items = await baseQuery
-        .orderBy(
-          desc(
-            sql`COALESCE(${assignmentsTable.checkOutDate}, ${assignmentsTable.createdAt}::text)`,
-          ),
-        )
-        .limit(limit)
-        .offset(offset);
+        const items = await baseQuery
+          .orderBy(
+            desc(
+              sql`COALESCE(${assignmentsTable.checkOutDate}, ${assignmentsTable.createdAt}::text)`,
+            ),
+          )
+          .limit(lim)
+          .offset(off);
 
-      return {
-        total,
-        data: items.map((i) => ({
-          ...i.assignment,
-          profileFirstName: i.profileFirstName,
-          profileLastName: i.profileLastName,
-          profileFirstNameAr: i.profileFirstNameAr,
-          profileLastNameAr: i.profileLastNameAr,
-          profileThirdNameAr: i.profileThirdNameAr,
-          profileFourthNameAr: i.profileFourthNameAr,
-          profileCode: i.profileCode,
-          profileNationalId: i.profileNationalId,
-          profileNationality: i.profileNationality,
-          profileDepartment: i.profileDepartment,
-          profileDepartmentAr: i.profileDepartmentAr,
-          profileJobTitle: i.profileJobTitle,
-          profileJobTitleAr: i.profileJobTitleAr,
-          profilePhotoUrl: i.profilePhotoUrl,
-          roomNumber: i.roomNumber,
-          roomType: i.roomType,
-          buildingId: i.buildingId,
-          floorId: i.floorId,
-          buildingName: i.buildingName,
-          floorNumber: i.floorNumber,
-        })),
+        return {
+          total,
+          data: items.map((i) => ({
+            ...i.assignment,
+            propertyId: pid,
+            profileFirstName: i.profileFirstName,
+            profileLastName: i.profileLastName,
+            profileFirstNameAr: i.profileFirstNameAr,
+            profileLastNameAr: i.profileLastNameAr,
+            profileThirdNameAr: i.profileThirdNameAr,
+            profileFourthNameAr: i.profileFourthNameAr,
+            profileCode: i.profileCode,
+            profileNationalId: i.profileNationalId,
+            profileNationality: i.profileNationality,
+            profileDepartment: i.profileDepartment,
+            profileDepartmentAr: i.profileDepartmentAr,
+            profileJobTitle: i.profileJobTitle,
+            profileJobTitleAr: i.profileJobTitleAr,
+            profilePhotoUrl: i.profilePhotoUrl,
+            roomNumber: i.roomNumber,
+            roomType: i.roomType,
+            buildingId: i.buildingId,
+            floorId: i.floorId,
+            buildingName: i.buildingName,
+            floorNumber: i.floorNumber,
+          })),
+        };
+      });
+
+    const propertyNames = new Map<number, string>();
+    let result: { total: number; data: any[] };
+    if (allMode) {
+      const user = (req as any).authUser;
+      const isAdmin =
+        user?.isSystemAdmin ||
+        user?.roles?.includes("super_admin") ||
+        user?.roles?.includes("system_admin");
+      const myIds: number[] = (
+        Array.isArray(user?.propertyIds) && user.propertyIds.length
+          ? user.propertyIds
+          : user?.propertyId
+            ? [user.propertyId]
+            : []
+      ).map(Number);
+      const props = (
+        await db
+          .select({
+            id: propertiesTable.id,
+            name: propertiesTable.name,
+            displayName: propertiesTable.displayName,
+          })
+          .from(propertiesTable)
+      ).filter(
+        (p) =>
+          (isAdmin || myIds.includes(p.id)) &&
+          (!user || scopeAllowsProperty(user, "accommodation", "view", p.id)),
+      );
+      for (const p of props) propertyNames.set(p.id, p.displayName || p.name);
+      // Each hotel gives its newest rows up to this page; merged and cut here.
+      const want = Math.min(offset + limit, 5000);
+      // One hotel at a time, so tenant connections aren't held all at once.
+      const parts: { total: number; data: any[] }[] = [];
+      for (const p of props) {
+        parts.push(
+          await fetchProperty(p.id, want, 0).catch(() => ({
+            total: 0,
+            data: [],
+          })),
+        );
+      }
+      const sortKey = (r: any) =>
+        String(
+          r.checkOutDate ??
+            (r.createdAt instanceof Date
+              ? r.createdAt.toISOString()
+              : (r.createdAt ?? "")),
+        );
+      const merged = parts
+        .flatMap((x) => x.data)
+        .sort((x, y) => sortKey(y).localeCompare(sortKey(x)));
+      result = {
+        total: parts.reduce((n, x) => n + x.total, 0),
+        data: merged.slice(offset, offset + limit),
       };
-    });
+    } else {
+      result = await fetchProperty(propertyId, limit, offset);
+    }
 
     // Resilient fallback: Enrich any history record whose profile data is missing locally
     // Cache lookups for this request so each profile id is searched across
@@ -481,8 +607,32 @@ router.get(
       }
     }
 
+    // Who did it and why: the room-move record for moved stays, and the
+    // activity log for the check-in and check-out.
+    const extra = new Map<string, Record<string, unknown>>();
+    const byProperty = new Map<number, any[]>();
+    for (const r of result.data) {
+      const pid = Number(r.propertyId);
+      byProperty.set(pid, [...(byProperty.get(pid) ?? []), r]);
+    }
+    for (const [pid, rows] of byProperty) {
+      const m = await historyMovesAndActors(pid, rows);
+      for (const [id, x] of m) extra.set(`${pid}:${id}`, x);
+    }
+
     res.json({
-      data: result.data.map((a) => fmtAssignment({ ...a, propertyId })),
+      data: result.data.map((a: any) => {
+        const x = extra.get(`${a.propertyId}:${a.id}`) ?? {};
+        const row = { ...a, ...x };
+        return fmtAssignment({
+          ...row,
+          propertyId: a.propertyId,
+          propertyName: propertyNames.get(Number(a.propertyId)) ?? null,
+          movementType: stayMovement(row),
+          reasonText: stayReasons(row, true),
+          reasonTextEn: stayReasons(row, false),
+        });
+      }),
       pagination: {
         total: result.total,
         page,
@@ -491,6 +641,106 @@ router.get(
     });
   },
 );
+
+/**
+ * For a page of history rows: the matching room-move record (reason, reason
+ * code, who moved them) and who checked them in and out (activity log).
+ */
+async function historyMovesAndActors(
+  propertyId: number,
+  rows: any[],
+): Promise<Map<number, Record<string, unknown>>> {
+  const out = new Map<number, Record<string, unknown>>();
+  if (rows.length === 0) return out;
+  const ids = rows.map((r) => Number(r.id));
+  const profileIds = [...new Set(rows.map((r) => Number(r.profileId)))];
+  try {
+    const [moves, logs] = await Promise.all([
+      db
+        .select({
+          assignmentId: roomMovesTable.assignmentId,
+          profileId: roomMovesTable.profileId,
+          oldRoomId: roomMovesTable.oldRoomId,
+          newRoomNumber: roomMovesTable.newRoomNumber,
+          newBuildingName: roomMovesTable.newBuildingName,
+          moveReason: roomMovesTable.moveReason,
+          reasonCode: roomMovesTable.reasonCode,
+          actionByUsername: roomMovesTable.actionByUsername,
+          createdAt: roomMovesTable.createdAt,
+        })
+        .from(roomMovesTable)
+        .where(
+          and(
+            eq(roomMovesTable.propertyId, propertyId),
+            inArray(roomMovesTable.profileId, profileIds),
+          ),
+        ),
+      db
+        .select({
+          entityId: activityLogsTable.entityId,
+          actionType: activityLogsTable.actionType,
+          username: activityLogsTable.username,
+          timestamp: activityLogsTable.timestamp,
+        })
+        .from(activityLogsTable)
+        .where(
+          and(
+            eq(activityLogsTable.propertyId, propertyId),
+            eq(activityLogsTable.entityType, "assignment"),
+            inArray(activityLogsTable.entityId, ids),
+          ),
+        ),
+    ]);
+    for (const r of rows) {
+      const x: Record<string, unknown> = {};
+      const status = String(r.status ?? "").toUpperCase();
+      if (status === "TRANSFERRED" || status === "MOVED") {
+        // The move out of this room closest to when this stay ended.
+        const ended = Date.parse(r.checkOutDate ?? "") || 0;
+        const fromThisRoom = moves.filter(
+          (m) =>
+            Number(m.profileId) === Number(r.profileId) &&
+            (m.oldRoomId == null || Number(m.oldRoomId) === Number(r.roomId)) &&
+            m.reasonCode !== "CROSS_PROPERTY_IN",
+        );
+        let best: (typeof moves)[number] | null = null;
+        let bestGap = Infinity;
+        for (const m of fromThisRoom) {
+          const gap = Math.abs(new Date(m.createdAt).getTime() - ended);
+          if (gap < bestGap) {
+            best = m;
+            bestGap = gap;
+          }
+        }
+        // Only trust a record from about the same time (a day either way).
+        if (best && (!ended || bestGap <= 86_400_000)) {
+          x.moveReason = best.moveReason;
+          x.moveReasonCode = best.reasonCode;
+          x.movedBy = best.actionByUsername;
+          x.movedTo = [best.newBuildingName, best.newRoomNumber]
+            .filter(Boolean)
+            .join(" - ");
+        }
+      }
+      const mine = logs
+        .filter((l) => Number(l.entityId) === Number(r.id))
+        .sort(
+          (a, b) =>
+            new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+        );
+      const checkIn = mine.find((l) => l.actionType === "CREATE") ?? mine[0];
+      const checkOut = [...mine]
+        .reverse()
+        .find((l) => l.actionType === "CHECKOUT");
+      if (checkIn) x.checkedInBy = checkIn.username;
+      if (checkOut) x.checkedOutBy = checkOut.username;
+      out.set(Number(r.id), x);
+    }
+  } catch {
+    // History still loads without the extra columns.
+  }
+  return out;
+}
 
 // ─── GET /assignments ─────────────────────────────────────────────────────
 router.get(

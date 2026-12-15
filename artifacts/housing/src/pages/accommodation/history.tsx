@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect } from "react";
+import { stayMovementLabel } from "@workspace/report-rows/stay-movement";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useListProfiles,
@@ -77,9 +78,10 @@ const statusBadge = (status: string) => {
   return map[status] ?? "bg-gray-100 text-gray-600";
 };
 
-const formatStatus = (status: string, ar: boolean) => {
+const formatStatus = (status: string, ar: boolean, row?: any) => {
   if (status === "CHECKED_OUT") return ar ? "مغادرة" : "Checked Out";
-  if (status === "TRANSFERRED") return ar ? "منقول" : "Transferred";
+  if (status === "TRANSFERRED")
+    return stayMovementLabel({ status, notes: row?.notes }, ar);
   if (status === "ENDED") return ar ? "منتهي" : "Ended";
   if (status === "CANCELLED") return ar ? "ملغي" : "Cancelled";
   return status;
@@ -381,7 +383,7 @@ export default function HistoryPage() {
         "Check-out": formatDate(checkOutDate, ""),
         Days: daysStayed ?? "",
         Notes: a.notes ?? "",
-        Status: formatStatus(a.status, ar),
+        Status: formatStatus(a.status, ar, a),
       };
     });
     exportExcelUtil("Housing_History", rows, {
@@ -453,7 +455,7 @@ export default function HistoryPage() {
       checkIn: formatDate(a.checkInDate),
       checkOut: formatDate(checkOutDate),
       days: daysStayed !== null ? daysStayed : "—",
-      status: formatStatus(a.status, ar),
+      status: formatStatus(a.status, ar, a),
     };
   };
 
@@ -574,14 +576,14 @@ export default function HistoryPage() {
       color: "amber",
     },
     {
-      label: "Transferred",
-      labelAr: "منقولون",
+      label: "Room / Property Moves",
+      labelAr: "نقل غرفة / فندق",
       value: (
         studioRows.filter(
           (r) =>
             r.status &&
-            (r.status.includes("منقول") ||
-              r.status.toLowerCase().includes("transfer")),
+            (r.status.includes("نقل") ||
+              r.status.toLowerCase().includes("move")),
         ).length || 0
       ).toLocaleString(),
       color: "emerald",
@@ -804,7 +806,7 @@ export default function HistoryPage() {
               {ar ? "تمت المغادرة (Checked Out)" : "Checked Out"}
             </SelectItem>
             <SelectItem value="TRANSFERRED">
-              {ar ? "تم النقل (Transferred)" : "Transferred"}
+              {ar ? "نقل غرفة / فندق" : "Room / Property Move"}
             </SelectItem>
             <SelectItem value="ENDED">
               {ar ? "منتهي (Ended)" : "Ended"}
@@ -1053,7 +1055,7 @@ export default function HistoryPage() {
                         <span
                           className={`px-2 py-0.5 rounded-full text-xs font-semibold ${statusBadge(a.status)}`}
                         >
-                          {formatStatus(a.status, ar)}
+                          {formatStatus(a.status, ar, a)}
                         </span>
                       </TableCell>
                     )}

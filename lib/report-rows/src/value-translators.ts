@@ -48,7 +48,8 @@ export function translateProfileStatus(val: string, ar: boolean): string {
   if (s === "VACATION") return "في إجازة";
   if (s === "UNASSIGNED") return "غير مسكن";
   if (s === "LEFT" || s === "CHECKED_OUT") return "غادر السكن";
-  if (s === "TRANSFERRED") return "منقول";
+  // A profile marked TRANSFERRED was moved to another hotel.
+  if (s === "TRANSFERRED") return "نقل فندق";
   if (s === "SUSPENDED") return "موقوف";
   return val;
 }

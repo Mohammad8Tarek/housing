@@ -257,7 +257,11 @@ export function ReportFilters({
             label: "Checked-Out / Past",
             labelAr: "سجل المغادرين",
           },
-          { value: "TRANSFERRED", label: "Transferred", labelAr: "تم النقل" },
+          {
+            value: "TRANSFERRED",
+            label: "Room / Property Move",
+            labelAr: "نقل غرفة / فندق",
+          },
           {
             value: "ALL_HISTORY",
             label: "All (Including History)",

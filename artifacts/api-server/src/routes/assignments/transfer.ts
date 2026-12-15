@@ -498,6 +498,8 @@ router.post(
         notes: assignment.notes
           ? `${assignment.notes} | تم النقل إلى الغرفة ${newRoom.roomNumber}`
           : `تم النقل إلى الغرفة ${newRoom.roomNumber}`,
+        // The reason for the move, shown in the room log and reports.
+        checkOutReason: parsed.data.transferReason || null,
         status: "TRANSFERRED",
       });
 

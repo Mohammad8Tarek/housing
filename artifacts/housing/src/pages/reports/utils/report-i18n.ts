@@ -178,6 +178,11 @@ export const REPORT_TAB_CONFIG: Record<
     showSignatures: false,
     orientation: "landscape",
   },
+  room_history: {
+    showKpis: false,
+    showSignatures: false,
+    orientation: "landscape",
+  },
 };
 
 // ----------------------------------------------------------------------------
@@ -212,6 +217,7 @@ export const REPORT_OPERA_CODES: Record<string, string> = {
   policy_exceptions: "policy_audit",
   housing_ratings: "housing_pulse",
   room_moves: "room_move_log",
+  room_history: "room_bed_history",
 };
 
 // ----------------------------------------------------------------------------

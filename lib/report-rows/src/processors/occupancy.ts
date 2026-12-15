@@ -10,6 +10,7 @@ import { formatNationality } from "../countries";
 import { translateRoomType } from "../value-translators";
 import type { ReportProcessorContext } from "./context";
 import { matchesRoomType, matchesGender } from "./context";
+import { stayReasons } from "../stay-movement";
 
 // OPERA PMS: 7/14/30-DAY OCCUPANCY & AVAILABILITY FORECAST (توقعات الإشغال المستقبلية)
 export function processOccupancyForecast(ctx: ReportProcessorContext): any[] {
@@ -273,6 +274,9 @@ export function processAssignments(ctx: ReportProcessorContext): any[] {
             : "—",
         checkOutDate: formatDate(a.checkOutDate, "—"),
         status: effectiveStatus,
+        // Tells a Room Move from a Property Move, and the recorded reasons.
+        notes: a.notes || "",
+        reason: stayReasons(a, ar) || "—",
         gender: emp.gender || "—",
         dateOfBirth: formatDate(emp.dateOfBirth, "—"),
         address: emp.address || "—",
