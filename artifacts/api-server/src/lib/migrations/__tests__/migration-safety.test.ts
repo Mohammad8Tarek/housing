@@ -75,3 +75,63 @@ describe("public MIGRATIONS — deploy safety", () => {
     }
   });
 });
+
+// The startup migrations also run on other installations with their own
+// data, so a migration that changes rows must be guarded and recoverable.
+describe("data-changing startup migrations — safe on any installation", () => {
+  const all = [...MIGRATIONS, ...TENANT_MIGRATIONS];
+  const byName = (name: string) => all.find((m) => m.name === name);
+
+  it("no migration targets one installation's records by a hard-coded id", () => {
+    for (const m of all) {
+      expect(
+        /profile_id\s*=\s*'\d+'/i.test(q(m)),
+        `"${m.name}" changes a specific employee's rows`,
+      ).toBe(false);
+    }
+  });
+
+  it("every DELETE keeps a copy of the rows it removes", () => {
+    for (const m of all) {
+      const sql = q(m);
+      if (/\bDELETE FROM\b/i.test(sql)) {
+        expect(
+          /INSERT INTO\s+\S*_backup\b/i.test(sql),
+          `"${m.name}" deletes rows without backing them up`,
+        ).toBe(true);
+        expect(
+          sql.search(/INSERT INTO\s+\S*_backup\b/i) <
+            sql.search(/\bDELETE FROM\b/i),
+          `"${m.name}" must back up before it deletes`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("portal-account dedup only acts when duplicates exist and keeps the used account", () => {
+    const sql = q(byName("profile_portal_accounts.dedup_keep_latest")!);
+    expect(sql).toMatch(
+      /IF EXISTS \(\s*SELECT 1 FROM profile_portal_accounts\s+GROUP BY profile_id HAVING count\(\*\) > 1/i,
+    );
+    expect(sql).toMatch(/last_login_at/);
+    expect(sql).toMatch(/profile_portal_accounts_dedup_backup/);
+  });
+
+  it("the duplicate-stay hotfix for one employee no longer changes data", () => {
+    expect(q(byName("fix.duplicate_assignment_10575")!).trim()).toBe(
+      "SELECT 1",
+    );
+  });
+
+  it("the WhatsApp welcome-message rewrite runs once and backs up what it replaces", () => {
+    const sql = q(
+      byName("property_whatsapp_configs.portal_login_instructions")!,
+    );
+    expect(sql).toMatch(/FROM public\.data_migrations_applied/);
+    expect(sql).toMatch(/INSERT INTO public\.data_migrations_applied/);
+    expect(sql).toMatch(/whatsapp_welcome_template_backup/);
+    expect(sql.indexOf("whatsapp_welcome_template_backup")).toBeLessThan(
+      sql.indexOf("UPDATE public.property_whatsapp_configs"),
+    );
+  });
+});
