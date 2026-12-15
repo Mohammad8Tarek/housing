@@ -9,6 +9,24 @@ import { CommonListQuery, JobIdParams } from "../validation/schemas.js";
 
 const router = Router();
 
+/**
+ * A job is visible to the user who queued it and to system admins only. A job
+ * with no recorded owner is visible to system admins only (no longer to
+ * everyone).
+ */
+export function canAccessJob(
+  req: { session?: unknown; authUser?: unknown },
+  jobData: { userId?: unknown } | undefined,
+): boolean {
+  const session = (req.session ?? {}) as Record<string, unknown>;
+  const authUser = (req.authUser ?? {}) as Record<string, unknown>;
+  if (authUser["isSystemAdmin"] === true || session["isSystemAdmin"] === true)
+    return true;
+  const owner = Number(jobData?.userId);
+  const me = Number(session["userId"]);
+  return Number.isFinite(owner) && owner > 0 && owner === me;
+}
+
 // All job routes require authentication
 router.use(requireAuth);
 
@@ -79,14 +97,7 @@ router.get(
       });
     }
 
-    const sessionUser = req.session as any;
-    const isOwner = job.data?.userId
-      ? job.data.userId === sessionUser?.userId
-      : true;
-    const isSuperAdmin =
-      sessionUser?.isSystemAdmin || sessionUser?.userRole === "super_admin";
-
-    if (!isOwner && !isSuperAdmin) {
+    if (!canAccessJob(req, job.data)) {
       return res.status(403).json({
         success: false,
         message: "Access denied. You can only access your own export jobs",
@@ -143,14 +154,7 @@ router.get(
       });
     }
 
-    const sessionUser = req.session as any;
-    const isOwner = job.data?.userId
-      ? job.data.userId === sessionUser?.userId
-      : true;
-    const isSuperAdmin =
-      sessionUser?.isSystemAdmin || sessionUser?.userRole === "super_admin";
-
-    if (!isOwner && !isSuperAdmin) {
+    if (!canAccessJob(req, job.data)) {
       return res.status(403).json({
         success: false,
         message: "Access denied. You can only download your own export jobs",

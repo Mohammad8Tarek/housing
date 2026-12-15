@@ -159,21 +159,16 @@ export async function warmupPool(count = 5): Promise<void> {
 }
 
 // ─── Graceful Shutdown ─────────────────────────────────────────────────────
-async function shutdownPool(signal: string): Promise<void> {
-  console.info(`[DB Pool] ${signal} — draining pool...`);
-  try {
-    await pool.end();
-    console.info("[DB Pool] Pool drained.");
-  } catch (err) {
-    console.error("[DB Pool] Error draining pool:", err);
-  }
-}
+// The API server ends the pool itself, after the HTTP server has finished its
+// in-flight requests (see artifacts/api-server/src/index.ts). No signal
+// handlers here: ending the pool on SIGTERM from this module raced with that
+// graceful shutdown and ended the pool twice.
+let poolEnded: Promise<void> | null = null;
 
-// Only register once
-if (!(globalThis as any).__sunrise_pool_shutdown_registered__) {
-  (globalThis as any).__sunrise_pool_shutdown_registered__ = true;
-  process.once("SIGTERM", () => shutdownPool("SIGTERM"));
-  process.once("SIGINT", () => shutdownPool("SIGINT"));
+/** End the pool once; later calls wait for the same end. */
+export function endPool(): Promise<void> {
+  if (!poolEnded) poolEnded = pool.end();
+  return poolEnded;
 }
 
 // ─── Multi-Tenant Manager ──────────────────────────────────────────────────
