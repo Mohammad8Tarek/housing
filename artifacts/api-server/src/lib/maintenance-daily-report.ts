@@ -15,6 +15,7 @@ import {
 } from "./email-service.js";
 import { ticketNumber, ticketSla } from "./maintenance-tickets.js";
 import { logger } from "./logger.js";
+import { runExclusive } from "./cron-lock.js";
 import { loadServiceCatalogue } from "./maintenance-services.js";
 
 export const REPORT_TIME_ZONE = "Africa/Cairo";
@@ -571,57 +572,63 @@ export async function sendDailyReport(
  * so the admin picks the time and a missed run still goes out the same day.
  */
 export function initMaintenanceReportCron(): void {
+  // One instance per tick: the "sent today" stamp below is read and then
+  // written, so two instances could otherwise both send.
   cron.schedule(
     "*/5 * * * *",
-    async () => {
-      const now = new Date();
-      const today = cairoToday(now);
-      const props = await db
-        .select({ id: propertiesTable.id })
-        .from(propertiesTable);
-      for (const p of props) {
-        try {
-          const s: any = await withTenant(p.id, async (tenantDb) => {
-            const [row] = await tenantDb.select().from(settingsTable).limit(1);
-            return row;
-          });
-          if (!s?.maintenanceReportEnabled) continue;
-          if (
-            !reportDueNow(
-              {
-                hour: s.maintenanceReportHour ?? 22,
-                minute: s.maintenanceReportMinute ?? 0,
-                lastSent: s.maintenanceReportLastSent,
-              },
-              now,
+    () =>
+      runExclusive("maintenance-daily-report", async () => {
+        const now = new Date();
+        const today = cairoToday(now);
+        const props = await db
+          .select({ id: propertiesTable.id })
+          .from(propertiesTable);
+        for (const p of props) {
+          try {
+            const s: any = await withTenant(p.id, async (tenantDb) => {
+              const [row] = await tenantDb
+                .select()
+                .from(settingsTable)
+                .limit(1);
+              return row;
+            });
+            if (!s?.maintenanceReportEnabled) continue;
+            if (
+              !reportDueNow(
+                {
+                  hour: s.maintenanceReportHour ?? 22,
+                  minute: s.maintenanceReportMinute ?? 0,
+                  lastSent: s.maintenanceReportLastSent,
+                },
+                now,
+              )
             )
-          )
-            continue;
-          // Stamp first so a slow send can't double-fire on the next tick.
-          await withTenant(p.id, (tenantDb) =>
-            tenantDb
-              .update(settingsTable)
-              .set({ maintenanceReportLastSent: today } as any),
-          );
-          const r = await sendDailyReport(p.id, today);
-          logger.info(
-            {
-              propertyId: p.id,
-              date: today,
-              sent: r.sent,
-              reason: r.reason,
-              tickets: r.tickets,
-            },
-            "maintenance daily report",
-          );
-        } catch (err: any) {
-          logger.error(
-            { propertyId: p.id, err: err?.message },
-            "maintenance daily report failed",
-          );
+              continue;
+            // Stamp first so a slow send can't double-fire on the next tick.
+            await withTenant(p.id, (tenantDb) =>
+              tenantDb
+                .update(settingsTable)
+                .set({ maintenanceReportLastSent: today } as any),
+            );
+            const r = await sendDailyReport(p.id, today);
+            logger.info(
+              {
+                propertyId: p.id,
+                date: today,
+                sent: r.sent,
+                reason: r.reason,
+                tickets: r.tickets,
+              },
+              "maintenance daily report",
+            );
+          } catch (err: any) {
+            logger.error(
+              { propertyId: p.id, err: err?.message },
+              "maintenance daily report failed",
+            );
+          }
         }
-      }
-    },
+      }),
     { timezone: REPORT_TIME_ZONE },
   );
   logger.info(

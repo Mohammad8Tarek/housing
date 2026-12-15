@@ -17,6 +17,7 @@ import { logActivity } from "./activity-logger.js";
 import { broadcastToProperty } from "./websocket.js";
 import { logger } from "./logger.js";
 import { REPORT_TIME_ZONE } from "./maintenance-daily-report.js";
+import { runExclusive } from "./cron-lock.js";
 
 const OPEN_STATUSES = ["open", "pending", "in_progress"];
 export const MAX_ESCALATION_LEVEL = 2;
@@ -175,31 +176,32 @@ export async function runEscalationForProperty(
 export function initMaintenanceEscalationCron(): void {
   cron.schedule(
     "*/15 * * * *",
-    async () => {
-      const now = new Date();
-      let props: { id: number }[] = [];
-      try {
-        props = await db
-          .select({ id: propertiesTable.id })
-          .from(propertiesTable);
-      } catch (err: any) {
-        logger.error(
-          { err: err?.message },
-          "maintenance escalation: cannot list properties",
-        );
-        return;
-      }
-      for (const p of props) {
+    () =>
+      runExclusive("maintenance-escalation", async () => {
+        const now = new Date();
+        let props: { id: number }[] = [];
         try {
-          await runEscalationForProperty(p.id, now);
+          props = await db
+            .select({ id: propertiesTable.id })
+            .from(propertiesTable);
         } catch (err: any) {
           logger.error(
-            { propertyId: p.id, err: err?.message },
-            "maintenance escalation failed",
+            { err: err?.message },
+            "maintenance escalation: cannot list properties",
           );
+          return;
         }
-      }
-    },
+        for (const p of props) {
+          try {
+            await runEscalationForProperty(p.id, now);
+          } catch (err: any) {
+            logger.error(
+              { propertyId: p.id, err: err?.message },
+              "maintenance escalation failed",
+            );
+          }
+        }
+      }),
     { timezone: REPORT_TIME_ZONE },
   );
   logger.info("Maintenance auto-escalation dispatcher active (every 15 min)");
