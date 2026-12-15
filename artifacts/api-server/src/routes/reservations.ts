@@ -47,6 +47,10 @@ import {
   sendReservationConfirmationWhatsApp,
 } from "../lib/whatsapp-engine.js";
 import { findReservationAcrossAllProperties } from "../lib/cross-property-service.js";
+import {
+  findActiveStayInOtherProperty,
+  stayElsewhereRefusal,
+} from "../lib/stay-elsewhere.js";
 import { buildReservationSearchConditions } from "../lib/search-helper.js";
 import { validate } from "../middlewares/validate.js";
 import {
@@ -999,6 +1003,38 @@ router.post(
       }
 
       if (!assertResvPropertyAccess(req, res, propertyId)) return;
+
+      // One hotel at a time: someone still housed in another property is
+      // checked out there first (checked before the locks below).
+      {
+        const keys = await withTenant(propertyId, async (tenantDb) => {
+          const [r] = await tenantDb
+            .select()
+            .from(reservationsTable)
+            .where(eq(reservationsTable.id, resId))
+            .limit(1);
+          const code = String((r as any)?.profileCode ?? "").trim();
+          const [p] = code
+            ? await tenantDb
+                .select({ nationalId: profilesTable.nationalId })
+                .from(profilesTable)
+                .where(eq(profilesTable.profileId, code))
+                .limit(1)
+            : [];
+          return {
+            staffCode: code || null,
+            nationalId: p?.nationalId || r?.guestIdCardNumber || null,
+          };
+        });
+        const stayElsewhere = await findActiveStayInOtherProperty(
+          propertyId,
+          keys,
+        );
+        if (stayElsewhere) {
+          res.status(409).json(stayElsewhereRefusal(stayElsewhere));
+          return;
+        }
+      }
 
       const result = await withTenant(propertyId, async (tenantDb) => {
         // Locked: a double-submitted check-in waits here and then sees the
