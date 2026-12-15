@@ -46,6 +46,7 @@ import {
   AlertCircle,
   Sparkles,
   Languages,
+  Loader2,
 } from "lucide-react";
 import {
   transliterateToken,
@@ -88,10 +89,19 @@ import {
   propertyDisplayName,
   scrollToFirstError,
 } from "../profile-form-helpers";
+import {
+  hrChanges,
+  type HrChange,
+  type HrCurrentValues,
+  type HrFormFields,
+} from "../hr-diff";
+import { HrChangesDialog } from "./HrChangesDialog";
 
 type EditErrors = Partial<
   Record<keyof EditEmpForm | "hireDate", string | undefined>
 >;
+
+const NO_HR_CHANGES: HrChange[] = [];
 
 /** Stored date as the "YYYY-MM-DD" the date picker takes. */
 function toIsoDay(v: unknown): string {
@@ -469,6 +479,97 @@ export function EditProfileDialog({
     reader.readAsDataURL(file);
   };
 
+  // "Fetch from HR": what HR has that differs from the form is listed first,
+  // and only the rows left ticked are copied into the form (saved on Save).
+  const [isLookingUpHr, setIsLookingUpHr] = useState(false);
+  const [hrPending, setHrPending] = useState<HrChange[] | null>(null);
+
+  const handleLookupFromHr = async () => {
+    const code = form.profileId?.trim();
+    if (!code) {
+      toast.error(
+        ar ? "اكتب كود الموظف الأول" : "Enter the employee clock number first",
+      );
+      return;
+    }
+    setIsLookingUpHr(true);
+    try {
+      const resp = await fetch(
+        `/api/hr-sync/esign/lookup?clockNo=${encodeURIComponent(code)}&propertyId=${effectivePropertyId}`,
+        { credentials: "include" },
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || "Failed to fetch from HR");
+      if (data.notFound || !data.employee) {
+        toast.warning(
+          ar
+            ? `مفيش موظف بالكود (${code}) في الـ HR`
+            : `No employee found with code (${code}) in HR`,
+        );
+        return;
+      }
+      const current: HrCurrentValues = { ...form, hireDate };
+      const changes = hrChanges(current, data.employee, {
+        departments,
+        jobTitles: allJobTitles,
+      });
+      if (changes.length === 0) {
+        toast.success(
+          ar
+            ? "البيانات هنا مطابقة للـ HR، مفيش حاجة تتغير"
+            : "This profile already matches HR",
+        );
+        return;
+      }
+      setHrPending(changes);
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          (ar
+            ? "فشل جلب بيانات الموظف من الـ HR"
+            : "Failed to fetch employee from HR"),
+      );
+    } finally {
+      setIsLookingUpHr(false);
+    }
+  };
+
+  const applyHrChanges = (picked: HrChange[]) => {
+    const patch: Partial<HrFormFields> = Object.assign(
+      {},
+      ...picked.map((c) => c.patch),
+    );
+    const { hireDate: newHire, ...formPatch } = patch;
+    if (newHire) setHireDate(newHire);
+    setForm((p) => ({ ...p, ...formPatch }));
+    const join = (a: (string | undefined)[]) => a.filter(Boolean).join(" ");
+    if (patch.firstName !== undefined)
+      setFullEnglishInput(
+        join([
+          patch.firstName,
+          patch.lastName,
+          patch.thirdName,
+          patch.fourthName,
+        ]),
+      );
+    if (patch.firstNameAr !== undefined)
+      setFullArabicInput(
+        join([
+          patch.firstNameAr,
+          patch.lastNameAr,
+          patch.thirdNameAr,
+          patch.fourthNameAr,
+        ]),
+      );
+    setErrors({});
+    setHrPending(null);
+    toast.success(
+      ar
+        ? `اتحطت ${picked.length} خانة من الـ HR. دوس حفظ عشان تتسجل.`
+        : `${picked.length} field(s) filled from HR. Press Save to keep them.`,
+    );
+  };
+
   const { duplicates, hasDuplicates } = useCheckDuplicates({
     profileId: form.profileId,
     nationalId: form.nationalId,
@@ -832,23 +933,46 @@ export function EditProfileDialog({
                   }
                   invalid={!!(duplicates.profileId || errors.profileId)}
                 >
-                  <Input
-                    value={form.profileId}
-                    onChange={(e) => set("profileId", e.target.value)}
-                    maxLength={30}
-                    placeholder={
-                      ar
-                        ? "مثال: EMP-001 أو رقم البصمة..."
-                        : "e.g. EMP-001, Clock No..."
-                    }
-                    className={`h-9 font-mono font-semibold ${
-                      duplicates.profileId
-                        ? "border-destructive focus-visible:ring-destructive bg-destructive/5"
-                        : errors.profileId
-                          ? "border-destructive"
-                          : ""
-                    }`}
-                  />
+                  <div className="flex gap-2">
+                    <Input
+                      value={form.profileId}
+                      onChange={(e) => set("profileId", e.target.value)}
+                      maxLength={30}
+                      placeholder={
+                        ar
+                          ? "مثال: EMP-001 أو رقم البصمة..."
+                          : "e.g. EMP-001, Clock No..."
+                      }
+                      className={`h-9 font-mono font-semibold ${
+                        duplicates.profileId
+                          ? "border-destructive focus-visible:ring-destructive bg-destructive/5"
+                          : errors.profileId
+                            ? "border-destructive"
+                            : ""
+                      }`}
+                    />
+                    {form.employmentType !== "THIRD_PARTY" && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={handleLookupFromHr}
+                        disabled={isLookingUpHr || !form.profileId?.trim()}
+                        className="shrink-0 gap-1.5 h-9 px-3 text-xs bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20"
+                        title={
+                          ar
+                            ? "جلب بيانات الموظف من الـ HR ومراجعة اللي هيتغير"
+                            : "Fetch employee details from HR and review the changes"
+                        }
+                      >
+                        {isLookingUpHr ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                        )}
+                        <span>{ar ? "جلب من الـ HR" : "Fetch HR"}</span>
+                      </Button>
+                    )}
+                  </div>
                   {duplicates.profileId ? (
                     <div className="flex items-center gap-1.5 text-xs text-destructive font-medium mt-1 animate-in fade-in slide-in-from-top-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -1598,6 +1722,14 @@ export function EditProfileDialog({
           </form>
         </DialogContent>
       </Dialog>
+
+      <HrChangesDialog
+        open={!!hrPending}
+        ar={ar}
+        changes={hrPending ?? NO_HR_CHANGES}
+        onApply={applyHrChanges}
+        onCancel={() => setHrPending(null)}
+      />
 
       <DiscardChangesDialog
         open={confirmClose}
