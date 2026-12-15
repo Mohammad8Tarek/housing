@@ -442,37 +442,20 @@ router.post(
               roomData.currentOccupancy ?? 0,
               activeInRoom.length,
             );
-            const authUser = (req as any).authUser || (req as any).user;
-            const sInfo = su(req);
-            const userRole = (
-              authUser?.roles?.[0] ||
-              sInfo.userRole ||
-              ""
-            ).toLowerCase();
-            const userPerms: string[] = Array.isArray(authUser?.permissions)
-              ? authUser.permissions
-              : [];
+            // By permission only, not by role name.
+            const authUser = (req as any).authUser;
             const hasOverridePerm =
-              [
-                "super_admin",
-                "system_admin",
-                "admin",
-                "housing_manager",
-                "manager",
-              ].includes(userRole) ||
-              userPerms.includes("reservations.override_single_occupancy") ||
-              userPerms.includes("accommodation.override_single_occupancy") ||
-              (authUser &&
-                (hasPermission(
+              !!authUser &&
+              (hasPermission(
+                authUser,
+                "reservations",
+                "override_single_occupancy",
+              ) ||
+                hasPermission(
                   authUser,
-                  "reservations",
+                  "accommodation",
                   "override_single_occupancy",
-                ) ||
-                  hasPermission(
-                    authUser,
-                    "accommodation",
-                    "override_single_occupancy",
-                  )));
+                ));
 
             if (effOcc === 1 && !hasOverridePerm) {
               return {

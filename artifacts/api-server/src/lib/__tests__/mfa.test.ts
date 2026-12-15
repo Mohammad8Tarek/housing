@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import {
   base32Decode,
   base32Encode,
@@ -6,6 +7,7 @@ import {
   encryptSecret,
   hashRecoveryCode,
   hotp,
+  isLegacySecret,
   matchRecoveryCode,
   newRecoveryCodes,
   newSecret,
@@ -48,6 +50,31 @@ describe("secrets and recovery codes", () => {
     expect(a).not.toContain("JBSWY3DP");
     expect(a).not.toBe(encryptSecret("JBSWY3DPEHPK3PXP"));
     expect(decryptSecret(a)).toBe("JBSWY3DPEHPK3PXP");
+  });
+  it("saves new secrets in the v2 format", () => {
+    const a = encryptSecret("JBSWY3DPEHPK3PXP");
+    expect(a.startsWith("v2.")).toBe(true);
+    expect(isLegacySecret(a)).toBe(false);
+  });
+  it("still decrypts secrets saved in the older format", () => {
+    // The pre-v2 format, as encryptSecret wrote it: key = SHA-256 of
+    // "mfa:" + the key material, parts iv.tag.ciphertext in base64.
+    const material =
+      process.env["MFA_ENC_KEY"] ||
+      process.env["SESSION_SECRET"] ||
+      "sunrise-dev-mfa-key-local-only";
+    const key = createHash("sha256").update(`mfa:${material}`).digest();
+    const iv = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", key, iv);
+    const enc = Buffer.concat([
+      c.update("JBSWY3DPEHPK3PXP", "utf8"),
+      c.final(),
+    ]);
+    const legacy = [iv, c.getAuthTag(), enc]
+      .map((b) => b.toString("base64"))
+      .join(".");
+    expect(isLegacySecret(legacy)).toBe(true);
+    expect(decryptSecret(legacy)).toBe("JBSWY3DPEHPK3PXP");
   });
   it("recovery codes match once regardless of case/dash", () => {
     const codes = newRecoveryCodes();

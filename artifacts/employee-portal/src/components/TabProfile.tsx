@@ -3,6 +3,7 @@ import { Camera, CheckCircle2, AlertCircle, Loader2, Save } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { formatDMY } from "@workspace/dates";
 import { apiFetch } from "../lib/api";
+import { storedEmployeeJson } from "../lib/stored-employee";
 import { logoutPortal } from "../lib/portal-logout";
 import {
   useMe,
@@ -141,7 +142,7 @@ export default function TabProfile({
       setEmployee((prev: any) => {
         const next = { ...prev, ...dataToSave };
         try {
-          const str = JSON.stringify(next);
+          const str = storedEmployeeJson(next);
           sessionStorage.setItem("portal_employee", str);
           localStorage.setItem("portal_employee", str);
           if (Capacitor.isNativePlatform()) {

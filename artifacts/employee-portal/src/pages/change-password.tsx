@@ -17,6 +17,7 @@ import { useTheme } from "../lib/theme";
 import { apiFetch, clearSessionCache } from "../lib/api";
 import { logoutPortal } from "../lib/portal-logout";
 import { queryClient } from "../lib/query-client";
+import { storedEmployeeJson } from "../lib/stored-employee";
 import { portalKeys } from "../lib/portal-queries";
 import { useBiometric } from "../hooks/useBiometric";
 import { reconnectPortalSocket } from "../lib/portal-socket";
@@ -66,7 +67,7 @@ export default function ChangePassword() {
           return;
         }
 
-        const empJson = JSON.stringify(emp);
+        const empJson = storedEmployeeJson(emp);
         sessionStorage.setItem("portal_employee", empJson);
         localStorage.setItem("portal_employee", empJson);
         if (!data.mustChangePassword) {

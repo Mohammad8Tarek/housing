@@ -6,6 +6,7 @@
  */
 import { QueryClient, QueryCache, MutationCache } from "@tanstack/react-query";
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
+import { storageReplacer } from "./stored-employee";
 
 export const PORTAL_CACHE_KEY = "SUNRISE_PORTAL_QUERY_CACHE";
 /** Bump when cached data shapes change so stale entries are discarded. */
@@ -48,6 +49,8 @@ export const localStoragePersister = createSyncStoragePersister({
   storage: typeof window !== "undefined" ? window.localStorage : undefined,
   key: PORTAL_CACHE_KEY,
   throttleTime: 1000,
+  // The national ID in /me and /my-profile answers stays in memory only.
+  serialize: (client) => JSON.stringify(client, storageReplacer),
 });
 
 /** Drop every cached query (memory + persisted). Call on logout and after a new login. */

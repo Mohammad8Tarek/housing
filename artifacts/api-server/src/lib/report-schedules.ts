@@ -12,6 +12,7 @@
 // honours for the employee portal app, so every list came back 401 and the
 // email went out empty.) If the API does not accept the session, the run
 // fails instead of mailing an empty report.
+import { spreadsheetSafe } from "./csv-safe.js";
 import { randomBytes } from "node:crypto";
 import { sign } from "cookie-signature";
 import type { Request } from "express";
@@ -168,8 +169,10 @@ export function renderCsv(
   cols: Array<{ key: string; label: string }>,
   rows: any[],
 ): string {
-  const esc = (s: string) =>
-    /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const esc = (raw: string) => {
+    const s = spreadsheetSafe(raw);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
   const lines = [
     cols.map((c) => esc(c.label)).join(","),
     ...rows.map((r) => cols.map((c) => esc(cell(r?.[c.key]))).join(",")),

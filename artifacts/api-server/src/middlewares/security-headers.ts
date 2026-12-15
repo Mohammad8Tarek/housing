@@ -2,21 +2,16 @@ import type { Request, Response, NextFunction } from "express";
 import { decodeSecureToken } from "../lib/security-signer.js";
 
 /**
- * Enterprise Security Middleware:
- * 1. Attaches anti-tracking, anti-sniffing, and policy extension headers
- * 2. Seamlessly intercepts and decodes tamper-proof 'sec_' tokens in params and query
- *
- * The admin app still sends an X-Security-Signature header. It is not
- * checked: its key ships inside the browser bundle, so it proves nothing
- * about the sender, and nothing ever acted on the result. Authentication is
- * the session cookie / bearer token; the header is simply ignored.
+ * Standard security headers, set on every response of the server (also on
+ * 404s, CORS refusals and errors raised before the /api routes). The API
+ * returns JSON and loads nothing, so it sends a deny-all Content-Security-Policy;
+ * Swagger UI (/api/docs) needs its own assets and keeps a self-scoped policy.
  */
-export function securityHeadersMiddleware(
+export function standardSecurityHeaders(
   req: Request,
   res: Response,
   next: NextFunction,
 ): void {
-  // 1. Standard security headers
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -31,15 +26,35 @@ export function securityHeadersMiddleware(
     "camera=(), microphone=(), geolocation=(), browsing-topics=()",
   );
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-  // The API returns JSON and loads nothing. Swagger UI (/docs) needs to load
-  // its own assets, so it keeps a permissive self-scoped policy instead.
-  const isDocs = (req.path || "").startsWith("/docs");
+  const path = (req.originalUrl || req.url || "").split("?")[0] ?? "";
+  const isDocs = path.startsWith("/api/docs") || path.startsWith("/docs");
   res.setHeader(
     "Content-Security-Policy",
     isDocs
       ? "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
       : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
   );
+  next();
+}
+
+/**
+ * Enterprise Security Middleware (/api):
+ * 1. Sets the standard security headers (again; cheap and keeps this
+ *    middleware self-contained)
+ * 2. Seamlessly intercepts and decodes tamper-proof 'sec_' tokens in params and query
+ *
+ * The admin app still sends an X-Security-Signature header. It is not
+ * checked: its key ships inside the browser bundle, so it proves nothing
+ * about the sender, and nothing ever acted on the result. Authentication is
+ * the session cookie / bearer token; the header is simply ignored.
+ */
+export function securityHeadersMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  // 1. Standard security headers
+  standardSecurityHeaders(req, res, () => {});
 
   // 2. IDOR Protection: Intercept & Decode sec_ tokens in req.params
   if (req.params) {

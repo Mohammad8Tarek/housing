@@ -608,6 +608,25 @@ export function invalidateAuthUserCache(userId?: number | number[]): void {
   }
 }
 
+/**
+ * Account statuses that may not sign in or use an existing session (the same
+ * list the login route refuses).
+ */
+export const BLOCKED_USER_STATUSES = [
+  "inactive",
+  "locked",
+  "suspended",
+  "disabled",
+] as const;
+
+export function isBlockedUserStatus(status: unknown): boolean {
+  return (BLOCKED_USER_STATUSES as readonly string[]).includes(
+    String(status ?? "")
+      .trim()
+      .toLowerCase(),
+  );
+}
+
 export async function loadAuthUser(
   req: Request,
   res: Response,
@@ -619,6 +638,18 @@ export async function loadAuthUser(
   const userId = Number(session?.userId);
   if (!userId) {
     res.status(401).json({ error: "Not authenticated" });
+    return null;
+  }
+  // The password is past the policy's expiry: only the session endpoints that
+  // use the session directly (/auth/me, /auth/change-password, /auth/logout,
+  // /auth/2fa*) keep working until it is changed; the admin app shows a
+  // change-password screen meanwhile.
+  if (session?.passwordExpired) {
+    res.status(403).json({
+      error:
+        "انتهت صلاحية كلمة المرور، غيّرها الأول / Your password has expired. Change it to continue",
+      code: "PASSWORD_EXPIRED",
+    });
     return null;
   }
   // The property requires two-step verification for this user's role and
@@ -707,7 +738,7 @@ export async function loadAuthUser(
     } catch {}
   }
 
-  if (cached.status === "inactive" || cached.status === "locked") {
+  if (isBlockedUserStatus(cached.status)) {
     userMemoryCache.delete(userId);
     req.session.destroy(() => {});
     res.status(403).json({ error: "Account disabled or locked" });

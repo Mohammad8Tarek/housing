@@ -567,11 +567,21 @@ export const FeedbackContentParams = z
   .passthrough();
 
 const digitsQuery = z.string().regex(/^\d{1,6}$/, "must be a whole number");
+/**
+ * Largest page any list route serves. The biggest page a client asks for
+ * today is 5000 (report datasets, room assignment, reservations); a larger
+ * `limit` is lowered to this instead of refused, so old clients keep working
+ * but one request cannot ask the database for a million rows.
+ */
+export const MAX_LIST_LIMIT = 5000;
+const listLimitQuery = digitsQuery.transform((v) =>
+  String(Math.min(Number(v), MAX_LIST_LIMIT)),
+);
 /** Common list-query keys; any other key passes through untouched for the handler. */
 export const CommonListQuery = z
   .object({
     page: digitsQuery.optional(),
-    limit: digitsQuery.optional(),
+    limit: listLimitQuery.optional(),
     search: z.string().max(200).optional(),
   })
   .passthrough();
@@ -750,7 +760,18 @@ export const HrReceiveBody = body({
   housingEligibleOnly: o(bBool),
   scope: o(bText(40)),
 });
-export const HrSyncRunBody = body({ sourceId: o(bId), scope: o(bText(40)) });
+// Id of a configured HR / e-signature source ("src-1734567890123", "default"):
+// letters, digits, "_" and "-" only, at most 64 characters. A number is still
+// accepted from older clients.
+export const SOURCE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const bSourceId = z.union([
+  z.number().int().nonnegative(),
+  z.string().regex(SOURCE_ID_RE),
+]);
+export const HrSyncRunBody = body({
+  sourceId: o(bSourceId),
+  scope: o(bText(40)),
+});
 export const HrTestConnectionBody = body({
   apiUrl: o(bText(2000)),
   apiKey: o(bText(2000)),
@@ -783,9 +804,9 @@ export const EsignRangeSyncBody = body({
   toClockNo: o(bScalar(60)),
   to: o(bScalar(60)),
   hotelCode: o(bScalar(60)),
-  sourceId: o(bId),
+  sourceId: o(bSourceId),
 });
-export const EsignRefreshBody = body({ sourceId: o(bId) });
+export const EsignRefreshBody = body({ sourceId: o(bSourceId) });
 // maintenance
 export const PropertyIdOnlyBody = body({ propertyId: o(bId) });
 export const SubTicketBody = body({
@@ -1090,6 +1111,12 @@ export const TwoFactorDisableBody = z.object({
   password: z.string().min(1).max(200),
   code: z.string().trim().min(6).max(20),
 });
+// Admin resetting a user's two-step verification confirms with their own
+// password (checked in the route, which answers a missing one with its own
+// message).
+export const TwoFactorResetBody = z
+  .object({ password: z.string().max(200).optional() })
+  .passthrough();
 
 // ─── Gate access devices (biometric terminals / turnstiles) ────────────────
 const gateDeviceType = z.enum(["BIOMETRIC", "TURNSTILE", "HYBRID"]);

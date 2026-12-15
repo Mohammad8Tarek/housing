@@ -4,8 +4,13 @@
  * mapped as calendar events with color coding and priority.
  */
 import { Router } from "express";
-import { withTenant, activitiesTable, evaluationsTable } from "@workspace/db";
-import { desc, gte, lte, and } from "drizzle-orm";
+import {
+  withTenant,
+  activitiesTable,
+  evaluationsTable,
+  profilesTable,
+} from "@workspace/db";
+import { desc, gte, lte, and, eq, isNull, or, sql } from "drizzle-orm";
 import { requirePortalAuth, portalSession } from "./portal-auth/shared.js";
 import { requirePermission } from "../middlewares/permissions.js";
 import { validate } from "../middlewares/validate.js";
@@ -211,20 +216,44 @@ router.get(
       const toStr = toDate.toISOString().split("T")[0];
 
       const result = await withTenant(sess.propertyId, async (tenantDb) => {
+        // Residents see only published activities (drafts and hidden ones
+        // stay in the admin), as on the portal's activities tab.
         const activities = await tenantDb
           .select()
           .from(activitiesTable)
           .where(
             and(
+              eq(activitiesTable.isPublished, true),
               gte(activitiesTable.startDate, fromStr),
               lte(activitiesTable.startDate, toStr),
             ),
           )
           .orderBy(activitiesTable.startDate);
 
+        // Only the surveys this resident is offered (as on the portal's
+        // surveys tab): templates for everyone or for their department.
+        // Response rows and other departments' surveys are not theirs.
+        const [profile] = await tenantDb
+          .select({ department: profilesTable.department })
+          .from(profilesTable)
+          .where(eq(profilesTable.id, sess.profileDbId))
+          .limit(1);
+        const profileDept = profile?.department || null;
         const evaluations = await tenantDb
           .select()
           .from(evaluationsTable)
+          .where(
+            and(
+              isNull(evaluationsTable.surveyTemplateId),
+              or(
+                isNull(evaluationsTable.department),
+                eq(evaluationsTable.department, ""),
+                profileDept
+                  ? eq(evaluationsTable.department, profileDept)
+                  : sql`false`,
+              ),
+            ),
+          )
           .orderBy(desc(evaluationsTable.createdAt));
 
         const events: any[] = [];

@@ -159,21 +159,16 @@ export async function warmupPool(count = 5): Promise<void> {
 }
 
 // ─── Graceful Shutdown ─────────────────────────────────────────────────────
-async function shutdownPool(signal: string): Promise<void> {
-  console.info(`[DB Pool] ${signal} — draining pool...`);
-  try {
-    await pool.end();
-    console.info("[DB Pool] Pool drained.");
-  } catch (err) {
-    console.error("[DB Pool] Error draining pool:", err);
-  }
-}
+// The API server ends the pool itself, after the HTTP server has finished its
+// in-flight requests (see artifacts/api-server/src/index.ts). No signal
+// handlers here: ending the pool on SIGTERM from this module raced with that
+// graceful shutdown and ended the pool twice.
+let poolEnded: Promise<void> | null = null;
 
-// Only register once
-if (!(globalThis as any).__sunrise_pool_shutdown_registered__) {
-  (globalThis as any).__sunrise_pool_shutdown_registered__ = true;
-  process.once("SIGTERM", () => shutdownPool("SIGTERM"));
-  process.once("SIGINT", () => shutdownPool("SIGINT"));
+/** End the pool once; later calls wait for the same end. */
+export function endPool(): Promise<void> {
+  if (!poolEnded) poolEnded = pool.end();
+  return poolEnded;
 }
 
 // ─── Multi-Tenant Manager ──────────────────────────────────────────────────
@@ -231,13 +226,17 @@ export async function withTenant<T>(
       "SELECT schema_name FROM public.properties WHERE id = $1",
       [pId],
     );
-    if (res.rows[0]?.schema_name) {
-      schemaName = String(res.rows[0].schema_name);
-      schemaCache.set(pId, schemaName);
-    } else {
-      schemaName = `prop_${pId}`; // Fallback in case schema_name is null
-      schemaCache.set(pId, schemaName);
+    const row = res.rows[0];
+    // No such hotel (wrong id, or deleted): refuse. Falling back to a made-up
+    // schema name would point search_path at a schema that does not exist,
+    // and the queries would then quietly run against the public.* tables.
+    // Nothing is cached, so a hotel created later is found on the next call.
+    if (!row) {
+      throw Object.assign(new Error("Property not found"), { status: 404 });
     }
+    // Older rows may have no schema_name: they use the prop_<id> convention.
+    schemaName = row.schema_name ? String(row.schema_name) : `prop_${pId}`;
+    schemaCache.set(pId, schemaName);
   }
 
   // باستخدام transaction، نضمن أن التعديل على search_path مؤقت وينتهي بانتهاء المعاملة

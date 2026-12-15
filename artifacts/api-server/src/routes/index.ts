@@ -3,6 +3,7 @@ import {
   loginRateLimit,
   portalRateLimit,
   forgotPasswordRateLimit,
+  forgotPasswordIpRateLimit,
 } from "../middlewares/rate-limit.js";
 
 import healthRouter from "./health";
@@ -71,9 +72,21 @@ router.use(healthRouter);
 router.post("/auth/login", loginRateLimit);
 router.post("/auth/2fa/verify", loginRateLimit);
 // Admin password-recovery endpoints: bound OTP request/verify/reset abuse.
-router.post("/auth/forgot-password/request-otp", forgotPasswordRateLimit);
-router.post("/auth/forgot-password/verify-otp", forgotPasswordRateLimit);
-router.post("/auth/forgot-password/reset-password", forgotPasswordRateLimit);
+router.post(
+  "/auth/forgot-password/request-otp",
+  forgotPasswordIpRateLimit,
+  forgotPasswordRateLimit,
+);
+router.post(
+  "/auth/forgot-password/verify-otp",
+  forgotPasswordIpRateLimit,
+  forgotPasswordRateLimit,
+);
+router.post(
+  "/auth/forgot-password/reset-password",
+  forgotPasswordIpRateLimit,
+  forgotPasswordRateLimit,
+);
 router.use(authRouter);
 
 // Public QR Room Service routes (no login required for residents scanning door QR)

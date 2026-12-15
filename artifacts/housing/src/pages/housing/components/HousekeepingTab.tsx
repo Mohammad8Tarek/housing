@@ -60,11 +60,13 @@ export function HousekeepingTab({
   const queryClient = useQueryClient();
   const { can, isSuperAdmin } = usePermission();
 
+  // Room status changes need an edit-level permission (the API checks the
+  // same three).
   const canEditHsk =
     isSuperAdmin ||
     can("housekeeping", "edit") ||
-    can("housekeeping", "view") ||
-    can("maintenance", "view_housekeeping");
+    can("housing", "edit") ||
+    can("accommodation", "edit");
   const canCreateHsk =
     isSuperAdmin ||
     can("housekeeping", "create") ||
@@ -897,32 +899,36 @@ export function HousekeepingTab({
             )}
           </div>
 
-          {canEditHsk && (
+          {(canEditHsk || canExportHsk) && (
             <BulkActionBar
               count={selectedRoomIds.size}
               onClear={() => setSelectedRoomIds(new Set())}
               onExportExcel={canExportHsk ? handleBulkExportExcel : undefined}
               ar={ar}
-              actions={[
-                {
-                  label: ar ? "تنظيف المحدد" : "Mark Cleaned",
-                  variant: "default",
-                  onClick: handleBulkClean,
-                  disabled: isBulkLoading,
-                  icon: isBulkLoading ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  ),
-                },
-                {
-                  label: ar ? "تحديد كغير نظيفة" : "Mark Dirty",
-                  variant: "outline",
-                  onClick: handleBulkDirty,
-                  disabled: isBulkLoading,
-                  icon: <Brush className="w-3.5 h-3.5 text-orange-500" />,
-                },
-              ]}
+              actions={
+                canEditHsk
+                  ? [
+                      {
+                        label: ar ? "تنظيف المحدد" : "Mark Cleaned",
+                        variant: "default",
+                        onClick: handleBulkClean,
+                        disabled: isBulkLoading,
+                        icon: isBulkLoading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ),
+                      },
+                      {
+                        label: ar ? "تحديد كغير نظيفة" : "Mark Dirty",
+                        variant: "outline",
+                        onClick: handleBulkDirty,
+                        disabled: isBulkLoading,
+                        icon: <Brush className="w-3.5 h-3.5 text-orange-500" />,
+                      },
+                    ]
+                  : []
+              }
             />
           )}
 

@@ -55,6 +55,7 @@ export function loginAttemptKey(prefix: string, req: Request): string {
     body.username ??
     body.email ??
     body.phone ??
+    body.identifier ??
     "?";
   const id = String(raw).trim().toLowerCase().slice(0, 80) || "?";
   return `${prefix}:${getIp(req)}:${id}`;
@@ -249,6 +250,25 @@ export const forgotPasswordRateLimit = createRateLimiter({
   message: "Too many password reset attempts. Try again after 15 minutes.",
   keyFn: (req) => loginAttemptKey("forgot_pw", req),
 });
+// Same endpoints, per IP whatever identifier is typed: changing the username or
+// email in each request does not get a fresh budget.
+export const forgotPasswordIpRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: "Too many password reset attempts. Try again after 15 minutes.",
+  keyFn: (req) => `forgot_pw:ip:${getIp(req)}`,
+});
+
+// Re-checking the password of a signed-in user before a sensitive change
+// (two-step verification reset): bounded so a stolen session cannot guess it.
+export const reauthRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: "Too many attempts. Try again after 15 minutes.",
+  keyFn: (req) =>
+    `reauth:${getIp(req)}:${(req.session as any)?.userId ?? "anon"}`,
+});
+
 export const portalRateLimit = createRateLimiter({
   windowMs: 60 * 1000,
   max: 200,

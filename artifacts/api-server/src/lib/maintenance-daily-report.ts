@@ -3,6 +3,7 @@
 // every ticket of the day with start / end time and duration. Sent as an HTML
 // email (renders Arabic correctly in Outlook and on phones) with a CSV
 // attachment that opens in Excel.
+import { spreadsheetSafe } from "./csv-safe.js";
 import cron from "node-cron";
 import { sql } from "drizzle-orm";
 import { db, propertiesTable, settingsTable, withTenant } from "@workspace/db";
@@ -431,7 +432,7 @@ export function renderDailyReportCsv(
   r: DailyReport,
   lang: ReportLang = "en",
 ): string {
-  const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const cell = (v: unknown) => `"${spreadsheetSafe(v).replace(/"/g, '""')}"`;
   const L = (k: keyof typeof MNT_T) => MNT_T[k][lang];
   const header = [
     L("ticket"),

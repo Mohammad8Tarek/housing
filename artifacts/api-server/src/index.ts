@@ -80,6 +80,7 @@ import {
 import { runAutoSeeder } from "./lib/seeder.js";
 import {
   pool,
+  endPool,
   healthCheck,
   warmupPool,
   prewarmSchemaCache,
@@ -154,8 +155,8 @@ async function shutdown(signal: string): Promise<void> {
   server.close(async () => {
     try {
       if (pool) {
-        // إغلاق اتصال قاعدة البيانات[cite: 1]
-        await pool.end();
+        // إغلاق اتصال قاعدة البيانات (once, even if shutdown is re-entered)
+        await endPool();
         logger.info("Database pool connection closed");
       }
     } catch (err) {
@@ -193,26 +194,8 @@ process.on("uncaughtException", (error) => {
 });
 
 // ==========================================
-// 🚀 OPTIMIZATION: Server Performance Monitoring
+// 🚀 Server Performance Monitoring
 // ==========================================
-let requestCount = 0;
-const MAX_REQUESTS_PER_CHILD = Number(
-  process.env.MAX_REQUESTS_PER_CHILD ?? 5000,
-);
-
-app.use((req, res, next) => {
-  requestCount++;
-  // Graceful reload after reaching max requests
-  if (requestCount > MAX_REQUESTS_PER_CHILD) {
-    logger.warn(
-      `Max requests reached (${MAX_REQUESTS_PER_CHILD}), gracefully shutting down...`,
-    );
-    res.set("Connection", "close");
-    shutdown("MAX_REQUESTS_REACHED").catch(logger.error);
-  }
-  next();
-});
-
 // Monitor memory usage every 30 seconds
 const { getPoolStats } = await import("@workspace/db");
 const memoryMonitorInterval = setInterval(() => {
@@ -238,7 +221,6 @@ const memoryMonitorInterval = setInterval(() => {
           usagePct: `${((mem.heapUsed / heapStats.heap_size_limit) * 100).toFixed(1)}%`,
         },
         pool: poolStats,
-        requests: requestCount,
       },
       "🔴 High memory usage detected",
     );
@@ -255,7 +237,6 @@ const memoryMonitorInterval = setInterval(() => {
           rss: (mem.rss / 1024 / 1024).toFixed(2),
         },
         pool: poolStats,
-        requests: requestCount,
         uptime: Math.floor(process.uptime()),
       },
       "Server stats",

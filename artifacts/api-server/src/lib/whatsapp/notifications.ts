@@ -1,5 +1,5 @@
 import { normalizePhoneNumber } from "./templates.js";
-import { safeSchemaName } from "../pg-ident.js";
+import { tenantSchemaName } from "../pg-ident.js";
 import { pool } from "@workspace/db";
 import { ensureProfilePortalAccount } from "../portal-accounts.js";
 import {
@@ -48,26 +48,24 @@ export async function sendCheckInWhatsAppNotification(params: {
       `SELECT name, display_name, schema_name FROM public.properties WHERE id = $1`,
       [propertyId],
     );
-    const prop = propRes.rows[0] || {};
-    const schemaName = safeSchemaName(prop.schema_name);
+    const prop = propRes.rows[0];
+    if (!prop) {
+      logger.warn(
+        `[WhatsApp Auto-Send] Property ${propertyId} not found, skipping.`,
+      );
+      return;
+    }
+    const schemaName = tenantSchemaName(propertyId, prop.schema_name);
     const propertyName = prop.display_name || prop.name || "Sunrise Housing";
 
-    // 2. Fetch profile info from tenant schema (fallback to public if not found)
-    let profileRes = await pool
+    // 2. Fetch profile info from this hotel's schema only (never public.*,
+    // which could hold another hotel's resident with the same id).
+    const profileRes = await pool
       .query(
         `SELECT id, profile_id, first_name, last_name, phone, nationality FROM ${schemaName}.profiles WHERE id = $1`,
         [profileId],
       )
       .catch(() => ({ rows: [] as any[] }));
-
-    if (!profileRes.rows[0]) {
-      profileRes = await pool
-        .query(
-          `SELECT id, profile_id, first_name, last_name, phone, nationality FROM public.profiles WHERE id = $1`,
-          [profileId],
-        )
-        .catch(() => ({ rows: [] as any[] }));
-    }
 
     const profile = profileRes.rows[0];
     const fullName = profile
@@ -114,7 +112,7 @@ export async function sendCheckInWhatsAppNotification(params: {
     );
 
     // 4. Fetch room, floor, building info from tenant schema
-    let roomRes = await pool
+    const roomRes = await pool
       .query(
         `SELECT r.room_number, f.floor_number as floor_name, b.name as building_name
        FROM ${schemaName}.rooms r
@@ -124,19 +122,6 @@ export async function sendCheckInWhatsAppNotification(params: {
         [roomId],
       )
       .catch(() => ({ rows: [] as any[] }));
-
-    if (!roomRes.rows[0]) {
-      roomRes = await pool
-        .query(
-          `SELECT r.room_number, f.floor_number as floor_name, b.name as building_name
-         FROM public.rooms r
-         LEFT JOIN public.floors f ON r.floor_id = f.id
-         LEFT JOIN public.buildings b ON r.building_id = b.id
-         WHERE r.id = $1`,
-          [roomId],
-        )
-        .catch(() => ({ rows: [] as any[] }));
-    }
     const room = roomRes.rows[0] || {};
 
     // 5. Bed info
@@ -218,20 +203,14 @@ export async function sendWelcomeWhatsAppForAssignment(params: {
   );
   const prop = propRes.rows[0];
   if (!prop) return { success: false, error: "Property not found" };
-  const schemaName = safeSchemaName(prop.schema_name);
+  const schemaName = tenantSchemaName(propertyId, prop.schema_name);
 
-  // Find assignment
-  let assignRes = await pool
+  // Find assignment (this hotel's schema only)
+  const assignRes = await pool
     .query(`SELECT * FROM ${schemaName}.assignments WHERE id = $1`, [
       assignmentId,
     ])
     .catch(() => ({ rows: [] as any[] }));
-
-  if (!assignRes.rows[0]) {
-    assignRes = await pool
-      .query(`SELECT * FROM public.assignments WHERE id = $1`, [assignmentId])
-      .catch(() => ({ rows: [] as any[] }));
-  }
 
   const assignment = assignRes.rows[0];
   if (!assignment) {
@@ -243,12 +222,6 @@ export async function sendWelcomeWhatsAppForAssignment(params: {
     const cleanPhone = phoneOverride.trim();
     await pool
       .query(`UPDATE ${schemaName}.profiles SET phone = $1 WHERE id = $2`, [
-        cleanPhone,
-        assignment.profile_id,
-      ])
-      .catch(() => {});
-    await pool
-      .query(`UPDATE public.profiles SET phone = $1 WHERE id = $2`, [
         cleanPhone,
         assignment.profile_id,
       ])
@@ -304,25 +277,18 @@ export async function sendReservationConfirmationWhatsApp(params: {
       `SELECT name, display_name, schema_name FROM public.properties WHERE id = $1`,
       [propertyId],
     );
-    const prop = propRes.rows[0] || {};
-    const schemaName = safeSchemaName(prop.schema_name);
+    const prop = propRes.rows[0];
+    if (!prop) return { success: false, error: "Property not found" };
+    const schemaName = tenantSchemaName(propertyId, prop.schema_name);
     const propertyName =
       prop.display_name || prop.name || "Sunrise Staff Housing";
 
-    // 2. Fetch reservation details
-    let resQuery = await pool
+    // 2. Fetch reservation details (this hotel's schema only)
+    const resQuery = await pool
       .query(`SELECT * FROM ${schemaName}.reservations WHERE id = $1`, [
         reservationId,
       ])
       .catch(() => ({ rows: [] as any[] }));
-
-    if (!resQuery.rows[0]) {
-      resQuery = await pool
-        .query(`SELECT * FROM public.reservations WHERE id = $1`, [
-          reservationId,
-        ])
-        .catch(() => ({ rows: [] as any[] }));
-    }
 
     const reservation = resQuery.rows[0];
     if (!reservation) {
@@ -342,28 +308,11 @@ export async function sendReservationConfirmationWhatsApp(params: {
           [phoneOverride.trim(), reservationId],
         )
         .catch(() => {});
-      await pool
-        .query(
-          `UPDATE public.reservations SET guest_phone = $1 WHERE id = $2`,
-          [phoneOverride.trim(), reservationId],
-        )
-        .catch(() => {});
 
       if (reservation.profile_code || reservation.guest_id_card_number) {
         await pool
           .query(
             `UPDATE ${schemaName}.profiles SET phone = $1 
-           WHERE (profile_id = $2 OR national_id = $3) AND (phone IS NULL OR phone = '')`,
-            [
-              phoneOverride.trim(),
-              reservation.profile_code || "",
-              reservation.guest_id_card_number || "",
-            ],
-          )
-          .catch(() => {});
-        await pool
-          .query(
-            `UPDATE public.profiles SET phone = $1 
            WHERE (profile_id = $2 OR national_id = $3) AND (phone IS NULL OR phone = '')`,
             [
               phoneOverride.trim(),
@@ -412,7 +361,7 @@ export async function sendReservationConfirmationWhatsApp(params: {
     let bedInfo = isArabic ? "حسب التوفر" : "Subject to availability";
 
     if (reservation.room_id) {
-      let rRes = await pool
+      const rRes = await pool
         .query(
           `SELECT r.room_number, f.floor_number as floor_name, b.name as building_name
          FROM ${schemaName}.rooms r
@@ -422,19 +371,6 @@ export async function sendReservationConfirmationWhatsApp(params: {
           [reservation.room_id],
         )
         .catch(() => ({ rows: [] as any[] }));
-
-      if (!rRes.rows[0]) {
-        rRes = await pool
-          .query(
-            `SELECT r.room_number, f.floor_number as floor_name, b.name as building_name
-           FROM public.rooms r
-           LEFT JOIN public.floors f ON r.floor_id = f.id
-           LEFT JOIN public.buildings b ON r.building_id = b.id
-           WHERE r.id = $1`,
-            [reservation.room_id],
-          )
-          .catch(() => ({ rows: [] as any[] }));
-      }
 
       const rData = rRes.rows[0];
       if (rData) {

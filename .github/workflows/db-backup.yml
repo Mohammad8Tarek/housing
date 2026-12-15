@@ -36,7 +36,7 @@ jobs:
       RESTORE_URL: postgresql://postgres:restore-test@localhost:5432/restore_test
       PROPERTY_ID: ${{ inputs.property_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install PostgreSQL 18 client
         run: |
@@ -72,7 +72,7 @@ jobs:
           pg_restore --list staff-housing.dump | grep -q "TABLE DATA" && echo "archive integrity OK"
 
       - name: Upload dump artifact (14-day retention)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ (github.event_name != 'schedule' && inputs.property_id != '') && format('property-{0}-dump-run{1}', inputs.property_id, github.run_number) || format('staff-housing-dump-run{0}', github.run_number) }}
           path: staff-housing.dump
