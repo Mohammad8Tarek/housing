@@ -1035,7 +1035,8 @@ export const ReportRowsQuery = z
 // ─── GET /api/reports/analytics ─────────────────────────────────────────────
 export const ReportAnalyticsQuery = z
   .object({
-    propertyId: z.string().regex(/^\d{1,10}$/),
+    // A hotel's id, or "all" for every hotel the user may see.
+    propertyId: z.string().regex(/^(\d{1,10}|all)$/),
     lang: z.enum(["ar", "en"]).optional(),
     filterBuilding: z.string().max(20).optional(),
     filterFloor: z.string().max(20).optional(),

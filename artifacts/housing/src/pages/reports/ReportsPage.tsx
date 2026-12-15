@@ -68,6 +68,7 @@ export default function Reports() {
     numericPropertyId,
     filters.filterBuilding,
     filters.activeTab,
+    activePropertyId === "all",
   );
 
   const floorOptions =
@@ -82,7 +83,8 @@ export default function Reports() {
   // Analytics are computed by the API; only the Analytics tab (and its PDF) use them.
   const serverAnalytics = useServerAnalytics({
     enabled: filters.activeTab === "analytics",
-    propId: data.propId,
+    // All Properties mode counts every hotel, not the first one.
+    propId: activePropertyId === "all" ? "all" : data.propId,
     ar,
     filterBuilding: filters.filterBuilding,
     filterFloor: filters.filterFloor,

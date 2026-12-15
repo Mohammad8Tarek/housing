@@ -658,6 +658,7 @@ export function computeReportAnalytics({
     }
 
     return {
+      totalRooms: stats.totalRooms,
       totalCapacity,
       totalOccupied,
       availableBeds: stats.vacantBeds,

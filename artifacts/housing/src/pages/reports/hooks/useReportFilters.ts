@@ -1,8 +1,16 @@
 import { useState } from "react";
 import { Tab } from "../types";
+import { TABS } from "../constants";
+
+/** The report named in the address (?tab=...), so links open that report. */
+function tabFromUrl(): Tab {
+  if (typeof window === "undefined") return "analytics";
+  const t = new URLSearchParams(window.location.search).get("tab");
+  return TABS.some((x) => x.id === t) ? (t as Tab) : "analytics";
+}
 
 export function useReportFilters() {
-  const [activeTab, setActiveTab] = useState<Tab>("analytics");
+  const [activeTab, setActiveTab] = useState<Tab>(tabFromUrl);
   const [filterProperty, setFilterProperty] = useState<string>("all");
   const [filterBuilding, setFilterBuilding] = useState<string>("all");
   const [filterFloor, setFilterFloor] = useState<string>("all");

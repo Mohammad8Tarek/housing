@@ -15,6 +15,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import {
   EMPTY_EVAL_STATS,
   normalizeEvalStats,
+  combineEvalStats,
   type ReportEvalStats,
 } from "../utils/eval-stats";
 
@@ -50,6 +51,8 @@ export function useReportData(
   activePropertyId?: number,
   _filterBuilding: string = "all",
   activeTab: string = "analytics",
+  /** All Properties mode: the evaluation figures cover every hotel. */
+  allProperties: boolean = false,
 ) {
   const { language } = useLanguage();
   const ar = language === "ar";
@@ -203,20 +206,39 @@ export function useReportData(
 
   const [evalStats, setEvalStats] = useState<ReportEvalStats>(EMPTY_EVAL_STATS);
 
+  const evalPropertyKey = (
+    allProperties
+      ? properties.map((p: any) => Number(p.id)).filter(Boolean)
+      : propId
+        ? [propId]
+        : []
+  ).join(",");
   useEffect(() => {
-    if (!propId) return;
+    if (!evalPropertyKey) return;
+    const evalPropertyIds = evalPropertyKey.split(",");
+    let stale = false;
     setEvalStats(EMPTY_EVAL_STATS);
-    fetch(`/api/evaluations/stats?propertyId=${propId}`, {
-      credentials: "include",
-    })
-      .then((r) => (r.ok ? r.json().catch(() => null) : null))
-      .then((d) => {
-        if (d) setEvalStats(normalizeEvalStats(d));
+    Promise.all(
+      evalPropertyIds.map((id) =>
+        fetch(`/api/evaluations/stats?propertyId=${id}`, {
+          credentials: "include",
+        })
+          .then((r) => (r.ok ? r.json().catch(() => null) : null))
+          .catch(() => null),
+      ),
+    )
+      .then((list) => {
+        if (stale) return;
+        const found = list.filter(Boolean).map(normalizeEvalStats);
+        if (found.length) setEvalStats(combineEvalStats(found));
       })
       .catch(() => {
         toast.error("Failed to fetch evaluation stats");
       });
-  }, [propId]);
+    return () => {
+      stale = true;
+    };
+  }, [evalPropertyKey]);
 
   const isLoading =
     roomLoad ||
