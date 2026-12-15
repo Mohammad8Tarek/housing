@@ -43,8 +43,13 @@ export async function isOptedOut(
       [propertyId, phone],
     );
     return rows.length > 0;
-  } catch {
-    return false; // table missing before migrations ran
+  } catch (err: any) {
+    // Table missing (migrations not run yet): nobody can have opted out.
+    if (err?.code === "42P01") return false;
+    // Any other failure: we can't tell, so treat the number as opted out.
+    // Only broadcasts check this; skipping one is safer than messaging
+    // someone who asked us to stop.
+    return true;
   }
 }
 
