@@ -152,3 +152,50 @@ export function translateHostingRelation(val: string, ar: boolean): string {
   if (s.includes("friend") || s.includes("صديق")) return "صديق";
   return val;
 }
+
+/** Check-out reasons the check-out dialogs offer (stored as the value). */
+export const CHECKOUT_REASONS = [
+  { value: "resignation", labelAr: "استقالة من العمل", labelEn: "Resignation" },
+  {
+    value: "contract_end",
+    labelAr: "انتهاء عقد العمل",
+    labelEn: "Contract Termination / End",
+  },
+  {
+    value: "property_transfer",
+    labelAr: "نقل لفندق أو فرع آخر",
+    labelEn: "Transfer to Another Property",
+  },
+  {
+    value: "external_housing",
+    labelAr: "انتقال لسكن خارجي (بدل سكن)",
+    labelEn: "Moved to External Housing",
+  },
+  {
+    value: "extended_leave",
+    labelAr: "إجازة مطولة مع إخلاء طرف",
+    labelEn: "Extended Leave with Clearance",
+  },
+  {
+    value: "disciplinary",
+    labelAr: "إنهاء خدمة / فصل تأديبي",
+    labelEn: "Disciplinary Dismissal",
+  },
+  { value: "other", labelAr: "أسباب أخرى", labelEn: "Other Reason" },
+];
+
+/**
+ * Label for a stored check-out reason. Known codes ("contract_end") get their
+ * label; free text typed by staff is shown as written.
+ */
+export function translateCheckoutReason(
+  val: string | null | undefined,
+  ar: boolean,
+): string {
+  const raw = String(val ?? "").trim();
+  if (!raw) return "";
+  const code = raw.toLowerCase();
+  const hit = CHECKOUT_REASONS.find((r) => r.value === code);
+  if (!hit) return raw;
+  return ar ? hit.labelAr : hit.labelEn;
+}

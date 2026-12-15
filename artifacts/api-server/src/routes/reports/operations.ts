@@ -12,7 +12,7 @@ import {
   propertiesTable,
   roomMovesTable,
 } from "@workspace/db";
-import { eq, and, or, ilike, desc, sql, count } from "drizzle-orm";
+import { eq, and, or, ilike, desc, sql, count, inArray } from "drizzle-orm";
 import { requirePermission } from "../../middlewares/permissions.js";
 import { validate } from "../../middlewares/validate.js";
 import {
@@ -55,7 +55,14 @@ router.get(
       );
       if (propertyScope) conditions.push(propertyScope);
 
-      if (reasonCode && reasonCode !== "all") {
+      if (reasonCode === "CROSS_PROPERTY") {
+        conditions.push(
+          inArray(roomMovesTable.reasonCode, [
+            "CROSS_PROPERTY_OUT",
+            "CROSS_PROPERTY_IN",
+          ]),
+        );
+      } else if (reasonCode && reasonCode !== "all") {
         conditions.push(eq(roomMovesTable.reasonCode, reasonCode));
       }
 
@@ -89,7 +96,7 @@ router.get(
 
       const whereClause = conditions.length ? and(...conditions) : undefined;
 
-      const allRows = await db
+      const allRowsRaw = await db
         .select({
           id: roomMovesTable.id,
           propertyId: roomMovesTable.propertyId,
@@ -125,6 +132,21 @@ router.get(
         )
         .where(whereClause)
         .orderBy(desc(roomMovesTable.createdAt));
+
+      // A move between two hotels is logged once per hotel. A reader who can
+      // see both hotels gets it once: the "in" row is dropped when its "out"
+      // twin (same time and rooms) is also in the result.
+      const crossKey = (r: (typeof allRowsRaw)[number]) =>
+        `${new Date(r.createdAt).getTime()}|${r.oldRoomId}|${r.newRoomId}`;
+      const outKeys = new Set(
+        allRowsRaw
+          .filter((r) => r.reasonCode === "CROSS_PROPERTY_OUT")
+          .map(crossKey),
+      );
+      const allRows = allRowsRaw.filter(
+        (r) =>
+          !(r.reasonCode === "CROSS_PROPERTY_IN" && outKeys.has(crossKey(r))),
+      );
 
       // Search filter
       const filteredRows = search

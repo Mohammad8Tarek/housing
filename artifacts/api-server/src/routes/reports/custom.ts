@@ -31,6 +31,7 @@ import {
 } from "../../lib/sensitive-fields.js";
 import { logger } from "../../lib/logger.js";
 import { resolveHostingFallbacks } from "../../lib/hosting-host-fallback.js";
+import { stayDaysInHouse } from "../../lib/stay-days.js";
 
 const router: Router = Router();
 
@@ -390,19 +391,11 @@ router.post(
 
                 // Map computed fields
                 rows = filtered.map((r, idx) => {
-                  const checkIn = r.checkInDate;
-                  let days = 0;
-                  if (checkIn) {
-                    const start = new Date(checkIn).getTime();
-                    const outDate = r.checkOutDate || r.expectedCheckOutDate;
-                    const end = outDate
-                      ? new Date(outDate).getTime()
-                      : Date.now();
-                    days = Math.max(
-                      0,
-                      Math.floor((end - start) / (1000 * 60 * 60 * 24)),
-                    );
-                  }
+                  const days = stayDaysInHouse(
+                    r.checkInDate,
+                    r.checkOutDate,
+                    r.status,
+                  );
                   const fullName = [r.firstName, r.lastName]
                     .filter(Boolean)
                     .join(" ");

@@ -77,16 +77,27 @@ export function ManagerFlashTab({
   onExportExcel,
   onRegisterExport,
 }: ManagerFlashTabProps) {
-  const [reportDate, setReportDate] = useState(
-    () => new Date().toISOString().split("T")[0],
-  );
+  // Today in the user's own time zone (toISOString would give the UTC day,
+  // which is still yesterday in Cairo until 2 AM).
+  const [reportDate, setReportDate] = useState(() => {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  });
+  // The hotel whose figures are shown. It starts on the report page's hotel
+  // and the selector below switches it; the API takes one hotel per request.
+  const defaultPropertyId = propId ?? activePropertyId;
   const [selectedPropertyFilter, setSelectedPropertyFilter] = useState<string>(
-    activePropertyId ? String(activePropertyId) : "all",
+    defaultPropertyId ? String(defaultPropertyId) : "",
   );
+  useEffect(() => {
+    if (defaultPropertyId) setSelectedPropertyFilter(String(defaultPropertyId));
+  }, [defaultPropertyId]);
+  const flashPropId = Number(selectedPropertyFilter) || propId;
 
   // Active Property Name and details
   const currentProperty = useMemo(() => {
-    if (!selectedPropertyFilter || selectedPropertyFilter === "all") {
+    if (!selectedPropertyFilter) {
       return properties[0] || { name: "سكن منتجعات صن رايز", code: "SUNRISE" };
     }
     return (
@@ -102,12 +113,12 @@ export function ManagerFlashTab({
   // Figures are computed by the API for the selected date (same code as before,
   // now in @workspace/report-rows), so this tab needs no stay/profile lists.
   const flashQuery = useQuery({
-    queryKey: ["report-manager-flash", propId, reportDate, ar],
+    queryKey: ["report-manager-flash", flashPropId, reportDate, ar],
     queryFn: () =>
       customFetch<ManagerFlash>(
-        `/api/reports/manager-flash?propertyId=${propId}&lang=${ar ? "ar" : "en"}&date=${reportDate}`,
+        `/api/reports/manager-flash?propertyId=${flashPropId}&lang=${ar ? "ar" : "en"}&date=${reportDate}`,
       ),
-    enabled: !!propId && /^\d{4}-\d{2}-\d{2}$/.test(reportDate),
+    enabled: !!flashPropId && /^\d{4}-\d{2}-\d{2}$/.test(reportDate),
     placeholderData: keepPreviousData,
   });
   const {
@@ -306,9 +317,6 @@ export function ManagerFlashTab({
               aria-label={ar ? "اختيار الفندق أو السكن" : "Select property"}
               className="bg-slate-800 text-white text-xs border border-slate-700 rounded-lg px-3 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-amber-400"
             >
-              <option value="all">
-                {ar ? "كافة الفنادق والسكنات" : "All Properties"}
-              </option>
               {properties.map((p: any) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -767,7 +775,7 @@ export function ManagerFlashTab({
                   : "Top Occupying Departments"}
               </span>
               <Badge variant="secondary" className="text-xs">
-                {metrics.totalProfiles} {ar ? "موظف" : "Staff"}
+                {metrics.inHouseResidents} {ar ? "ساكن" : "Residents"}
               </Badge>
             </CardTitle>
           </CardHeader>

@@ -99,8 +99,10 @@ export function computeManagerFlash({
       (a: any) => a.status === "VACATION",
     ).length;
 
+    // A moved stay is closed with its move date as checkOutDate (stays have
+    // no updatedAt column).
     const roomTransfers = assignments.filter((a: any) => {
-      const d = a.updatedAt ? String(a.updatedAt).slice(0, 10) : "";
+      const d = a.checkOutDate ? String(a.checkOutDate).slice(0, 10) : "";
       return d === reportDate && a.status === "TRANSFERRED";
     }).length;
 
@@ -172,17 +174,45 @@ export function computeManagerFlash({
     };
   });
 
+  // Departments and nationalities count the people in house today (an
+  // ACTIVE or VACATION stay), not every profile on file. A profile with two
+  // open stays counts once. When the profile list lacks the person (e.g. a
+  // profile archived after a move between hotels), the stay's own copy of the
+  // profile fields is used.
+  const occupants = (() => {
+    const byId = new Map<number, any>();
+    profiles.forEach((p: any) => byId.set(Number(p.id), p));
+    const seen = new Set<number>();
+    const out: any[] = [];
+    assignments.forEach((a: any) => {
+      const st = String(a.status || "").toUpperCase();
+      if (st !== "ACTIVE" && st !== "VACATION") return;
+      const pid = Number(a.profileId);
+      if (seen.has(pid)) return;
+      seen.add(pid);
+      out.push(
+        byId.get(pid) || {
+          id: pid,
+          department: a.profileDepartment,
+          departmentAr: a.profileDepartmentAr,
+          nationality: a.profileNationality,
+        },
+      );
+    });
+    return out;
+  })();
+
   // Top Departments breakdown
   const departmentBreakdown = (() => {
     const deptCounts: Record<string, number> = {};
-    profiles.forEach((p: any) => {
+    occupants.forEach((p: any) => {
       const dept = ar
         ? getProfileDisplayDepartment(p, true)
         : p.department?.trim() || "Unassigned";
       deptCounts[dept] = (deptCounts[dept] || 0) + 1;
     });
 
-    const total = profiles.length || 1;
+    const total = occupants.length || 1;
     return Object.entries(deptCounts)
       .map(([name, count]) => ({
         name,
@@ -196,15 +226,16 @@ export function computeManagerFlash({
   // Top Nationalities breakdown
   const nationalityBreakdown = (() => {
     const natCounts: Record<string, number> = {};
-    profiles.forEach((p: any) => {
+    occupants.forEach((p: any) => {
       const rawNat = p.nationality?.trim();
-      const nat = ar
-        ? formatNationality(rawNat, true, false) || "غير مسجل"
-        : rawNat || "Other";
+      // Both languages go through the country list, so "Egypt" and
+      // "Egyptian" count as one nationality.
+      const nat =
+        formatNationality(rawNat, ar, false) || (ar ? "غير مسجل" : "Other");
       natCounts[nat] = (natCounts[nat] || 0) + 1;
     });
 
-    const total = profiles.length || 1;
+    const total = occupants.length || 1;
     return Object.entries(natCounts)
       .map(([name, count]) => ({
         name,
@@ -216,7 +247,8 @@ export function computeManagerFlash({
   })();
 
   return {
-    metrics,
+    // People in house today, each counted once (the base of the breakdowns).
+    metrics: { ...metrics, inHouseResidents: occupants.length },
     buildingBreakdown,
     departmentBreakdown,
     nationalityBreakdown,

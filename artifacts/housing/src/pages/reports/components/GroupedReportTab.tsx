@@ -16,6 +16,7 @@ import {
   getProfileDisplayJobTitle,
   getProfileDisplayDepartment,
 } from "@workspace/report-rows/profile-display-utils";
+import { translateCheckoutReason } from "@workspace/report-rows/value-translators";
 
 export type GroupedReportKind =
   | "company"
@@ -250,7 +251,7 @@ export function GroupedReportTab({
       const byR = new Map<string, any[]>();
       for (const r of rows) {
         const key =
-          (r.checkOutReason && String(r.checkOutReason).trim()) ||
+          translateCheckoutReason(r.checkOutReason, ar) ||
           (ar ? "بدون سبب مُسجَّل" : "No reason recorded");
         const list = byR.get(key) || [];
         list.push({

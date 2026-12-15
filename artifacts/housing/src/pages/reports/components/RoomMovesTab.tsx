@@ -288,6 +288,22 @@ export function RoomMovesTab({
 
   const getReasonBadge = (code: string, text: string) => {
     const c = (code || "").toUpperCase();
+    if (c === "CROSS_PROPERTY_OUT" || c === "CROSS_PROPERTY_IN") {
+      return (
+        <Badge className="bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30 text-[11px] gap-1 font-medium">
+          <ArrowLeftRight className="w-3 h-3" />
+          <span>
+            {c === "CROSS_PROPERTY_OUT"
+              ? ar
+                ? "نقل لفندق تاني"
+                : "Moved to another hotel"
+              : ar
+                ? "نقل من فندق تاني"
+                : "Moved from another hotel"}
+          </span>
+        </Badge>
+      );
+    }
     if (c === "MAINTENANCE") {
       return (
         <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30 text-[11px] gap-1 font-medium">
@@ -528,6 +544,9 @@ export function RoomMovesTab({
                   </SelectItem>
                   <SelectItem value="ADMINISTRATIVE">
                     {ar ? "إداري وتسكين عام" : "Administrative"}
+                  </SelectItem>
+                  <SelectItem value="CROSS_PROPERTY">
+                    {ar ? "نقل بين الفنادق" : "Between hotels"}
                   </SelectItem>
                 </SelectContent>
               </Select>
