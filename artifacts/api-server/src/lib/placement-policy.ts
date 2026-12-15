@@ -5,8 +5,9 @@
 // "do not room together".
 //
 // When the property requires exception approval (the default), a violation is
-// refused unless the request carries an exception: a reason, and a user who
-// holds accommodation.approve_policy_exception. The approver recorded is the
+// refused unless the request carries an exception with a written reason. Anyone
+// allowed to place people may give one (the property's own rule: write why the
+// placement breaks the policy, then go ahead). The person recorded is the
 // signed-in user, never a name typed in the browser.
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Request } from "express";
@@ -17,7 +18,6 @@ import {
   settingsTable,
 } from "@workspace/db";
 import { checkPolicyCompliance } from "@workspace/report-rows";
-import { hasPermission } from "../middlewares/permissions.js";
 
 export type PolicyViolation = {
   code: string;
@@ -147,10 +147,10 @@ export function decidePolicy(
       status: 409,
       body: {
         error:
-          "التسكين يخالف سياسة السكن ويحتاج استثناء معتمد: " +
+          "التسكين يخالف سياسة السكن، اكتب سبب المخالفة للمتابعة: " +
           violations.map((v) => v.messageAr).join(" | "),
         errorEn:
-          "This placement breaks the housing policy and needs an approved exception: " +
+          "This placement breaks the housing policy; enter the reason to go ahead: " +
           violations.map((v) => v.messageEn).join(" | "),
         code: "POLICY_VIOLATION",
         violations,
@@ -158,30 +158,14 @@ export function decidePolicy(
     };
   }
   const actor = (req as any).authUser;
-  if (
-    !actor ||
-    !hasPermission(actor, "accommodation", "approve_policy_exception")
-  ) {
-    return {
-      ok: false,
-      status: 403,
-      body: {
-        error:
-          "اعتماد استثناء سياسة السكن يحتاج صلاحية (اعتماد استثناءات سياسة السكن).",
-        errorEn:
-          "Approving a housing-policy exception requires the accommodation.approve_policy_exception permission.",
-        code: "POLICY_EXCEPTION_FORBIDDEN",
-        violations,
-      },
-    };
-  }
   if (ask.reason.length < MIN_EXCEPTION_REASON) {
     return {
       ok: false,
       status: 400,
       body: {
-        error: "اكتب سبب الاستثناء (5 أحرف على الأقل).",
-        errorEn: "Enter the reason for the exception (at least 5 characters).",
+        error: "اكتب سبب مخالفة السياسة (5 أحرف على الأقل).",
+        errorEn:
+          "Enter why this placement breaks the policy (at least 5 characters).",
         code: "POLICY_EXCEPTION_REASON_REQUIRED",
         violations,
       },
@@ -191,7 +175,7 @@ export function decidePolicy(
     ok: true,
     exception: {
       reason: ask.reason,
-      approvedBy: String(actor.username ?? `user #${actor.id}`),
+      approvedBy: String(actor?.username ?? `user #${actor?.id ?? "?"}`),
       codes: violations.map((v) => v.code),
     },
     warnings: [],
@@ -217,7 +201,7 @@ export function exceptionColumns(exception: PolicyException | null): {
     hasPolicyException: true,
     policyExceptionReason: exception.reason,
     policyApprovedBy: exception.approvedBy,
-    notePrefix: `[استثناء سياسة السكن (${exception.codes.join(", ")}) معتمد من: ${exception.approvedBy}] (المبرر: ${exception.reason})`,
+    notePrefix: `[استثناء سياسة السكن (${exception.codes.join(", ")}) بواسطة: ${exception.approvedBy}] (المبرر: ${exception.reason})`,
   };
 }
 

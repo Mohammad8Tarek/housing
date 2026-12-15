@@ -630,7 +630,7 @@ export default function ReservationsPage() {
         setKeyPromptOpen(true);
         closeNewDialog();
       },
-      onError: async (err: any) => {
+      onError: async (err: any, variables: any) => {
         let msg = err.message;
         try {
           const b =
@@ -640,6 +640,31 @@ export default function ReservationsPage() {
               ?.json?.()
               .catch(() => null)) ||
             {};
+          // A policy breach is not a dead end: show the rules broken and let
+          // someone allowed to approve exceptions confirm it with a reason.
+          // The server records the approver (the signed-in user) and reason.
+          if (
+            b?.code === "POLICY_VIOLATION" &&
+            Array.isArray(b.violations) &&
+            variables?.data &&
+            !variables.data.hasPolicyException
+          ) {
+            setResPolicyModal({
+              open: true,
+              violations: b.violations,
+              pendingAction: (approval): void => {
+                createAssignmentMutation.mutate({
+                  ...variables,
+                  data: {
+                    ...variables.data,
+                    hasPolicyException: true,
+                    policyExceptionReason: approval.reason,
+                  },
+                });
+              },
+            });
+            return;
+          }
           if (b?.code === "BED_TAKEN")
             msg = ar ? "هذا السرير مشغول بالفعل." : "Bed is taken.";
           else if (b?.code === "PROFILE_ALREADY_ASSIGNED")
@@ -1521,10 +1546,12 @@ export default function ReservationsPage() {
         onOpenChange={(open) =>
           setResPolicyModal((prev) => ({ ...prev, open }))
         }
-        titleAr="اعتماد استثناء لتسكين الحجز خارج السياسات"
-        titleEn="Approve Policy Exception for Reservation Check-In"
+        titleAr="التسكين مخالف لسياسة السكن"
+        titleEn="This placement breaks the housing policy"
         violations={resPolicyModal.violations}
-        isLoading={checkinMutation.isPending}
+        isLoading={
+          checkinMutation.isPending || createAssignmentMutation.isPending
+        }
         onConfirm={(approval) => {
           const action = resPolicyModal.pendingAction;
           setResPolicyModal({ open: false, violations: [] });

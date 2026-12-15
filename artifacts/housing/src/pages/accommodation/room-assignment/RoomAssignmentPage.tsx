@@ -779,9 +779,7 @@ export default function RoomAssignment() {
       return;
     }
     setPolicyOverride(true);
-    toast.success(
-      ar ? "تم تسجيل الاستثناء الإداري بنجاح" : "Policy exception recorded",
-    );
+    toast.success(ar ? "تم تسجيل سبب المخالفة" : "Reason recorded");
     setPolicyExceptionModalOpen(false);
     if (isCrossProperty) {
       setCrossPropertyModalOpen(true);

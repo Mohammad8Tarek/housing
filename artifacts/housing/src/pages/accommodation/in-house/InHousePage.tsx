@@ -1287,8 +1287,8 @@ export default function InHouse() {
         onOpenChange={(open) =>
           setTransferPolicyModal((prev) => ({ ...prev, open }))
         }
-        titleAr="اعتماد استثناء لنقل الموظف لغرفة تخالف السياسات"
-        titleEn="Approve Policy Exception for Room Move"
+        titleAr="النقل لغرفة مخالفة لسياسة السكن"
+        titleEn="This room move breaks the housing policy"
         violations={transferPolicyModal.violations}
         isLoading={transferMutation.isPending}
         onConfirm={(approval) => {
