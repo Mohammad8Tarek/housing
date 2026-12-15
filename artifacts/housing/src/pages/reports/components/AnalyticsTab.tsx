@@ -124,7 +124,8 @@ export function AnalyticsTab({
         ? "bg-amber-500"
         : "bg-emerald-500";
 
-  const totalRooms = rooms?.length ?? 0;
+  // From the server's count, which covers every hotel in All Properties mode.
+  const totalRooms = analytics?.totalRooms ?? rooms?.length ?? 0;
   const availRooms = analytics?.availableRooms ?? 0;
   const occRooms = analytics?.occupiedRooms ?? 0;
   const maintRooms = analytics?.maintRooms ?? 0;

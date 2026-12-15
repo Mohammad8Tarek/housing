@@ -49,7 +49,8 @@ export function useServerAnalytics({
   filterFloor,
 }: {
   enabled: boolean;
-  propId: number | undefined;
+  /** A hotel's id, or "all" in All Properties mode (every hotel together). */
+  propId: number | "all" | undefined;
   ar: boolean;
   filterBuilding: string;
   filterFloor: string;
@@ -58,9 +59,13 @@ export function useServerAnalytics({
     propertyId: String(propId ?? ""),
     lang: ar ? "ar" : "en",
   });
-  if (filterBuilding && filterBuilding !== "all")
-    qs.set("filterBuilding", filterBuilding);
-  if (filterFloor && filterFloor !== "all") qs.set("filterFloor", filterFloor);
+  // Building and floor ids belong to one hotel.
+  if (propId !== "all") {
+    if (filterBuilding && filterBuilding !== "all")
+      qs.set("filterBuilding", filterBuilding);
+    if (filterFloor && filterFloor !== "all")
+      qs.set("filterFloor", filterFloor);
+  }
   if (BROWSER_TIME_ZONE) qs.set("tz", BROWSER_TIME_ZONE);
 
   const query = useQuery({

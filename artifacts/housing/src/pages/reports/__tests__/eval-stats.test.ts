@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  combineEvalStats,
   formatAverageRating,
   normalizeEvalStats,
   ratingBasisLabel,
@@ -58,5 +59,25 @@ describe("normalizeEvalStats", () => {
   it("handles a missing or error body", () => {
     expect(normalizeEvalStats(null).average).toBeNull();
     expect(normalizeEvalStats({ success: false }).average).toBeNull();
+  });
+});
+
+describe("combineEvalStats (All Properties)", () => {
+  it("adds counts and weights the average by each hotel's ratings", () => {
+    const s = combineEvalStats([
+      { total: 10, ratingCount: 30, average: 4, positive: 20, negative: 2 },
+      { total: 5, ratingCount: 10, average: 2, positive: 1, negative: 6 },
+      { total: 3, ratingCount: 0, average: null, positive: 0, negative: 0 },
+    ]);
+    expect(s).toEqual({
+      total: 18,
+      ratingCount: 40,
+      average: 3.5,
+      positive: 21,
+      negative: 8,
+    });
+  });
+  it("shows no score when no hotel has ratings", () => {
+    expect(combineEvalStats([]).average).toBeNull();
   });
 });

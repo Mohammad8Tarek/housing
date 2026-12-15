@@ -12,7 +12,7 @@ import {
   floorsTable,
   propertiesTable,
 } from "@workspace/db";
-import { eq, and, lte, gte, count, desc, sql } from "drizzle-orm";
+import { eq, and, lte, gte, count, asc, desc, sql } from "drizzle-orm";
 import {
   requirePermission,
   requireSuperAdmin,
@@ -117,6 +117,7 @@ router.get(
                     })
                     .from(reservationsTable)
                     .where(statusEq(reservationsTable.status, "upcoming"))
+                    .orderBy(asc(reservationsTable.checkInDate))
                     .limit(6),
                 ),
                 safeSelect(() =>
@@ -128,11 +129,13 @@ router.get(
                       priority: maintenanceTable.priority,
                       status: maintenanceTable.status,
                       roomId: maintenanceTable.roomId,
+                      reportedAt: maintenanceTable.reportedAt,
                     })
                     .from(maintenanceTable)
                     .where(
                       sql`lower(${maintenanceTable.status}) IN ('open', 'in_progress')`,
                     )
+                    .orderBy(desc(maintenanceTable.reportedAt))
                     .limit(6),
                 ),
                 safeSelect(() =>
@@ -181,22 +184,23 @@ router.get(
                 }
                 roomOccMap.set(r.id, Math.min(cap, occ));
 
-                if (
+                // Counted the same way as the single-hotel dashboard, so the
+                // All Properties totals equal the hotels' own figures added up.
+                if (isDirtyRoomStatus(st)) {
+                  dirtyRooms++;
+                } else if (
                   st === "maintenance" ||
                   st === "out_of_service" ||
-                  st === "out_of_order" ||
-                  st === "ooo" ||
-                  st === "oos"
+                  st === "out_of_order"
                 ) {
                   oooRooms++;
-                } else if (isDirtyRoomStatus(st)) {
-                  dirtyRooms++;
-                } else if (st === "occupied" || occ > 0) {
-                  occupiedRooms++;
-                } else {
-                  availableRooms++;
                 }
+                if (occ > 0) occupiedRooms++;
               }
+              availableRooms = Math.max(
+                0,
+                allRooms.length - occupiedRooms - dirtyRooms - oooRooms,
+              );
 
               let occupiedBeds = 0;
               for (const a of activeAssigns) {
@@ -271,8 +275,10 @@ router.get(
             });
             return { ...p, ...stats };
           } catch {
+            // Shown as zeros, and marked so the page can say it didn't load.
             return {
               ...p,
+              loadError: true,
               totalRooms: 0,
               occupiedRooms: 0,
               availableRooms: 0,
@@ -421,7 +427,12 @@ router.get(
         new Date(a.checkInDate || 0).getTime() -
         new Date(b.checkInDate || 0).getTime(),
     );
-    allTickets.sort((a, b) => (b.id || 0) - (a.id || 0));
+    // Newest first by when they were reported (ids are numbered per hotel).
+    allTickets.sort(
+      (a, b) =>
+        new Date(b.reportedAt || 0).getTime() -
+        new Date(a.reportedAt || 0).getTime(),
+    );
 
     const analytics = {
       roomStatusBreakdown: {

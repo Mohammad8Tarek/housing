@@ -257,14 +257,6 @@ export function DashboardLiveAllProperty({
           href="/profiles"
           color="text-blue-600 dark:text-blue-400"
           bg="bg-blue-500/10"
-          sparklineData={[
-            120,
-            125,
-            128,
-            130,
-            135,
-            totals?.totalProfiles ?? 140,
-          ]}
         />
 
         {/* Global Bed Occupancy */}
@@ -276,7 +268,6 @@ export function DashboardLiveAllProperty({
           href="/reports?tab=in_house"
           color="text-amber-600 dark:text-amber-400"
           bg="bg-amber-500/10"
-          sparklineData={[70, 72, 75, 78, 80, totals?.bedOccupancyRate ?? 82]}
         />
 
         {/* Global Room Occupancy */}
@@ -288,7 +279,6 @@ export function DashboardLiveAllProperty({
           href="/reports?tab=rooms"
           color="text-emerald-600 dark:text-emerald-400"
           bg="bg-emerald-500/10"
-          sparklineData={[60, 62, 65, 68, 70, totals?.roomOccupancyRate ?? 72]}
         />
 
         {/* Available Ready Beds */}
@@ -300,7 +290,6 @@ export function DashboardLiveAllProperty({
           href="/reports?tab=vacant_rooms"
           color="text-teal-600 dark:text-teal-400"
           bg="bg-teal-500/10"
-          sparklineData={[30, 28, 25, 22, 20, totals?.availableBeds ?? 18]}
         />
 
         {/* Open Maintenance & Housekeeping Orders */}
@@ -313,7 +302,6 @@ export function DashboardLiveAllProperty({
           color="text-rose-600 dark:text-rose-400"
           bg="bg-rose-500/10"
           alert={(totals?.openMaintenance ?? 0) > 0}
-          sparklineData={[8, 9, 7, 6, 8, totals?.openMaintenance ?? 5]}
         />
 
         {/* Confirmed Upcoming Arrivals */}
@@ -325,7 +313,6 @@ export function DashboardLiveAllProperty({
           href="/reports?tab=daily_movement"
           color="text-purple-600 dark:text-purple-400"
           bg="bg-purple-500/10"
-          sparklineData={[4, 6, 8, 7, 9, totals?.upcomingReservations ?? 8]}
         />
       </div>
 
@@ -500,6 +487,13 @@ export function DashboardLiveAllProperty({
                               {p.totalBuildings || 0}{" "}
                               {ar ? "مباني" : "buildings"}
                             </p>
+                            {p.loadError && (
+                              <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                                {ar
+                                  ? "تعذر تحميل أرقام الفندق ده، الأرقام هنا ناقصة"
+                                  : "This hotel's figures didn't load; the totals miss it"}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -845,7 +839,7 @@ export function DashboardLiveAllProperty({
               {(operations?.checkIns || []).length > 0 ? (
                 operations.checkIns.map((arr: any) => (
                   <div
-                    key={arr.id}
+                    key={`${arr.propertyId}-${arr.id}`}
                     className="p-3.5 flex items-center justify-between gap-3 hover:bg-muted/40 transition-colors"
                   >
                     <div className="flex items-center gap-3">
@@ -884,7 +878,7 @@ export function DashboardLiveAllProperty({
               {(operations?.maintenanceRequests || []).length > 0 ? (
                 operations.maintenanceRequests.map((t: any) => (
                   <div
-                    key={t.id}
+                    key={`${t.propertyId}-${t.id}`}
                     className="p-3.5 flex items-center justify-between gap-3 hover:bg-muted/40 transition-colors"
                   >
                     <div className="flex items-center gap-3">

@@ -27,6 +27,10 @@ import {
   validTimeZone,
 } from "../../lib/report-rows-server.js";
 import { loadReportDatasets } from "../../lib/report-datasets.js";
+import {
+  isAllPropertiesRequest,
+  reportPropertyList,
+} from "../../lib/report-property-list.js";
 
 const router: Router = Router();
 
@@ -124,8 +128,7 @@ router.get(
   async (req, res, next) => {
     try {
       const q = req.query as Record<string, string | undefined>;
-      const propertyId = Number(q.propertyId);
-      const d = await loadReportDatasets(req, propertyId, [
+      const keys = [
         "buildings",
         "floors",
         "rooms",
@@ -134,7 +137,33 @@ router.get(
         "maintenance",
         "reservations",
         "hostings",
-      ]);
+      ] as const;
+      if (isAllPropertiesRequest(req)) {
+        // All Properties: every hotel's data, ids kept apart per hotel and
+        // building names prefixed with the hotel, then counted once.
+        const props = await reportPropertyList(req);
+        const parts: ReturnType<typeof namespaceDatasets>[] = [];
+        for (const p of props) {
+          parts.push(
+            namespaceDatasets(
+              await loadReportDatasets(req, p.id, keys),
+              p.id,
+              props.length > 1 ? p.name : "",
+            ),
+          );
+        }
+        const merged = mergeDatasets(parts);
+        res.json(
+          computeReportAnalytics({
+            ar: q.lang !== "en",
+            ...merged,
+            timeZone: validTimeZone(q.tz),
+          }),
+        );
+        return;
+      }
+      const propertyId = Number(q.propertyId);
+      const d = await loadReportDatasets(req, propertyId, keys);
       const { roomMap } = buildReportMaps(d);
       const scope = filterAnalyticsScope(
         d.rooms,
@@ -234,3 +263,51 @@ router.get(
 );
 
 export default router;
+
+// ─── All Properties helpers ──────────────────────────────────────────────────
+// Ids are numbered per hotel, so rows from two hotels can share an id. Before
+// counting them together, every id and the ids that point at it get the
+// hotel's number in front (hotel 3, room 12 -> 3_000_000_012).
+const HOTEL_ID_STEP = 1_000_000_000;
+const hotelId = (pid: number, id: unknown) =>
+  id == null || id === "" ? id : pid * HOTEL_ID_STEP + Number(id);
+
+function namespaceDatasets(d: any, pid: number, hotelName: string) {
+  const prefix = hotelName ? `${hotelName} - ` : "";
+  const keyed = (rows: any[], fields: string[]) =>
+    (Array.isArray(rows) ? rows : []).map((r) => {
+      const out = { ...r };
+      for (const f of fields) if (f in out) out[f] = hotelId(pid, out[f]);
+      return out;
+    });
+  return {
+    buildings: keyed(d.buildings, ["id"]).map((b) => ({
+      ...b,
+      name: `${prefix}${b.name ?? ""}`,
+    })),
+    floors: keyed(d.floors, ["id", "buildingId"]),
+    rooms: keyed(d.rooms, ["id", "buildingId", "floorId"]),
+    profiles: keyed(d.profiles, ["id"]),
+    assignments: keyed(d.assignments, ["id", "roomId", "profileId", "bedId"]),
+    maintenance: keyed(d.maintenance, ["id", "roomId"]),
+    reservations: keyed(d.reservations, ["id", "roomId", "profileId"]),
+    hostings: keyed(d.hostings, ["id", "roomId", "profileId"]),
+  };
+}
+
+function mergeDatasets(parts: ReturnType<typeof namespaceDatasets>[]) {
+  const out: ReturnType<typeof namespaceDatasets> = {
+    buildings: [],
+    floors: [],
+    rooms: [],
+    profiles: [],
+    assignments: [],
+    maintenance: [],
+    reservations: [],
+    hostings: [],
+  };
+  for (const p of parts)
+    for (const k of Object.keys(out) as (keyof typeof out)[])
+      out[k] = out[k].concat(p[k]);
+  return out;
+}

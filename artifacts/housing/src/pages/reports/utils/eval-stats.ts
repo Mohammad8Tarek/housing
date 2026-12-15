@@ -50,6 +50,32 @@ export function normalizeEvalStats(d: any): ReportEvalStats {
   };
 }
 
+/** Several hotels' figures as one: counts added, average weighted by ratings. */
+export function combineEvalStats(list: ReportEvalStats[]): ReportEvalStats {
+  let total = 0;
+  let ratingCount = 0;
+  let ratingSum = 0;
+  let positive = 0;
+  let negative = 0;
+  for (const s of list) {
+    total += s.total;
+    positive += s.positive;
+    negative += s.negative;
+    if (s.average != null && s.ratingCount > 0) {
+      ratingCount += s.ratingCount;
+      ratingSum += s.average * s.ratingCount;
+    }
+  }
+  return {
+    total,
+    ratingCount,
+    average:
+      ratingCount > 0 ? Math.round((ratingSum / ratingCount) * 10) / 10 : null,
+    positive,
+    negative,
+  };
+}
+
 /** "4.3", or "—" when there are no ratings. */
 export function formatAverageRating(stats: ReportEvalStats): string {
   return stats.average == null ? "—" : stats.average.toFixed(1);
