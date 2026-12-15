@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { codeError, intRangeError } from "@/lib/field-rules";
 import { useLocation } from "wouter";
 import { TableSkeleton } from "@/components/ui/page-states";
 import {
@@ -346,6 +347,16 @@ export default function CreateHostingRequest() {
       );
       return;
     }
+    const clockErr = codeError(form.clockNumber, ar);
+    if (clockErr) {
+      toast.error(`${ar ? "رقم البصمة" : "Clock Number"}: ${clockErr}`);
+      return;
+    }
+    const familyErr = intRangeError(form.familyMembersCount, 1, 50, ar);
+    if (familyErr) {
+      toast.error(`${ar ? "أفراد العائلة" : "Family Members"}: ${familyErr}`);
+      return;
+    }
     if (hasDateConflict) {
       toast.error(
         ar
@@ -474,6 +485,7 @@ export default function CreateHostingRequest() {
               </Label>
               <Input
                 placeholder="12345"
+                maxLength={30}
                 value={form.clockNumber}
                 onChange={(e) => updateField("clockNumber", e.target.value)}
               />
@@ -655,6 +667,8 @@ export default function CreateHostingRequest() {
                 <Input
                   type="number"
                   min={1}
+                  max={50}
+                  step={1}
                   required
                   value={form.familyMembersCount}
                   onChange={(e) =>
@@ -707,6 +721,7 @@ export default function CreateHostingRequest() {
                 <DateInput
                   value={form.toDate}
                   onChange={(iso) => updateField("toDate", iso)}
+                  min={form.fromDate || undefined}
                   required
                 />
               </div>
@@ -725,6 +740,7 @@ export default function CreateHostingRequest() {
               <Label>{ar ? "ملاحظات" : "Remarks"}</Label>
               <Textarea
                 rows={3}
+                maxLength={2000}
                 value={form.remarks}
                 onChange={(e) => updateField("remarks", e.target.value)}
               />

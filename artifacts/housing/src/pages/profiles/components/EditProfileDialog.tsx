@@ -65,6 +65,16 @@ import {
   downloadDocument,
   type PreviewableDocument,
 } from "@/components/ui/document-preview-modal";
+import {
+  changed,
+  codeError,
+  nationalIdError,
+  phoneError,
+  emailError,
+  nameError,
+  birthDateError,
+  dateOrderError,
+} from "@/lib/field-rules";
 
 export function EditProfileDialog({
   profile,
@@ -433,6 +443,42 @@ export function EditProfileDialog({
       toast.error(ar ? "رقم الهوية مطلوب" : "National ID is required");
       return;
     }
+    // Format checks, only on fields this edit changed, so profiles saved
+    // before these rules can still be edited.
+    const initialArNames: Record<string, unknown> = {
+      firstNameAr: profile.firstNameAr ?? profile.first_name_ar,
+      lastNameAr: profile.lastNameAr ?? profile.last_name_ar,
+      thirdNameAr: profile.thirdNameAr ?? profile.third_name_ar,
+      fourthNameAr: profile.fourthNameAr ?? profile.fourth_name_ar,
+    };
+    const fieldErr =
+      (changed(profile.profileId, form.profileId) &&
+        codeError(form.profileId, ar)) ||
+      (changed(profile.nationalId, form.nationalId) &&
+        nationalIdError(form.nationalId, ar, form.nationality)) ||
+      (changed(profile.phone, form.phone) && phoneError(form.phone, ar)) ||
+      (changed(profile.email, form.email) && emailError(form.email, ar)) ||
+      (["firstName", "lastName", "thirdName", "fourthName"] as const)
+        .map(
+          (k) => changed(profile[k], form[k]) && nameError(form[k], ar, "en"),
+        )
+        .find(Boolean) ||
+      (["firstNameAr", "lastNameAr", "thirdNameAr", "fourthNameAr"] as const)
+        .map(
+          (k) =>
+            changed(initialArNames[k], form[k]) && nameError(form[k], ar, "ar"),
+        )
+        .find(Boolean) ||
+      (changed(profile.dateOfBirth, form.dateOfBirth) &&
+        birthDateError(form.dateOfBirth, ar)) ||
+      (form.employmentType !== "THIRD_PARTY" &&
+        !form.openContract &&
+        changed(profile.contractEndDate, form.contractEndDate) &&
+        dateOrderError(profile.hireDate, form.contractEndDate, ar));
+    if (fieldErr) {
+      toast.error(fieldErr);
+      return;
+    }
     const { status: _omittedStatus, ...cleanData } = form;
     const finalDept =
       form.employmentType === "THIRD_PARTY" ? "Third Party" : deptValue;
@@ -609,6 +655,7 @@ export function EditProfileDialog({
                   <Input
                     value={form.profileId}
                     onChange={(e) => set("profileId", e.target.value)}
+                    maxLength={30}
                     placeholder={
                       ar
                         ? "مثال: EMP-001 أو رقم البصمة..."
@@ -667,6 +714,7 @@ export function EditProfileDialog({
                       onChange={(e) =>
                         handleFullEnglishNameChange(e.target.value)
                       }
+                      maxLength={400}
                       placeholder="e.g. Mohamed Tarek Ahmed Mahmoud"
                       dir="ltr"
                       required
@@ -683,6 +731,7 @@ export function EditProfileDialog({
                       onChange={(e) =>
                         handleFullArabicNameChange(e.target.value)
                       }
+                      maxLength={400}
                       placeholder={
                         ar
                           ? "مثال: محمد طارق أحمد محمود"
@@ -712,6 +761,7 @@ export function EditProfileDialog({
                   <Input
                     value={form.nationalId}
                     onChange={(e) => set("nationalId", e.target.value)}
+                    maxLength={20}
                     placeholder={
                       ar
                         ? "الرقم القومي (14 رقم) أو رقم الجواز..."
@@ -749,6 +799,7 @@ export function EditProfileDialog({
                   <Input
                     value={form.phone}
                     onChange={(e) => set("phone", e.target.value)}
+                    maxLength={20}
                     type="tel"
                     className={`h-9 ${
                       duplicates.phone
@@ -797,6 +848,7 @@ export function EditProfileDialog({
                   <Input
                     value={form.email || ""}
                     onChange={(e) => set("email", e.target.value)}
+                    maxLength={254}
                     placeholder="name@example.com"
                     type="email"
                     className="h-9"
@@ -808,6 +860,7 @@ export function EditProfileDialog({
                   <Input
                     value={form.emergencyContact || ""}
                     onChange={(e) => set("emergencyContact", e.target.value)}
+                    maxLength={200}
                     placeholder={ar ? "اسم / رقم هاتف" : "Name / phone"}
                     className="h-9"
                   />
@@ -819,6 +872,7 @@ export function EditProfileDialog({
                 <Input
                   value={form.address}
                   onChange={(e) => set("address", e.target.value)}
+                  maxLength={500}
                   placeholder={
                     ar ? "أدخل العنوان بالتفصيل..." : "Full address..."
                   }
@@ -908,6 +962,7 @@ export function EditProfileDialog({
                         value={form.contractEndDate || ""}
                         onChange={(iso) => set("contractEndDate", iso)}
                         disabled={!!form.openContract}
+                        min={profile.hireDate || undefined}
                         className="bg-background border-amber-300 dark:border-amber-700 h-9 disabled:opacity-60"
                       />
                       <label className="flex items-center gap-2 cursor-pointer pt-1">

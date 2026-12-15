@@ -83,6 +83,7 @@ export function ReissueKeyDialog({
               placeholder={ar ? "مثال: المفتاح ضائع" : "e.g., Key lost"}
               value={reissueNotes}
               onChange={(e) => setReissueNotes(e.target.value)}
+              maxLength={2000}
             />
           </div>
           {reissueDialog.assignment &&

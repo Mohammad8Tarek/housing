@@ -38,6 +38,7 @@ import {
 import { loadXlsx } from "@/lib/lazy-xlsx";
 import { getExportFileName } from "@/lib/date-utils";
 import { toast } from "sonner";
+import { changed, intRangeError, normalizeDigits } from "@/lib/field-rules";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLanguage } from "@/context/LanguageContext";
 import { DataPagination } from "@/components/DataPagination";
@@ -107,7 +108,7 @@ export function LookupSection({
 
   const [newValue, setNewValue] = useState("");
   const [newValueAr, setNewValueAr] = useState("");
-  const [newCapacity, setNewCapacity] = useState<number>(2);
+  const [newCapacity, setNewCapacity] = useState<number | string>(2);
   const [newExtraValue, setNewExtraValue] = useState("");
   const [selectedParent, setSelectedParent] = useState<string>("__all__");
   const [searchQuery, setSearchQuery] = useState("");
@@ -118,7 +119,7 @@ export function LookupSection({
   const [editValueAr, setEditValueAr] = useState("");
   const [editParentValue, setEditParentValue] = useState<string>("");
   const [editExtraValue, setEditExtraValue] = useState("");
-  const [editCapacity, setEditCapacity] = useState<number>(2);
+  const [editCapacity, setEditCapacity] = useState<number | string>(2);
   const [deleteDialog, setDeleteDialog] = useState<{
     open: boolean;
     id: number;
@@ -215,6 +216,18 @@ export function LookupSection({
     const trimmed = newValue.trim();
     const trimmedAr = newValueAr.trim();
     if (!trimmed && !trimmedAr) return;
+    if (showCapacity) {
+      const capMsg =
+        String(newCapacity).trim() === ""
+          ? ar
+            ? "السعة مطلوبة"
+            : "Capacity is required"
+          : intRangeError(newCapacity, 1, 20, ar);
+      if (capMsg) {
+        toast.error(capMsg);
+        return;
+      }
+    }
     try {
       await createMutation.mutateAsync({
         category,
@@ -222,7 +235,7 @@ export function LookupSection({
         valueAr: trimmedAr || undefined,
         extraValue: extraLabel ? newExtraValue.trim() || undefined : undefined,
         parentValue: showCapacity
-          ? String(newCapacity)
+          ? String(Number(normalizeDigits(String(newCapacity))))
           : parentCategory
             ? selectedParent !== "__all__"
               ? selectedParent
@@ -271,12 +284,26 @@ export function LookupSection({
     const trimmed = editValue.trim();
     const trimmedAr = editValueAr.trim();
     if (!trimmed && !trimmedAr) return;
+    // Only check the capacity when it was changed, so a legacy value can
+    // still be kept while renaming.
+    if (showCapacity && changed(v.parentValue, editCapacity)) {
+      const capMsg =
+        String(editCapacity).trim() === ""
+          ? ar
+            ? "السعة مطلوبة"
+            : "Capacity is required"
+          : intRangeError(editCapacity, 1, 20, ar);
+      if (capMsg) {
+        toast.error(capMsg);
+        return;
+      }
+    }
     try {
       const payload: any = {
         value: trimmed || trimmedAr,
         valueAr: trimmedAr || "",
         parentValue: showCapacity
-          ? String(editCapacity)
+          ? String(Number(normalizeDigits(String(editCapacity))))
           : parentCategory
             ? editParentValue || null
             : (v.parentValue ?? null),
@@ -971,9 +998,8 @@ export function LookupSection({
                 min={1}
                 max={20}
                 value={newCapacity}
-                onChange={(e) =>
-                  setNewCapacity(Math.max(1, Number(e.target.value)))
-                }
+                step={1}
+                onChange={(e) => setNewCapacity(e.target.value)}
                 className="w-20 h-9 text-center text-sm"
                 title={ar ? "عدد الأسرة" : "Number of beds"}
               />
@@ -1170,11 +1196,8 @@ export function LookupSection({
                               min={1}
                               max={20}
                               value={editCapacity}
-                              onChange={(e) =>
-                                setEditCapacity(
-                                  Math.max(1, Number(e.target.value)),
-                                )
-                              }
+                              step={1}
+                              onChange={(e) => setEditCapacity(e.target.value)}
                               className="h-8 w-20 text-center text-sm"
                             />
                           </TableCell>

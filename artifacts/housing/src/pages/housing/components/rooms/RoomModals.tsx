@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useLookupValues, LOOKUP_CATEGORIES } from "@/hooks/use-lookup-values";
+import { changed, intRangeError, roomNumberError } from "@/lib/field-rules";
 import { roomStatusBadge, getRoomStatusLabel } from "../../utils";
 import {
   Dialog,
@@ -116,6 +117,16 @@ export function RoomModals({
           .toLowerCase() === trimmed,
     );
   }, [rForm.roomNumber, rForm.buildingId, rooms, editRoom]);
+
+  // Inline format errors; on edit only for values that changed.
+  const roomNumberErr =
+    !editRoom || changed(editRoom.roomNumber || "", rForm.roomNumber)
+      ? roomNumberError(rForm.roomNumber, ar)
+      : null;
+  const capacityErr =
+    !editRoom || changed(editRoom.capacity || 2, rForm.capacity)
+      ? intRangeError(rForm.capacity, 1, 50, ar)
+      : null;
 
   const { data: lookupRoomTypes = [] } = useLookupValues(
     propertyId || 0,
@@ -315,12 +326,16 @@ export function RoomModals({
                       }))
                     }
                     placeholder="e.g. 101, A-205"
+                    maxLength={20}
                     className={
-                      isDuplicateRoomNumber
+                      isDuplicateRoomNumber || roomNumberErr
                         ? "border-destructive focus-visible:ring-destructive bg-destructive/5"
                         : ""
                     }
                   />
+                  {roomNumberErr && (
+                    <p className="text-xs text-destructive">{roomNumberErr}</p>
+                  )}
                   {isDuplicateRoomNumber && (
                     <div className="flex items-center gap-1.5 text-xs text-destructive font-medium mt-1 animate-in fade-in slide-in-from-top-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -467,20 +482,28 @@ export function RoomModals({
                     }
                     readOnly={isCapacityLocked}
                     disabled={isCapacityLocked}
+                    max={50}
+                    step={1}
                     className={
                       isCapacityLocked
                         ? "bg-muted/70 cursor-not-allowed font-bold"
-                        : ""
+                        : capacityErr
+                          ? "border-destructive"
+                          : ""
                     }
                     onChange={(e) => {
                       if (!isCapacityLocked) {
+                        // Keep what was typed; the save checks it (1-50).
                         setRForm((p: any) => ({
                           ...p,
-                          capacity: Math.max(1, Number(e.target.value)),
+                          capacity: e.target.value,
                         }));
                       }
                     }}
                   />
+                  {!isCapacityLocked && capacityErr && (
+                    <p className="text-xs text-destructive">{capacityErr}</p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label>{ar ? "المساحة" : "Size"}</Label>
@@ -490,6 +513,7 @@ export function RoomModals({
                       setRForm((p: any) => ({ ...p, size: e.target.value }))
                     }
                     placeholder="e.g. 40m2, 50 sqm"
+                    maxLength={50}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -686,6 +710,7 @@ export function RoomModals({
               <Label>{ar ? "ملاحظات" : "Notes"}</Label>
               <Textarea
                 value={rForm.notes}
+                maxLength={2000}
                 onChange={(e) =>
                   setRForm((p: any) => ({ ...p, notes: e.target.value }))
                 }

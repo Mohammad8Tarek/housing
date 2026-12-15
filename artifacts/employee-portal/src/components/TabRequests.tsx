@@ -473,6 +473,7 @@ export default function TabRequests() {
                     {isRtl ? "الوصف" : "Description"}
                   </label>
                   <textarea
+                    maxLength={2000}
                     value={form.description}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, description: e.target.value }))

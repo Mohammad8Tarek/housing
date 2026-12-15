@@ -18,6 +18,8 @@ import { validate } from "../middlewares/validate.js";
 import { CommonListQuery, IdParams } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
 
+import { intRangeIssue, sendFieldIssue } from "../validation/field-rules.js";
+
 const router: Router = Router();
 
 router.get(
@@ -154,6 +156,19 @@ router.post(
         res.status(400).json({ error: parsed.error.message });
         return;
       }
+      {
+        const issue = intRangeIssue(
+          (parsed.data as { capacity?: unknown }).capacity,
+          0,
+          10000,
+          "capacity",
+          { ar: "سعة المبنى", en: "Building capacity" },
+        );
+        if (issue) {
+          sendFieldIssue(res, issue);
+          return;
+        }
+      }
 
       // ── Prevent duplicate building name in same property ────────────────
       const existingBuilding = await withTenant(
@@ -225,6 +240,19 @@ router.patch(
       if (!parsed.success) {
         res.status(400).json({ error: parsed.error.message });
         return;
+      }
+      {
+        const issue = intRangeIssue(
+          (parsed.data as { capacity?: unknown }).capacity,
+          0,
+          10000,
+          "capacity",
+          { ar: "سعة المبنى", en: "Building capacity" },
+        );
+        if (issue) {
+          sendFieldIssue(res, issue);
+          return;
+        }
       }
 
       // ── Prevent duplicate building name on update ─────────────────────────

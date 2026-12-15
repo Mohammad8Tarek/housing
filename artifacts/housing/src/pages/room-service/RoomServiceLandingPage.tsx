@@ -33,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FormSkeleton } from "@/components/ui/page-states";
 import { toast } from "sonner";
+import { nameError, phoneError } from "@/lib/field-rules";
 
 interface RoomInfo {
   id: number;
@@ -290,6 +291,12 @@ export default function RoomServiceLandingPage() {
           ? "يرجى كتابة تفاصيل الطلب أو العطل"
           : "Please write description details",
       );
+      return;
+    }
+    const reporterError =
+      nameError(reporterName, ar) || phoneError(reporterPhone, ar);
+    if (reporterError) {
+      toast.error(reporterError);
       return;
     }
 
@@ -735,6 +742,7 @@ export default function RoomServiceLandingPage() {
                             ? "مثال: بعد الساعة 2 ظهراً أو أثناء الراحة"
                             : "e.g. After 2:00 PM"
                         }
+                        maxLength={200}
                         value={preferredTime}
                         onChange={(e) => setPreferredTime(e.target.value)}
                         className="h-9 text-xs"
@@ -760,6 +768,7 @@ export default function RoomServiceLandingPage() {
                             ? "أية ملاحظات إضافية لفريق النظافة..."
                             : "Additional notes for housekeeping..."
                       }
+                      maxLength={2000}
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
                       rows={3}
@@ -777,6 +786,7 @@ export default function RoomServiceLandingPage() {
                       </label>
                       <Input
                         placeholder={ar ? "اسم الموظف أو النزيل" : "Your name"}
+                        maxLength={100}
                         value={reporterName}
                         onChange={(e) => setReporterName(e.target.value)}
                         className="h-9 text-xs"
@@ -792,6 +802,9 @@ export default function RoomServiceLandingPage() {
                         placeholder={
                           ar ? "للتواصل عند الحاجة" : "Contact phone"
                         }
+                        type="tel"
+                        dir="ltr"
+                        maxLength={20}
                         value={reporterPhone}
                         onChange={(e) => setReporterPhone(e.target.value)}
                         className="h-9 text-xs"

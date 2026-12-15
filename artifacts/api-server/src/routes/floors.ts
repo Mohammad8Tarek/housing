@@ -19,6 +19,8 @@ import {
 import { validate } from "../middlewares/validate.js";
 import { CommonListQuery, IdParams } from "../validation/schemas.js";
 
+import { roomNumberIssue, sendFieldIssue } from "../validation/field-rules.js";
+
 const router: Router = Router();
 
 router.get(
@@ -70,6 +72,17 @@ router.post(
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
       return;
+    }
+    {
+      const issue = roomNumberIssue(
+        (parsed.data as { floorNumber?: unknown }).floorNumber,
+        "floorNumber",
+        { ar: "رقم الدور", en: "Floor number" },
+      );
+      if (issue) {
+        sendFieldIssue(res, issue);
+        return;
+      }
     }
 
     // ── Prevent duplicate floor number in same building ─────────────────
@@ -136,6 +149,17 @@ router.patch(
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
       return;
+    }
+    {
+      const issue = roomNumberIssue(
+        (parsed.data as { floorNumber?: unknown }).floorNumber,
+        "floorNumber",
+        { ar: "رقم الدور", en: "Floor number" },
+      );
+      if (issue) {
+        sendFieldIssue(res, issue);
+        return;
+      }
     }
 
     // ── Prevent duplicate floor number on update ──────────────────────────

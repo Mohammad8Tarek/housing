@@ -11,6 +11,8 @@ import { requirePermission } from "../../middlewares/permissions.js";
 import { sanitizeProfileDocuments } from "../../lib/upload-validation.js";
 import { ensureProfilePortalAccount } from "../../lib/portal-accounts.js";
 import { getTenantId, su } from "../../lib/request-utils.js";
+import { normalizeProfileDigits, profileFieldIssue } from "./shared.js";
+import { sendFieldIssue } from "../../validation/field-rules.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
 import {
   enrichProfileBilingual,
@@ -104,9 +106,19 @@ router.post(
     // is stripped by safeParse too — carry it through explicitly.
     preservedBilingual.openContract = req.body?.openContract === true;
 
+    if (req.body && typeof req.body === "object")
+      normalizeProfileDigits(req.body);
     const parsed = CreateProfileBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const fieldIssue = profileFieldIssue({
+      ...(parsed.data as Record<string, unknown>),
+      ...preservedBilingual,
+    });
+    if (fieldIssue) {
+      sendFieldIssue(res, fieldIssue);
       return;
     }
 

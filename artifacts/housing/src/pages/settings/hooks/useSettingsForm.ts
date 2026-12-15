@@ -1,11 +1,13 @@
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { useRef } from "react";
+import { useForm, type FieldError, type Resolver } from "react-hook-form";
+import { toNestErrors } from "@hookform/resolvers";
 import * as z from "zod";
 import { useGetSettings, useUpdateSettings } from "@workspace/api-client-react";
 import { useProperty } from "@/context/PropertyContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
+import { changed, emailError, phoneError } from "@/lib/field-rules";
 
 export interface JobLevelPolicy {
   id: string;
@@ -182,6 +184,69 @@ export const settingsSchema = z.object({
 
 export type SettingsFormData = z.infer<typeof settingsSchema>;
 
+/** Contact fields checked for a valid phone / email before saving. */
+const CONTACT_PHONE_FIELDS = [
+  "hrContact1Phone",
+  "hrContact2Phone",
+  "housingManager1Phone",
+  "housingManager2Phone",
+] as const;
+const CONTACT_EMAIL_FIELDS = [
+  "hrContact1Email",
+  "hrContact2Email",
+  "housingManager1Email",
+  "housingManager2Email",
+] as const;
+
+/**
+ * The settings schema plus phone/email format checks on the contact fields.
+ * A field is only checked when it differs from the saved settings, so a
+ * legacy value doesn't block saving unrelated settings.
+ */
+function settingsSchemaWithChecks(
+  getLoaded: () => Record<string, unknown> | undefined,
+  getLang: () => string,
+) {
+  return settingsSchema.superRefine((data, ctx) => {
+    const loaded = getLoaded();
+    const lang = getLang() === "ar" ? "ar" : "en";
+    const check = (
+      keys: readonly (keyof SettingsFormData)[],
+      rule: (v: unknown, l: "ar" | "en") => string | null,
+    ) => {
+      for (const key of keys) {
+        const value = data[key];
+        if (loaded && !changed(loaded[key], value)) continue;
+        const message = rule(value, lang);
+        if (message) ctx.addIssue({ code: "custom", path: [key], message });
+      }
+    };
+    check(CONTACT_PHONE_FIELDS, phoneError);
+    check(CONTACT_EMAIL_FIELDS, emailError);
+  });
+}
+
+/**
+ * Zod resolver that returns field errors instead of throwing. The
+ * @hookform/resolvers v3 zodResolver doesn't recognise zod v4 errors and
+ * rethrows them, so an invalid form failed silently.
+ */
+function makeSettingsResolver(
+  schema: ReturnType<typeof settingsSchemaWithChecks>,
+): Resolver<SettingsFormData> {
+  return async (values, _context, options) => {
+    const result = await schema.safeParseAsync(values);
+    if (result.success) return { values: result.data, errors: {} };
+    const flat: Record<string, FieldError> = {};
+    for (const issue of result.error.issues) {
+      const path = issue.path.map(String).join(".");
+      if (!flat[path])
+        flat[path] = { type: issue.code, message: issue.message };
+    }
+    return { values: {}, errors: toNestErrors(flat, options) };
+  };
+}
+
 export function useSettingsForm() {
   const { activePropertyId } = useProperty();
   const selectedPropertyId =
@@ -194,8 +259,23 @@ export function useSettingsForm() {
     { query: { enabled: !!selectedPropertyId } as any },
   );
 
+  // Latest loaded settings / language, read by the contact checks.
+  const loadedRef = useRef<Record<string, unknown> | undefined>(undefined);
+  loadedRef.current = settings as Record<string, unknown> | undefined;
+  const langRef = useRef(language);
+  langRef.current = language;
+  const resolverRef = useRef<Resolver<SettingsFormData> | null>(null);
+  if (!resolverRef.current) {
+    resolverRef.current = makeSettingsResolver(
+      settingsSchemaWithChecks(
+        () => loadedRef.current,
+        () => langRef.current,
+      ),
+    );
+  }
+
   const form = useForm<SettingsFormData>({
-    resolver: zodResolver(settingsSchema),
+    resolver: resolverRef.current,
     defaultValues: {
       systemName: "",
       defaultLanguage: "en",

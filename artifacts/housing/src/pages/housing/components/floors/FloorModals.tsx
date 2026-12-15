@@ -27,6 +27,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { changed, roomNumberError } from "@/lib/field-rules";
 
 type Props = {
   buildings: any[];
@@ -60,6 +61,10 @@ export function FloorModals({
 }: Props) {
   const { language } = useLanguage();
   const ar = language === "ar";
+  const floorErr =
+    !editFloor || changed(editFloor.floorNumber, fForm.floorNumber)
+      ? roomNumberError(fForm.floorNumber, ar)
+      : null;
 
   return (
     <>
@@ -119,7 +124,12 @@ export function FloorModals({
                   setFForm((p: any) => ({ ...p, floorNumber: e.target.value }))
                 }
                 placeholder={ar ? "مثال: 1، 2، الأرضي" : "e.g. 1, 2, Ground"}
+                maxLength={20}
+                className={floorErr ? "border-destructive" : ""}
               />
+              {floorErr && (
+                <p className="text-xs text-destructive">{floorErr}</p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label>{ar ? "الوصف" : "Description"}</Label>
@@ -129,6 +139,7 @@ export function FloorModals({
                   setFForm((p: any) => ({ ...p, description: e.target.value }))
                 }
                 placeholder={ar ? "وصف اختياري" : "Optional description"}
+                maxLength={500}
               />
             </div>
           </div>

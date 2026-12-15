@@ -10,6 +10,12 @@ import { useAuth } from "@/context/AuthContext";
 import { usePermission } from "@/hooks/use-permission";
 import { toast } from "sonner";
 import {
+  emailError,
+  nationalIdError,
+  normalizeDigits,
+  phoneError,
+} from "@/lib/field-rules";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -99,6 +105,8 @@ export function CreateUserDialog({ properties }: CreateUserDialogProps) {
   const [errors, setErrors] = useState<{
     username?: string;
     email?: string;
+    phone?: string;
+    nationalId?: string;
     password?: string;
     properties?: string;
   }>({});
@@ -282,15 +290,13 @@ export function CreateUserDialog({ properties }: CreateUserDialogProps) {
         : "Username must be at least 3 characters";
     }
 
-    // Validate email format if provided
-    if (
-      form.email.trim() &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
-    ) {
-      newErrors.email = ar
-        ? "البريد الإلكتروني غير صالح"
-        : "Invalid email address format";
-    }
+    // Validate email / phone / national ID format if provided
+    const emailMsg = emailError(form.email, ar);
+    if (emailMsg) newErrors.email = emailMsg;
+    const phoneMsg = phoneError(form.phone, ar);
+    if (phoneMsg) newErrors.phone = phoneMsg;
+    const nationalIdMsg = nationalIdError(form.nationalId, ar);
+    if (nationalIdMsg) newErrors.nationalId = nationalIdMsg;
 
     // Validate password against backend policy
     if (!form.password) {
@@ -529,15 +535,25 @@ export function CreateUserDialog({ properties }: CreateUserDialogProps) {
                   <Input
                     dir="ltr"
                     type="tel"
-                    className="pl-9 font-mono text-sm bg-background border-border/80 focus-visible:ring-[#0F2A44]/30"
+                    maxLength={20}
+                    className={cn(
+                      "pl-9 font-mono text-sm bg-background border-border/80 focus-visible:ring-[#0F2A44]/30",
+                      errors.phone &&
+                        "border-destructive focus-visible:ring-destructive/20",
+                    )}
                     placeholder="+20 100 000 0000"
                     value={form.phone}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, phone: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      setForm((f) => ({ ...f, phone: e.target.value }));
+                      if (errors.phone)
+                        setErrors((err) => ({ ...err, phone: undefined }));
+                    }}
                     autoComplete="tel"
                   />
                 </div>
+                {errors.phone && (
+                  <p className="text-[11px] text-destructive">{errors.phone}</p>
+                )}
               </div>
 
               {/* National ID */}
@@ -551,17 +567,31 @@ export function CreateUserDialog({ properties }: CreateUserDialogProps) {
                     dir="ltr"
                     type="text"
                     maxLength={14}
-                    className="font-mono text-sm bg-background border-border/80 focus-visible:ring-[#0F2A44]/30"
+                    className={cn(
+                      "font-mono text-sm bg-background border-border/80 focus-visible:ring-[#0F2A44]/30",
+                      errors.nationalId &&
+                        "border-destructive focus-visible:ring-destructive/20",
+                    )}
                     placeholder="29010101234567"
                     value={form.nationalId}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setForm((f) => ({
                         ...f,
-                        nationalId: e.target.value.replace(/\D/g, ""),
-                      }))
-                    }
+                        nationalId: normalizeDigits(e.target.value).replace(
+                          /\D/g,
+                          "",
+                        ),
+                      }));
+                      if (errors.nationalId)
+                        setErrors((err) => ({ ...err, nationalId: undefined }));
+                    }}
                   />
                 </div>
+                {errors.nationalId && (
+                  <p className="text-[11px] text-destructive">
+                    {errors.nationalId}
+                  </p>
+                )}
               </div>
             </div>
           </div>

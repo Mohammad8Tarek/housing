@@ -30,6 +30,13 @@ import {
   ALLOWED_DOCUMENT_IMAGE_TYPES,
 } from "./GuestHostingPage.constants";
 import { useAllRows } from "@/lib/use-all-rows";
+import {
+  changed,
+  dateOrderError,
+  intRangeError,
+  nameError,
+  nationalIdError,
+} from "@/lib/field-rules";
 
 export function useGuestHostingState() {
   const { activePropertyId, properties, setActivePropertyId } = useProperty();
@@ -317,6 +324,23 @@ export function useGuestHostingState() {
 
   const handleUpdate = () => {
     if (!editDialog.hosting) return;
+    const h = editDialog.hosting;
+    const initialFrom = h.expectedFrom ? h.expectedFrom.split("T")[0] : "";
+    const initialTo = h.expectedTo ? h.expectedTo.split("T")[0] : "";
+    if (
+      changed(initialFrom, editForm.expectedFrom) ||
+      changed(initialTo, editForm.expectedTo)
+    ) {
+      const dateErr = dateOrderError(
+        editForm.expectedFrom,
+        editForm.expectedTo,
+        ar,
+      );
+      if (dateErr) {
+        toast.error(dateErr);
+        return;
+      }
+    }
     // Only send the room when it changed: re-sending an unchanged room would
     // re-run the occupancy check (and fail once someone else lives there).
     const originalRoomId = editDialog.hosting.roomId
@@ -488,6 +512,19 @@ export function useGuestHostingState() {
           : "Please enter name for all companions",
       );
       return;
+    }
+
+    for (const c of companions) {
+      const companionErr =
+        nameError(c.name, ar) ||
+        (c.documentType !== "OTHER" ? nationalIdError(c.idNumber, ar) : null) ||
+        (c.age ? intRangeError(c.age, 0, 120, ar) : null);
+      if (companionErr) {
+        toast.error(
+          `${c.name.trim() || (ar ? "مرافق" : "Companion")}: ${companionErr}`,
+        );
+        return;
+      }
     }
 
     const validCompanions = companions

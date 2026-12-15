@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
+import { changed, intRangeError, roomNumberError } from "@/lib/field-rules";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -258,6 +259,43 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
     if (!bForm.name.trim()) {
       toast.error(ar ? "اسم المبنى مطلوب" : "Building name is required");
       return;
+    }
+    // On edit, only check values that changed (older buildings may hold legacy data).
+    const isNew = !editBuilding;
+    if (
+      (isNew || changed(editBuilding.nameAr || "", bForm.nameAr)) &&
+      /[A-Za-z]/.test(bForm.nameAr)
+    ) {
+      toast.error(
+        ar
+          ? "خانة الاسم العربي مينفعش يكون فيها حروف إنجليزي"
+          : "The Arabic name field cannot contain English letters",
+      );
+      return;
+    }
+    const capacityErr =
+      isNew || changed(editBuilding.capacity || 0, bForm.capacity)
+        ? intRangeError(bForm.capacity, 0, 10000, ar)
+        : null;
+    if (capacityErr) {
+      toast.error(
+        `${ar ? "السعة الاستيعابية" : "Nominal Capacity"}: ${capacityErr}`,
+      );
+      return;
+    }
+    if (isNew && smartMode) {
+      for (const fc of floorConfigs) {
+        const label = `${ar ? "الطابق" : "Floor"} ${fc.floorNumber}`;
+        const fieldErr =
+          roomNumberError(fc.floorNumber, ar) ||
+          intRangeError(fc.roomsCount, 1, 200, ar) ||
+          intRangeError(fc.roomCapacity, 1, 20, ar) ||
+          intRangeError(fc.roomStartNumber, 1, 100000, ar);
+        if (fieldErr) {
+          toast.error(`${label}: ${fieldErr}`);
+          return;
+        }
+      }
     }
 
     try {
@@ -642,6 +680,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                   onChange={(e) =>
                     setBForm((p) => ({ ...p, name: e.target.value }))
                   }
+                  maxLength={100}
                   placeholder={ar ? "اسم المبنى" : "Building name"}
                 />
               </div>
@@ -653,6 +692,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                   onChange={(e) =>
                     setBForm((p) => ({ ...p, nameAr: e.target.value }))
                   }
+                  maxLength={100}
                   placeholder={
                     ar
                       ? "اسم المبنى بالعربية (اختياري)"
@@ -667,6 +707,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                   onChange={(e) =>
                     setBForm((p) => ({ ...p, location: e.target.value }))
                   }
+                  maxLength={500}
                   placeholder={ar ? "الموقع / العنوان" : "Location / address"}
                 />
               </div>
@@ -677,6 +718,8 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                 <Input
                   type="number"
                   min={0}
+                  max={10000}
+                  step={1}
                   value={bForm.capacity || ""}
                   onChange={(e) =>
                     setBForm((p) => ({
@@ -795,6 +838,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                                       floorNumber: e.target.value,
                                     })
                                   }
+                                  maxLength={20}
                                   placeholder="1"
                                 />
                               </div>
@@ -809,10 +853,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                                   value={fc.roomsCount}
                                   onChange={(e) =>
                                     updateFloorConfig(idx, {
-                                      roomsCount: Math.max(
-                                        1,
-                                        Number(e.target.value),
-                                      ),
+                                      roomsCount: Number(e.target.value),
                                     })
                                   }
                                 />
@@ -871,10 +912,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                                   value={fc.roomCapacity}
                                   onChange={(e) =>
                                     updateFloorConfig(idx, {
-                                      roomCapacity: Math.max(
-                                        1,
-                                        Number(e.target.value),
-                                      ),
+                                      roomCapacity: Number(e.target.value),
                                     })
                                   }
                                 />
@@ -889,10 +927,7 @@ export function BuildingsTab({ propertyId, buildings, floors, rooms }: Props) {
                                   value={fc.roomStartNumber}
                                   onChange={(e) =>
                                     updateFloorConfig(idx, {
-                                      roomStartNumber: Math.max(
-                                        1,
-                                        Number(e.target.value),
-                                      ),
+                                      roomStartNumber: Number(e.target.value),
                                     })
                                   }
                                 />

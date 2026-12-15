@@ -36,6 +36,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "الاسم" : "Name"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.hrContact1Name}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact1Name: e.target.value }))
@@ -51,6 +52,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "المسمى الوظيفي" : "Title"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.hrContact1Title}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact1Title: e.target.value }))
@@ -64,6 +66,9 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "رقم الهاتف / واتساب" : "Phone / WhatsApp"}
               </Label>
               <Input
+                type="tel"
+                dir="ltr"
+                maxLength={20}
                 value={form.hrContact1Phone}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact1Phone: e.target.value }))
@@ -77,6 +82,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "البريد الإلكتروني" : "Email"}
               </Label>
               <Input
+                maxLength={254}
                 value={form.hrContact1Email}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact1Email: e.target.value }))
@@ -97,6 +103,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "الاسم" : "Name"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.hrContact2Name}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact2Name: e.target.value }))
@@ -114,6 +121,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "المسمى الوظيفي" : "Title"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.hrContact2Title}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact2Title: e.target.value }))
@@ -127,6 +135,9 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "رقم الهاتف / واتساب" : "Phone / WhatsApp"}
               </Label>
               <Input
+                type="tel"
+                dir="ltr"
+                maxLength={20}
                 value={form.hrContact2Phone}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact2Phone: e.target.value }))
@@ -140,6 +151,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "البريد الإلكتروني" : "Email"}
               </Label>
               <Input
+                maxLength={254}
                 value={form.hrContact2Email}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, hrContact2Email: e.target.value }))
@@ -170,6 +182,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "الاسم" : "Name"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.housingManager1Name}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -186,6 +199,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "المسمى الوظيفي" : "Title"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.housingManager1Title}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -202,6 +216,9 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "رقم الهاتف / واتساب" : "Phone / WhatsApp"}
               </Label>
               <Input
+                type="tel"
+                dir="ltr"
+                maxLength={20}
                 value={form.housingManager1Phone}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -218,6 +235,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "البريد الإلكتروني" : "Email"}
               </Label>
               <Input
+                maxLength={254}
                 value={form.housingManager1Email}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -241,6 +259,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "الاسم" : "Name"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.housingManager2Name}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -259,6 +278,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "المسمى الوظيفي" : "Title"}
               </Label>
               <Input
+                maxLength={100}
                 value={form.housingManager2Title}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -275,6 +295,9 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "رقم الهاتف / واتساب" : "Phone / WhatsApp"}
               </Label>
               <Input
+                type="tel"
+                dir="ltr"
+                maxLength={20}
                 value={form.housingManager2Phone}
                 onChange={(e) =>
                   setForm((f) => ({
@@ -291,6 +314,7 @@ export function renderContactsTab(s: PropertiesState) {
                 {ar ? "البريد الإلكتروني" : "Email"}
               </Label>
               <Input
+                maxLength={254}
                 value={form.housingManager2Email}
                 onChange={(e) =>
                   setForm((f) => ({

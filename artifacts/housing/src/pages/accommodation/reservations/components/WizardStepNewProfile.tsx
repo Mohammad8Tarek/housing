@@ -25,6 +25,15 @@ import {
 } from "lucide-react";
 import type { DuplicateResults } from "@/hooks/use-check-duplicates";
 import type { NewFormState, Setter } from "../types";
+import {
+  codeError,
+  nameError,
+  nationalIdError,
+  phoneError,
+  birthDateError,
+} from "@/lib/field-rules";
+
+type FieldKey = "profileId" | "name" | "nationalId" | "phone" | "dateOfBirth";
 
 interface WizardStepNewProfileProps {
   ar: boolean;
@@ -65,8 +74,38 @@ export function WizardStepNewProfile({
       .join(" "),
   );
 
+  const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const clearError = (key: FieldKey) =>
+    setErrors((p) => (p[key] ? { ...p, [key]: undefined } : p));
+
+  // Format checks before moving on to room selection.
+  const handleNext = () => {
+    const errs: Partial<Record<FieldKey, string>> = {};
+    const code = codeError(newForm.profileId, ar);
+    if (code) errs.profileId = code;
+    // This one field takes the name in either language.
+    const name = [
+      newForm.firstName,
+      newForm.lastName,
+      newForm.thirdName,
+      newForm.fourthName,
+    ]
+      .map((v) => nameError(v, ar, "any"))
+      .find(Boolean);
+    if (name) errs.name = name;
+    const id = nationalIdError(newForm.nationalId, ar, newForm.nationality);
+    if (id) errs.nationalId = id;
+    const phone = phoneError(newForm.phone, ar);
+    if (phone) errs.phone = phone;
+    const dob = birthDateError(newForm.dateOfBirth, ar);
+    if (dob) errs.dateOfBirth = dob;
+    setErrors(errs);
+    if (Object.keys(errs).length === 0) setStep(3);
+  };
+
   const handleFullNameChange = (val: string) => {
     setFullName(val);
+    clearError("name");
     const parts = splitCompoundName(val, false);
     setNewForm((f) => ({
       ...f,
@@ -149,16 +188,23 @@ export function WizardStepNewProfile({
             </Label>
             <Input
               value={newForm.profileId}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, profileId: e.target.value }))
-              }
+              onChange={(e) => {
+                setNewForm((f) => ({ ...f, profileId: e.target.value }));
+                clearError("profileId");
+              }}
+              maxLength={30}
               placeholder={ar ? "مثال: EMP-001" : "e.g. EMP-001"}
               className={
                 resDuplicates.profileId
                   ? "border-destructive focus-visible:ring-destructive bg-destructive/5"
-                  : ""
+                  : errors.profileId
+                    ? "border-destructive"
+                    : ""
               }
             />
+            {!resDuplicates.profileId && errors.profileId && (
+              <p className="text-xs text-destructive">{errors.profileId}</p>
+            )}
             {resDuplicates.profileId && (
               <div className="flex items-center gap-1.5 text-xs text-destructive font-medium mt-1 animate-in fade-in slide-in-from-top-1">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -177,12 +223,17 @@ export function WizardStepNewProfile({
             <Input
               value={fullName}
               onChange={(e) => handleFullNameChange(e.target.value)}
+              maxLength={400}
               placeholder={
                 ar
                   ? "اكتب الاسم رباعياً (مثال: محمد طارق أحمد محمود)"
                   : "e.g. Mohamed Tarek Ahmed Mahmoud"
               }
+              className={errors.name ? "border-destructive" : ""}
             />
+            {errors.name && (
+              <p className="text-xs text-destructive">{errors.name}</p>
+            )}
           </div>
         </div>
 
@@ -193,15 +244,22 @@ export function WizardStepNewProfile({
             </Label>
             <Input
               value={newForm.nationalId}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, nationalId: e.target.value }))
-              }
+              onChange={(e) => {
+                setNewForm((f) => ({ ...f, nationalId: e.target.value }));
+                clearError("nationalId");
+              }}
+              maxLength={20}
               className={
                 resDuplicates.nationalId
                   ? "border-destructive focus-visible:ring-destructive bg-destructive/5"
-                  : ""
+                  : errors.nationalId
+                    ? "border-destructive"
+                    : ""
               }
             />
+            {!resDuplicates.nationalId && errors.nationalId && (
+              <p className="text-xs text-destructive">{errors.nationalId}</p>
+            )}
             {resDuplicates.nationalId && (
               <div className="flex items-center gap-1.5 text-xs text-destructive font-medium mt-1 animate-in fade-in slide-in-from-top-1">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -217,7 +275,10 @@ export function WizardStepNewProfile({
             <Label className="text-xs">{ar ? "الجنسية" : "Nationality"}</Label>
             <NationalitySelect
               value={newForm.nationality}
-              onChange={(v) => setNewForm((f) => ({ ...f, nationality: v }))}
+              onChange={(v) => {
+                setNewForm((f) => ({ ...f, nationality: v }));
+                clearError("nationalId");
+              }}
               propertyId={
                 typeof activePropertyId === "number"
                   ? activePropertyId
@@ -231,16 +292,23 @@ export function WizardStepNewProfile({
             <Label className="text-xs">{ar ? "الهاتف *" : "Phone *"}</Label>
             <Input
               value={newForm.phone}
-              onChange={(e) =>
-                setNewForm((f) => ({ ...f, phone: e.target.value }))
-              }
+              onChange={(e) => {
+                setNewForm((f) => ({ ...f, phone: e.target.value }));
+                clearError("phone");
+              }}
+              maxLength={20}
               placeholder="+201..."
               className={
                 resDuplicates.phone
                   ? "border-destructive focus-visible:ring-destructive bg-destructive/5"
-                  : ""
+                  : errors.phone
+                    ? "border-destructive"
+                    : ""
               }
             />
+            {!resDuplicates.phone && errors.phone && (
+              <p className="text-xs text-destructive">{errors.phone}</p>
+            )}
             {resDuplicates.phone && (
               <div className="flex items-center gap-1.5 text-xs text-destructive font-medium mt-1 animate-in fade-in slide-in-from-top-1">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -276,11 +344,15 @@ export function WizardStepNewProfile({
             </Label>
             <DateInput
               value={newForm.dateOfBirth}
-              onChange={(iso) =>
-                setNewForm((f) => ({ ...f, dateOfBirth: iso }))
-              }
-              className="h-9"
+              onChange={(iso) => {
+                setNewForm((f) => ({ ...f, dateOfBirth: iso }));
+                clearError("dateOfBirth");
+              }}
+              className={errors.dateOfBirth ? "h-9 border-destructive" : "h-9"}
             />
+            {errors.dateOfBirth && (
+              <p className="text-xs text-destructive">{errors.dateOfBirth}</p>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">{ar ? "العنوان" : "Address"}</Label>
@@ -289,6 +361,7 @@ export function WizardStepNewProfile({
               onChange={(e) =>
                 setNewForm((f) => ({ ...f, address: e.target.value }))
               }
+              maxLength={500}
               placeholder={ar ? "العنوان بالكامل..." : "Full address..."}
               className="h-9"
             />
@@ -317,6 +390,7 @@ export function WizardStepNewProfile({
               onChange={(e) =>
                 setNewForm((f) => ({ ...f, companyName: e.target.value }))
               }
+              maxLength={200}
               placeholder={
                 ar
                   ? "أدخل اسم شركة المقاول أو المورد..."
@@ -334,6 +408,7 @@ export function WizardStepNewProfile({
               onChange={(e) =>
                 setNewForm((f) => ({ ...f, jobTitle: e.target.value }))
               }
+              maxLength={200}
               placeholder={
                 ar
                   ? "مثال: أمن وحراسة، فني، نظافة، سائق..."
@@ -428,7 +503,7 @@ export function WizardStepNewProfile({
           {ar ? "رجوع" : "Back"}
         </Button>
         <Button
-          onClick={() => setStep(3)}
+          onClick={handleNext}
           disabled={
             resHasDuplicates ||
             !newForm.firstName?.trim() ||

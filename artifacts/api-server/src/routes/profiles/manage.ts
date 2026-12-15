@@ -32,7 +32,13 @@ import {
   sanitizeProfileDocuments,
   type ProfileDocumentRow,
 } from "../../lib/upload-validation.js";
-import { resolveProfileTenant, normalizePhotoData } from "./shared.js";
+import {
+  resolveProfileTenant,
+  normalizePhotoData,
+  normalizeProfileDigits,
+  profileFieldIssue,
+} from "./shared.js";
+import { sendFieldIssue } from "../../validation/field-rules.js";
 import { shrinkImageDataUrl } from "../../lib/image-resize.js";
 import { endNotBeforeStart } from "../../lib/date-range.js";
 import { validate } from "../../middlewares/validate.js";
@@ -115,10 +121,32 @@ router.patch(
       return;
     }
 
+    if (req.body && typeof req.body === "object")
+      normalizeProfileDigits(req.body);
     const parsed = UpdateProfileBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
       return;
+    }
+
+    // Format rules (phone, ID, email, names, dates). Fields this edit leaves
+    // unchanged are not checked, so records saved before the rules still save.
+    {
+      const [stored] = await withTenant(propertyId, (tenantDb) =>
+        tenantDb
+          .select()
+          .from(profilesTable)
+          .where(eq(profilesTable.id, params.data.id))
+          .limit(1),
+      );
+      const fieldIssue = profileFieldIssue(
+        parsed.data as Record<string, unknown>,
+        (stored as Record<string, unknown> | undefined) ?? null,
+      );
+      if (fieldIssue) {
+        sendFieldIssue(res, fieldIssue);
+        return;
+      }
     }
 
     // ── Prevent duplicate profile ID, national ID, or phone on update ────

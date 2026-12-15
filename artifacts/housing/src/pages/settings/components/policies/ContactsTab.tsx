@@ -12,6 +12,7 @@ import {
   FormField,
   FormItem,
   FormLabel,
+  FormMessage,
 } from "@/components/ui/form";
 import { Separator } from "@/components/ui/separator";
 import { TabsContent } from "@/components/ui/tabs";
@@ -68,6 +69,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />
@@ -83,6 +85,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                         <FormControl>
                           <Input placeholder="HR Manager" {...field} />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -95,8 +98,15 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {ar ? "الهاتف / واتساب" : "Phone/WhatsApp"}
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="+20 10..." {...field} />
+                          <Input
+                            type="tel"
+                            dir="ltr"
+                            maxLength={20}
+                            placeholder="+20 10..."
+                            {...field}
+                          />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -115,6 +125,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />
@@ -143,6 +154,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />
@@ -161,6 +173,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                             {...field}
                           />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -173,8 +186,15 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {ar ? "الهاتف / واتساب" : "Phone/WhatsApp"}
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="+20 10..." {...field} />
+                          <Input
+                            type="tel"
+                            dir="ltr"
+                            maxLength={20}
+                            placeholder="+20 10..."
+                            {...field}
+                          />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -193,6 +213,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />
@@ -230,6 +251,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />
@@ -245,6 +267,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                         <FormControl>
                           <Input placeholder="Housing Manager" {...field} />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -257,8 +280,15 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {ar ? "الهاتف / واتساب" : "Phone/WhatsApp"}
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="+20 10..." {...field} />
+                          <Input
+                            type="tel"
+                            dir="ltr"
+                            maxLength={20}
+                            placeholder="+20 10..."
+                            {...field}
+                          />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -277,6 +307,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />
@@ -305,6 +336,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />
@@ -323,6 +355,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                             {...field}
                           />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -335,8 +368,15 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {ar ? "الهاتف / واتساب" : "Phone/WhatsApp"}
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="+20 10..." {...field} />
+                          <Input
+                            type="tel"
+                            dir="ltr"
+                            maxLength={20}
+                            placeholder="+20 10..."
+                            {...field}
+                          />
                         </FormControl>
+                        <FormMessage className="text-[11px]" />
                       </FormItem>
                     )}
                   />
@@ -355,6 +395,7 @@ export function renderContactsTab(s: PoliciesSectionState) {
                           {...field}
                         />
                       </FormControl>
+                      <FormMessage className="text-[11px]" />
                     </FormItem>
                   )}
                 />

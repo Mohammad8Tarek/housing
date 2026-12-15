@@ -488,6 +488,7 @@ export default function TabEvaluations({ evaluations, onCommentAdded }: Props) {
                             )}
                           </span>
                           <textarea
+                            maxLength={2000}
                             value={itemTexts[itemKey] || ""}
                             onChange={(e) =>
                               setItemTexts((prev) => ({
@@ -534,6 +535,7 @@ export default function TabEvaluations({ evaluations, onCommentAdded }: Props) {
                     </span>
                     <div className="flex gap-3 items-end">
                       <textarea
+                        maxLength={2000}
                         value={globalComment[evaluation.id] || ""}
                         onChange={(e) =>
                           setGlobalComment((prev) => ({

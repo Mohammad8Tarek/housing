@@ -53,6 +53,15 @@ import {
   DocumentPreviewModal,
   type PreviewableDocument,
 } from "@/components/ui/document-preview-modal";
+import {
+  codeError,
+  nationalIdError,
+  phoneError,
+  emailError,
+  nameError,
+  birthDateError,
+  dateOrderError,
+} from "@/lib/field-rules";
 
 export function ProfileDialog({
   propertyId,
@@ -191,6 +200,8 @@ export function ProfileDialog({
 
   const handleFullArabicNameChange = (val: string) => {
     setFullArabicInput(val);
+    if (errors.firstNameAr)
+      setErrors((p) => ({ ...p, firstNameAr: undefined }));
     const parts = splitCompoundName(val, true);
     const p1 = parts.first;
     const p2 = parts.second;
@@ -537,6 +548,40 @@ export function ProfileDialog({
       errs.nationalId = ar ? "رقم الهوية مطلوب" : "National ID required";
     }
 
+    // Format checks: reject values that don't belong in the field.
+    const codeErr = codeError(form.profileId, ar);
+    if (codeErr) errs.profileId = codeErr;
+    const idErr = nationalIdError(form.nationalId, ar, form.nationality);
+    if (idErr && !errs.nationalId) errs.nationalId = idErr;
+    const phoneErr = phoneError(form.phone, ar);
+    if (phoneErr) errs.phone = phoneErr;
+    const emailErr = emailError(form.email, ar);
+    if (emailErr) errs.email = emailErr;
+    const enNameErr = [
+      form.firstName,
+      form.lastName,
+      form.thirdName,
+      form.fourthName,
+    ]
+      .map((v) => nameError(v, ar, "en"))
+      .find(Boolean);
+    if (enNameErr && !errs.firstName) errs.firstName = enNameErr;
+    const arNameErr = [
+      form.firstNameAr,
+      form.lastNameAr,
+      form.thirdNameAr,
+      form.fourthNameAr,
+    ]
+      .map((v) => nameError(v, ar, "ar"))
+      .find(Boolean);
+    if (arNameErr) errs.firstNameAr = arNameErr;
+    const dobErr = birthDateError(form.dateOfBirth, ar);
+    if (dobErr) errs.dateOfBirth = dobErr;
+    if (form.employmentType !== "THIRD_PARTY" && !form.openContract) {
+      const orderErr = dateOrderError(form.hireDate, form.contractEndDate, ar);
+      if (orderErr) errs.contractEndDate = orderErr;
+    }
+
     if (form.employmentType === "THIRD_PARTY") {
       if (!form.companyName?.trim()) {
         errs.companyName = ar ? "اسم الشركة مطلوب" : "Company name required";
@@ -734,6 +779,7 @@ export function ProfileDialog({
                     <Input
                       value={form.profileId}
                       onChange={(e) => set("profileId", e.target.value)}
+                      maxLength={30}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
@@ -802,6 +848,7 @@ export function ProfileDialog({
                   <Input
                     value={form.nationalId}
                     onChange={(e) => set("nationalId", e.target.value)}
+                    maxLength={20}
                     placeholder={
                       ar
                         ? "الرقم القومي (14 رقم) أو رقم الجواز..."
@@ -867,6 +914,7 @@ export function ProfileDialog({
                       }
                       placeholder="e.g. Mohamed Tarek Ahmed Mahmoud"
                       dir="ltr"
+                      maxLength={400}
                       className={
                         errors.firstName || errors.lastName
                           ? "border-destructive h-9 font-medium"
@@ -890,13 +938,20 @@ export function ProfileDialog({
                           : "e.g. محمد طارق أحمد محمود"
                       }
                       dir="rtl"
-                      className="h-9 font-medium"
+                      maxLength={400}
+                      className={
+                        errors.firstNameAr
+                          ? "border-destructive h-9 font-medium"
+                          : "h-9 font-medium"
+                      }
                     />
                   </div>
                 </div>
-                {(errors.firstName || errors.lastName) && (
+                {(errors.firstName ||
+                  errors.lastName ||
+                  errors.firstNameAr) && (
                   <p className="text-xs text-destructive">
-                    {errors.firstName || errors.lastName}
+                    {errors.firstName || errors.lastName || errors.firstNameAr}
                   </p>
                 )}
                 <p className="text-[10px] text-muted-foreground">
@@ -925,12 +980,18 @@ export function ProfileDialog({
                     onChange={(e) => set("phone", e.target.value)}
                     placeholder="+201..."
                     type="tel"
+                    maxLength={20}
                     className={`h-9 ${
                       duplicates.phone
                         ? "border-destructive focus-visible:ring-destructive bg-destructive/5"
-                        : ""
+                        : errors.phone
+                          ? "border-destructive"
+                          : ""
                     }`}
                   />
+                  {!duplicates.phone && errors.phone && (
+                    <p className="text-xs text-destructive">{errors.phone}</p>
+                  )}
                   {duplicates.phone && (
                     <div className="flex items-center gap-1.5 text-xs text-destructive font-medium mt-1 animate-in fade-in slide-in-from-top-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -964,8 +1025,15 @@ export function ProfileDialog({
                   <DateInput
                     value={form.dateOfBirth}
                     onChange={(iso) => set("dateOfBirth", iso)}
-                    className="h-9"
+                    className={
+                      errors.dateOfBirth ? "h-9 border-destructive" : "h-9"
+                    }
                   />
+                  {errors.dateOfBirth && (
+                    <p className="text-xs text-destructive">
+                      {errors.dateOfBirth}
+                    </p>
+                  )}
                 </FormRow>
 
                 <FormRow label={ar ? "البريد الإلكتروني" : "Email"}>
@@ -974,8 +1042,12 @@ export function ProfileDialog({
                     onChange={(e) => set("email", e.target.value)}
                     placeholder="name@example.com"
                     type="email"
-                    className="h-9"
+                    maxLength={254}
+                    className={errors.email ? "h-9 border-destructive" : "h-9"}
                   />
+                  {errors.email && (
+                    <p className="text-xs text-destructive">{errors.email}</p>
+                  )}
                 </FormRow>
 
                 <FormRow
@@ -985,6 +1057,7 @@ export function ProfileDialog({
                     value={form.emergencyContact || ""}
                     onChange={(e) => set("emergencyContact", e.target.value)}
                     placeholder={ar ? "اسم / رقم هاتف" : "Name / phone"}
+                    maxLength={200}
                     className="h-9"
                   />
                 </FormRow>
@@ -995,6 +1068,7 @@ export function ProfileDialog({
                 <Input
                   value={form.address}
                   onChange={(e) => set("address", e.target.value)}
+                  maxLength={500}
                   placeholder={
                     ar ? "أدخل العنوان بالتفصيل..." : "Full address..."
                   }
@@ -1103,8 +1177,18 @@ export function ProfileDialog({
                         value={form.contractEndDate || ""}
                         onChange={(iso) => set("contractEndDate", iso)}
                         disabled={!!form.openContract}
-                        className="bg-background border-amber-300 dark:border-amber-700 h-9 disabled:opacity-60"
+                        min={form.hireDate || undefined}
+                        className={`bg-background h-9 disabled:opacity-60 ${
+                          errors.contractEndDate
+                            ? "border-destructive"
+                            : "border-amber-300 dark:border-amber-700"
+                        }`}
                       />
+                      {errors.contractEndDate && (
+                        <p className="text-xs text-destructive">
+                          {errors.contractEndDate}
+                        </p>
+                      )}
                       <label className="flex items-center gap-2 cursor-pointer pt-1">
                         <Checkbox
                           checked={!!form.openContract}

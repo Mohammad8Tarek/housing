@@ -33,6 +33,7 @@ import {
 import { SYSTEM_ROLES, WORKFLOW_ROLES, roleColor } from "../utils";
 import { PasswordStrengthMeter } from "../components/PasswordStrengthMeter";
 import { cn } from "@/lib/utils";
+import { normalizeDigits } from "@/lib/field-rules";
 import type { UserDetailPageState } from "./useUserDetailPageState";
 
 export function renderProfileTab(s: UserDetailPageState) {
@@ -47,6 +48,8 @@ export function renderProfileTab(s: UserDetailPageState) {
     setPhone,
     nationalId,
     setNationalId,
+    fieldErrors,
+    setFieldErrors,
     department,
     setDepartment,
     jobTitle,
@@ -70,6 +73,15 @@ export function renderProfileTab(s: UserDetailPageState) {
     handleCopyCredentials,
     handleInstantUnlock,
   } = s;
+  const errorBorder = "border-destructive focus-visible:ring-destructive/20";
+  const clearFieldError = (key: keyof typeof fieldErrors) => {
+    if (fieldErrors[key])
+      setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+  const fieldErrorText = (key: keyof typeof fieldErrors) =>
+    fieldErrors[key] ? (
+      <p className="text-xs text-destructive">{fieldErrors[key]}</p>
+    ) : null;
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
       {/* Main Account Details */}
@@ -110,11 +122,17 @@ export function renderProfileTab(s: UserDetailPageState) {
                 </Label>
                 <Input
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  maxLength={100}
+                  className={cn(fieldErrors.name && errorBorder)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    clearFieldError("name");
+                  }}
                   placeholder={
                     ar ? "الاسم الكامل للموظف" : "Employee Full Name"
                   }
                 />
+                {fieldErrorText("name")}
               </div>
             </div>
 
@@ -126,9 +144,15 @@ export function renderProfileTab(s: UserDetailPageState) {
                 <Input
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  maxLength={254}
+                  className={cn(fieldErrors.email && errorBorder)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError("email");
+                  }}
                   placeholder="user@example.com"
                 />
+                {fieldErrorText("email")}
               </div>
 
               <div className="space-y-1.5">
@@ -136,10 +160,18 @@ export function renderProfileTab(s: UserDetailPageState) {
                   {ar ? "رقم الهاتف" : "Phone Number"}
                 </Label>
                 <Input
+                  type="tel"
+                  dir="ltr"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  maxLength={20}
+                  className={cn(fieldErrors.phone && errorBorder)}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    clearFieldError("phone");
+                  }}
                   placeholder="+20 100 000 0000"
                 />
+                {fieldErrorText("phone")}
               </div>
 
               <div className="space-y-1.5">
@@ -148,15 +180,22 @@ export function renderProfileTab(s: UserDetailPageState) {
                 </Label>
                 <Input
                   value={nationalId}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setNationalId(
-                      e.target.value.replace(/\D/g, "").slice(0, 14),
-                    )
-                  }
+                      normalizeDigits(e.target.value)
+                        .replace(/\D/g, "")
+                        .slice(0, 14),
+                    );
+                    clearFieldError("nationalId");
+                  }}
                   placeholder="29901011234567"
                   maxLength={14}
-                  className="font-mono tracking-wider"
+                  className={cn(
+                    "font-mono tracking-wider",
+                    fieldErrors.nationalId && errorBorder,
+                  )}
                 />
+                {fieldErrorText("nationalId")}
               </div>
             </div>
 
@@ -167,6 +206,7 @@ export function renderProfileTab(s: UserDetailPageState) {
                 </Label>
                 <Input
                   value={department}
+                  maxLength={200}
                   onChange={(e) => setDepartment(e.target.value)}
                   placeholder={
                     ar

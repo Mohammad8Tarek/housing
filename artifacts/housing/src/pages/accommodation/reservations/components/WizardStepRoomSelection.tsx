@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
+import { dateOrderError } from "@/lib/field-rules";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -101,6 +102,7 @@ export function WizardStepRoomSelection({
   createAssignmentMutation,
   createReservationMutation,
 }: WizardStepRoomSelectionProps) {
+  const checkOutOrderError = dateOrderError(checkInDate, expectedCheckOut, ar);
   return (
     <div className="space-y-4 py-2">
       <div className="grid grid-cols-2 gap-3">
@@ -120,7 +122,11 @@ export function WizardStepRoomSelection({
             value={expectedCheckOut}
             onChange={(iso) => setExpectedCheckOut(iso)}
             min={checkInDate}
+            className={checkOutOrderError ? "border-destructive" : undefined}
           />
+          {checkOutOrderError && (
+            <p className="text-xs text-destructive">{checkOutOrderError}</p>
+          )}
           {((selectedProfile?.employmentType !== "THIRD_PARTY" &&
             selectedProfile?.contractEndDate) ||
             (newForm.employmentType === "INTERNAL" &&
@@ -587,6 +593,7 @@ export function WizardStepRoomSelection({
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           rows={2}
+          maxLength={2000}
           placeholder={ar ? "أي ملاحظات إضافية..." : "Any additional notes..."}
         />
       </div>

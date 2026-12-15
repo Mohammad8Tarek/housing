@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
+import { changed, roomNumberError } from "@/lib/field-rules";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { Button } from "@/components/ui/button";
 import {
@@ -98,6 +99,14 @@ export function FloorsTab({
           ? "المبنى ورقم الطابق مطلوبان"
           : "Building and floor number are required",
       );
+      return;
+    }
+    const floorErr =
+      !editFloor || changed(editFloor.floorNumber, fForm.floorNumber)
+        ? roomNumberError(fForm.floorNumber, ar)
+        : null;
+    if (floorErr) {
+      toast.error(`${ar ? "رقم الطابق" : "Floor Number"}: ${floorErr}`);
       return;
     }
     try {

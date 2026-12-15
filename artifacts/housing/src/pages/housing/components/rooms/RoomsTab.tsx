@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLanguage } from "@/context/LanguageContext";
 import { useProperty } from "@/context/PropertyContext";
 import { toast } from "sonner";
+import { changed, intRangeError, roomNumberError } from "@/lib/field-rules";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { Button } from "@/components/ui/button";
 import { DebouncedSearchInput } from "@/components/ui/debounced-search-input";
@@ -211,6 +212,27 @@ export function RoomsTab({
     }
     if (buildingFloors.length > 0 && !rForm.floorId) {
       toast.error(ar ? "يرجى تحديد الطابق" : "Please select a floor");
+      return;
+    }
+    // On edit, only check values that changed (older rooms may hold legacy data).
+    const roomNoErr =
+      !editRoom || changed(editRoom.roomNumber || "", rForm.roomNumber)
+        ? roomNumberError(rForm.roomNumber, ar)
+        : null;
+    if (roomNoErr) {
+      toast.error(`${ar ? "رقم الغرفة" : "Room Number"}: ${roomNoErr}`);
+      return;
+    }
+    const capacityErr =
+      !editRoom || changed(editRoom.capacity || 2, rForm.capacity)
+        ? String(rForm.capacity ?? "").trim() === ""
+          ? ar
+            ? "السعة مطلوبة"
+            : "Capacity is required"
+          : intRangeError(rForm.capacity, 1, 50, ar)
+        : null;
+    if (capacityErr) {
+      toast.error(`${ar ? "السعة القصوى" : "Max Capacity"}: ${capacityErr}`);
       return;
     }
 

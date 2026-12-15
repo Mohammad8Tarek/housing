@@ -56,6 +56,22 @@ import {
   SendWhatsAppBody,
 } from "../validation/schemas.js";
 
+import {
+  firstFieldIssue,
+  dateRangeIssue,
+  normalizeDigitFields,
+  sendFieldIssue,
+  type FieldKind,
+} from "../validation/field-rules.js";
+
+const RESERVATION_FIELD_RULES: Record<string, FieldKind> = {
+  guestPhone: "phone",
+  guestIdCardNumber: "nationalId",
+  profileCode: "code",
+  firstName: "name",
+  lastName: "name",
+};
+
 const router: Router = Router();
 
 /**
@@ -247,6 +263,7 @@ router.post(
       return;
     }
 
+    normalizeDigitFields(req.body, ["guestPhone", "guestIdCardNumber"]);
     const parsed = CreateReservationBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
@@ -254,6 +271,48 @@ router.post(
     }
 
     const body = req.body as any;
+    {
+      // A reservation for an existing employee carries that profile's data;
+      // values equal to the stored profile are not re-checked, so profiles
+      // saved before these rules can still be booked.
+      let linked: Record<string, unknown> | null = null;
+      const linkedCode =
+        typeof body.profileCode === "string" ? body.profileCode.trim() : "";
+      if (linkedCode) {
+        const [prof] = await withTenant(propertyId, (tenantDb) =>
+          tenantDb
+            .select({
+              profileId: profilesTable.profileId,
+              phone: profilesTable.phone,
+              nationalId: profilesTable.nationalId,
+              firstName: profilesTable.firstName,
+              lastName: profilesTable.lastName,
+            })
+            .from(profilesTable)
+            .where(eq(profilesTable.profileId, linkedCode))
+            .limit(1),
+        );
+        if (prof)
+          linked = {
+            profileCode: prof.profileId,
+            guestPhone: prof.phone,
+            // The booking form sends the employee code when there is no ID.
+            guestIdCardNumber: prof.nationalId || prof.profileId,
+            firstName: prof.firstName,
+            lastName: prof.lastName,
+          };
+      }
+      const issue =
+        firstFieldIssue(body, RESERVATION_FIELD_RULES, {
+          nationality: body.nationality,
+          previous: linked,
+        }) ??
+        dateRangeIssue(body.checkInDate, body.checkOutDate, "checkOutDate");
+      if (issue) {
+        sendFieldIssue(res, issue);
+        return;
+      }
+    }
 
     try {
       const result = await withTenant(propertyId, async (tenantDb) => {
@@ -614,6 +673,7 @@ router.patch(
     try {
       let propertyId = getTenantId(req);
       const params = UpdateReservationParams.safeParse(req.params);
+      normalizeDigitFields(req.body, ["guestPhone", "guestIdCardNumber"]);
       const parsed = UpdateReservationBody.safeParse(req.body);
       if (!params.success || !parsed.success) {
         res.status(400).json({ error: "Invalid request" });
@@ -627,6 +687,13 @@ router.patch(
             .select({
               id: reservationsTable.id,
               status: reservationsTable.status,
+              firstName: reservationsTable.firstName,
+              lastName: reservationsTable.lastName,
+              guestPhone: reservationsTable.guestPhone,
+              guestIdCardNumber: reservationsTable.guestIdCardNumber,
+              nationality: reservationsTable.nationality,
+              checkInDate: reservationsTable.checkInDate,
+              checkOutDate: reservationsTable.checkOutDate,
             })
             .from(reservationsTable)
             .where(eq(reservationsTable.id, params.data.id));
@@ -650,6 +717,30 @@ router.patch(
       if (!assertResvPropertyAccess(req, res, propertyId)) return;
 
       const body = req.body as any;
+      // Format rules and date order. Unchanged fields are not re-checked, so
+      // reservations saved before these rules can still be edited.
+      {
+        const prev = existingReservation as Record<string, unknown>;
+        const pick = (f: string) => (body[f] !== undefined ? body[f] : prev[f]);
+        const datesChanged =
+          body.checkInDate !== undefined || body.checkOutDate !== undefined;
+        const issue =
+          firstFieldIssue(body, RESERVATION_FIELD_RULES, {
+            nationality: pick("nationality"),
+            previous: prev,
+          }) ??
+          (datesChanged
+            ? dateRangeIssue(
+                pick("checkInDate"),
+                pick("checkOutDate"),
+                "checkOutDate",
+              )
+            : null);
+        if (issue) {
+          sendFieldIssue(res, issue);
+          return;
+        }
+      }
       // Status is not editable here: writing it directly skipped the bed,
       // room and stay changes of check-in / checkout / cancel. Sending the
       // current status back unchanged (an edit form echoing it) is ignored.

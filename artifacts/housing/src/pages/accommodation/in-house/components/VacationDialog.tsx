@@ -130,6 +130,7 @@ export function VacationDialog({
               }
               value={vacationNotes}
               onChange={(e) => setVacationNotes(e.target.value)}
+              maxLength={2000}
               rows={2}
             />
           </div>

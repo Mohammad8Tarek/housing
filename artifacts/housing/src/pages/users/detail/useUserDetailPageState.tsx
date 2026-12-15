@@ -24,6 +24,13 @@ import {
 } from "@/lib/permissions";
 import { evaluatePassword } from "../components/PasswordStrengthMeter";
 import { toast } from "sonner";
+import {
+  changed,
+  emailError,
+  nameError,
+  nationalIdError,
+  phoneError,
+} from "@/lib/field-rules";
 import { ALL_ROLES, ActiveTab } from "./detail.constants";
 
 export function useUserDetailPageState() {
@@ -120,6 +127,13 @@ export function useUserDetailPageState() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [nationalId, setNationalId] = useState("");
+  // Inline format errors for the profile fields (shown under each input).
+  const [fieldErrors, setFieldErrors] = useState<{
+    name?: string;
+    email?: string;
+    phone?: string;
+    nationalId?: string;
+  }>({});
   const [department, setDepartment] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [primaryRole, setPrimaryRole] = useState("user");
@@ -178,6 +192,7 @@ export function useUserDetailPageState() {
     setEmail(user.email || "");
     setPhone(user.phone || "");
     setNationalId((user as any).nationalId || (user as any).national_id || "");
+    setFieldErrors({});
     setDepartment(user.department || "");
     setJobTitle(user.jobTitle || "");
     const r = (user.roles?.[0] || "user").toLowerCase();
@@ -610,6 +625,40 @@ export function useUserDetailPageState() {
       }
     }
 
+    // Format checks: only for fields changed from the loaded record, so
+    // older records with legacy values can still be saved.
+    const initialName = user.name || user.username || "";
+    const initialNationalId =
+      (user as any).nationalId || (user as any).national_id || "";
+    const nextErrors: typeof fieldErrors = {};
+    if (changed(initialName, name)) {
+      if (!name.trim() && initialName.trim()) {
+        nextErrors.name = ar ? "الاسم مطلوب" : "Name is required";
+      } else {
+        const m = nameError(name, ar);
+        if (m) nextErrors.name = m;
+      }
+    }
+    if (changed(user.email, email)) {
+      const m = emailError(email, ar);
+      if (m) nextErrors.email = m;
+    }
+    if (changed(user.phone, phone)) {
+      const m = phoneError(phone, ar);
+      if (m) nextErrors.phone = m;
+    }
+    if (changed(initialNationalId, nationalId)) {
+      const m = nationalIdError(nationalId, ar);
+      if (m) nextErrors.nationalId = m;
+    }
+    setFieldErrors(nextErrors);
+    const firstError = Object.values(nextErrors).find(Boolean);
+    if (firstError) {
+      handleTabChange("profile");
+      toast.error(firstError);
+      return;
+    }
+
     const payload: any = {
       name,
       email: email || null,
@@ -895,6 +944,8 @@ export function useUserDetailPageState() {
     setPhone,
     nationalId,
     setNationalId,
+    fieldErrors,
+    setFieldErrors,
     department,
     setDepartment,
     jobTitle,

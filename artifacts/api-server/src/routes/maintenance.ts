@@ -1468,6 +1468,26 @@ router.post(
         res.status(400).json({ success: false, message: parsed.error.message });
         return;
       }
+      {
+        const pr = (parsed.data as { priority?: unknown }).priority;
+        if (
+          pr !== undefined &&
+          pr !== null &&
+          pr !== "" &&
+          !["LOW", "MEDIUM", "HIGH", "URGENT"].includes(
+            String(pr).toUpperCase(),
+          )
+        ) {
+          res.status(400).json({
+            success: false,
+            message:
+              "الأولوية لازم تكون منخفضة أو متوسطة أو عالية أو عاجلة (Priority must be low, medium, high or urgent)",
+            code: "INVALID_FIELD",
+            field: "priority",
+          });
+          return;
+        }
+      }
 
       const category = (
         req.body.category ||
