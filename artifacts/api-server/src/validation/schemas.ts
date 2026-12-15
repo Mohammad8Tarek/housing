@@ -567,11 +567,21 @@ export const FeedbackContentParams = z
   .passthrough();
 
 const digitsQuery = z.string().regex(/^\d{1,6}$/, "must be a whole number");
+/**
+ * Largest page any list route serves. The biggest page a client asks for
+ * today is 5000 (report datasets, room assignment, reservations); a larger
+ * `limit` is lowered to this instead of refused, so old clients keep working
+ * but one request cannot ask the database for a million rows.
+ */
+export const MAX_LIST_LIMIT = 5000;
+const listLimitQuery = digitsQuery.transform((v) =>
+  String(Math.min(Number(v), MAX_LIST_LIMIT)),
+);
 /** Common list-query keys; any other key passes through untouched for the handler. */
 export const CommonListQuery = z
   .object({
     page: digitsQuery.optional(),
-    limit: digitsQuery.optional(),
+    limit: listLimitQuery.optional(),
     search: z.string().max(200).optional(),
   })
   .passthrough();

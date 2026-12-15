@@ -8,6 +8,8 @@ import {
   CustomReportQueryBody,
   GateLogsQuery,
   RoomImportExecuteBody,
+  CommonListQuery,
+  MAX_LIST_LIMIT,
 } from "../schemas.js";
 import { IdParams, zDateString } from "../common.js";
 import { safeSchemaName } from "../../lib/pg-ident.js";
@@ -117,5 +119,20 @@ describe("safeSchemaName", () => {
   it("rejects injection attempts", () => {
     expect(() => safeSchemaName('public"; DROP SCHEMA x; --')).toThrow();
     expect(() => safeSchemaName("a.b")).toThrow();
+  });
+});
+
+describe("CommonListQuery limit", () => {
+  it("lowers an oversized limit to the cap instead of refusing it", () => {
+    expect(CommonListQuery.parse({ limit: "999999" }).limit).toBe(
+      String(MAX_LIST_LIMIT),
+    );
+    expect(CommonListQuery.parse({ limit: "5000" }).limit).toBe("5000");
+    expect(CommonListQuery.parse({ limit: "25" }).limit).toBe("25");
+    expect(CommonListQuery.parse({}).limit).toBeUndefined();
+  });
+
+  it("still refuses a limit that is not a whole number", () => {
+    expect(() => CommonListQuery.parse({ limit: "-1" })).toThrow();
   });
 });
