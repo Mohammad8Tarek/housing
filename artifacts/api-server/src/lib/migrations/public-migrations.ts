@@ -1636,9 +1636,24 @@ We wish you a safe trip and a pleasant stay! ✨';`,
   {
     // New accommodation permissions (policy exceptions, vacation substitutes):
     // users already trusted with the single-occupancy override get them, so
-    // nobody loses the ability to approve an exception on deploy. Idempotent.
+    // nobody loses the ability to approve an exception on deploy. Runs ONCE
+    // per database (recorded in public.data_migrations_applied): it used to
+    // run on every boot and put the permission back on a user an admin had
+    // just taken it from.
     name: "users.grant_policy_exception_permissions",
-    q: `UPDATE public.users
+    q: `CREATE TABLE IF NOT EXISTS public.data_migrations_applied (
+      name TEXT PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM public.data_migrations_applied
+        WHERE name = 'users.grant_policy_exception_permissions'
+      ) THEN
+        RETURN;
+      END IF;
+      UPDATE public.users
         SET permissions = array_append(permissions, 'accommodation.approve_policy_exception')
         WHERE ('accommodation.override_single_occupancy' = ANY(permissions)
                OR 'reservations.override_single_occupancy' = ANY(permissions))
@@ -1648,7 +1663,11 @@ We wish you a safe trip and a pleasant stay! ✨';`,
         WHERE ('accommodation.override_single_occupancy' = ANY(permissions)
                OR 'reservations.override_single_occupancy' = ANY(permissions)
                OR 'accommodation.edit' = ANY(permissions))
-          AND NOT ('accommodation.override_vacation' = ANY(permissions));`,
+          AND NOT ('accommodation.override_vacation' = ANY(permissions));
+      INSERT INTO public.data_migrations_applied (name)
+        VALUES ('users.grant_policy_exception_permissions')
+        ON CONFLICT (name) DO NOTHING;
+    END $$;`,
   },
   {
     // Two-step verification (TOTP) per user; secrets encrypted, recovery

@@ -134,4 +134,25 @@ describe("data-changing startup migrations — safe on any installation", () => 
       sql.indexOf("UPDATE public.property_whatsapp_configs"),
     );
   });
+
+  it("every UPDATE runs once per database, so an admin's later edit stays", () => {
+    for (const m of all) {
+      const sql = q(m);
+      if (/\bUPDATE\s+\S+\s+SET\b/i.test(sql) || /\bUPDATE %I\./i.test(sql)) {
+        expect(
+          /FROM public\.data_migrations_applied/.test(sql) &&
+            /INSERT INTO public\.data_migrations_applied/.test(sql),
+          `"${m.name}" changes rows on every boot`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("the policy-exception permission grant runs once", () => {
+    const sql = q(byName("users.grant_policy_exception_permissions")!);
+    expect(sql).toMatch(/'users\.grant_policy_exception_permissions'/);
+    expect(sql.indexOf("FROM public.data_migrations_applied")).toBeLessThan(
+      sql.indexOf("UPDATE public.users"),
+    );
+  });
 });
