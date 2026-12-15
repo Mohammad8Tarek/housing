@@ -11,6 +11,7 @@ import { useLocation } from "wouter";
 import { Moon, Sun, Bell, LogOut } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import { apiFetch, clearSessionCache } from "../lib/api";
+import { storedEmployeeJson } from "../lib/stored-employee";
 import {
   usePortalProfile,
   usePortalRoom,
@@ -436,7 +437,7 @@ export default function Dashboard() {
           return;
         }
 
-        const empJson = JSON.stringify(emp);
+        const empJson = storedEmployeeJson(emp);
         sessionStorage.setItem("portal_employee", empJson);
         localStorage.setItem("portal_employee", empJson);
 

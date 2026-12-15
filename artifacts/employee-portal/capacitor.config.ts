@@ -6,8 +6,16 @@ const config: CapacitorConfig = {
   webDir: "dist",
   server: {
     androidScheme: "https",
-    cleartext: true,
-    allowNavigation: ["*"],
+    // Production talks to the API over HTTPS only. Local cleartext hosts for
+    // development are allowed in android/.../xml/network_security_config.xml.
+    cleartext: false,
+    // Only our own hosts may load inside the app's WebView; any other link
+    // (WhatsApp, maps, mobile-key passes) opens in the system browser/app.
+    allowNavigation: [
+      "resident.sunrise-resorts.com",
+      "sunrise-api-production-098dcd85.up.railway.app",
+      "housing-employee-portal.vercel.app",
+    ],
   },
   plugins: {
     LocalNotifications: {
