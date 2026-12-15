@@ -1,5 +1,7 @@
 ﻿// Admin view of a user's two-step verification: on/off, and a reset for a
-// user who lost their phone (they set it up again after signing in).
+// user who lost their phone (they set it up again after signing in). The
+// admin confirms the reset with their own password.
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import {
@@ -10,6 +12,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -32,10 +44,21 @@ export function UserTwoFactorCard({
         `/api/users/${userId}/2fa`,
       ),
   });
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const closeConfirm = () => {
+    setConfirmOpen(false);
+    setPassword("");
+  };
   const reset = useMutation({
-    mutationFn: () =>
-      customFetch(`/api/users/${userId}/2fa/reset`, { method: "POST" }),
+    mutationFn: (pw: string) =>
+      customFetch(`/api/users/${userId}/2fa/reset`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password: pw }),
+      }),
     onSuccess: () => {
+      closeConfirm();
       toast.success(
         ar
           ? "تم إلغاء التحقق بخطوتين للمستخدم وتسجيل خروجه"
@@ -44,7 +67,18 @@ export function UserTwoFactorCard({
       qc.invalidateQueries({ queryKey: key });
       qc.invalidateQueries({ queryKey: ["sessions", userId] });
     },
-    onError: () => toast.error(ar ? "تعذر الإلغاء" : "Reset failed"),
+    onError: (e: any) => {
+      const code = e?.data?.code;
+      toast.error(
+        code === "REAUTH_FAILED" || code === "PASSWORD_REQUIRED"
+          ? ar
+            ? "كلمة المرور بتاعتك غير صحيحة"
+            : "Your password is not correct"
+          : ar
+            ? "تعذر الإلغاء"
+            : "Reset failed",
+      );
+    },
   });
 
   return (
@@ -79,16 +113,7 @@ export function UserTwoFactorCard({
               variant="outline"
               className="text-destructive hover:text-destructive"
               disabled={reset.isPending}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    ar
-                      ? "إلغاء التحقق بخطوتين لهذا المستخدم وتسجيل خروجه من كل الأجهزة؟"
-                      : "Reset this user's two-step verification and sign them out everywhere?",
-                  )
-                )
-                  reset.mutate();
-              }}
+              onClick={() => setConfirmOpen(true)}
             >
               {ar ? "إلغاء (ضاع الموبايل)" : "Reset (lost phone)"}
             </Button>
@@ -99,6 +124,62 @@ export function UserTwoFactorCard({
           </Badge>
         )}
       </CardContent>
+      <Dialog
+        open={confirmOpen}
+        onOpenChange={(o) => (o ? setConfirmOpen(true) : closeConfirm())}
+      >
+        <DialogContent className="max-w-sm" dir={ar ? "rtl" : "ltr"}>
+          <DialogHeader>
+            <DialogTitle>
+              {ar ? "إلغاء التحقق بخطوتين" : "Reset two-step verification"}
+            </DialogTitle>
+            <DialogDescription>
+              {ar
+                ? "هيتلغي التحقق بخطوتين لهذا المستخدم ويتسجل خروجه من كل الأجهزة. اكتب كلمة المرور بتاعتك للتأكيد."
+                : "This turns off the user's two-step verification and signs them out everywhere. Enter your own password to confirm."}
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (password) reset.mutate(password);
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="reset-2fa-password">
+                {ar ? "كلمة المرور بتاعتك" : "Your password"}
+              </Label>
+              <Input
+                id="reset-2fa-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={reset.isPending}
+                autoFocus
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={closeConfirm}
+                disabled={reset.isPending}
+              >
+                {ar ? "إلغاء" : "Cancel"}
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={!password || reset.isPending}
+              >
+                {ar ? "إلغاء التحقق بخطوتين" : "Reset"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

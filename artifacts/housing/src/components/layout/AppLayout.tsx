@@ -64,6 +64,7 @@ import {
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
+import { PasswordExpiredGate } from "@/components/PasswordExpiredGate";
 import { SessionsList } from "@/components/SessionsList";
 import { TwoFactorDialog } from "@/components/TwoFactorDialog";
 import { TwoFactorSetupGate } from "@/components/TwoFactorSetupGate";
@@ -658,6 +659,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   if ((user as any)?.mfaSetupRequired) {
     return (
       <TwoFactorSetupGate ar={ar} onLogout={() => logoutMutation.mutate()} />
+    );
+  }
+
+  // The password is past the policy's expiry: the server refuses everything
+  // but changing it (and signing out), so show only that.
+  if ((user as any)?.passwordExpired) {
+    return (
+      <PasswordExpiredGate ar={ar} onLogout={() => logoutMutation.mutate()} />
     );
   }
 
