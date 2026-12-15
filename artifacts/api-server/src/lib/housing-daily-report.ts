@@ -97,6 +97,23 @@ const fullName = (ar?: string, en?: string) => (ar || en || "").trim() || "—";
 const cairoDate = (col: any) =>
   sql`(nullif(${col}, '')::timestamptz AT TIME ZONE ${REPORT_TIME_ZONE})::date`;
 
+/**
+ * Room moves on one Cairo day for one property. The log is a single shared
+ * table (public.room_moves) holding every hotel's moves, so it must be
+ * filtered by property_id; a move between hotels has a row in each hotel.
+ */
+export function roomMovesForDaySql(propertyId: number, date: string) {
+  return sql`
+      SELECT resident_name, resident_name_en, employee_id AS code, department,
+             old_room_number, old_bed_number, old_building_name,
+             new_room_number, new_bed_number, new_building_name,
+             move_reason, action_by_username
+      FROM public.room_moves
+      WHERE property_id = ${propertyId}
+        AND (created_at AT TIME ZONE ${REPORT_TIME_ZONE})::date = ${date}::date
+      ORDER BY created_at ASC`;
+}
+
 /** Build today's housing operations report for one property (Cairo date). */
 export async function buildHousingDailyReport(
   propertyId: number,
@@ -129,16 +146,9 @@ export async function buildHousingDailyReport(
       ORDER BY a.created_at ASC`),
     );
 
-    // Room moves today.
+    // Room moves today, in this property only.
     const transfers = rows(
-      await tenantDb.execute(sql`
-      SELECT resident_name, resident_name_en, employee_id AS code, department,
-             old_room_number, old_bed_number, old_building_name,
-             new_room_number, new_bed_number, new_building_name,
-             move_reason, action_by_username
-      FROM room_moves
-      WHERE (created_at AT TIME ZONE ${REPORT_TIME_ZONE})::date = ${date}::date
-      ORDER BY created_at ASC`),
+      await tenantDb.execute(roomMovesForDaySql(propertyId, date)),
     );
 
     // Real departures today (transfers keep their own TRANSFERRED history row,
