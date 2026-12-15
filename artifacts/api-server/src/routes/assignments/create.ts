@@ -32,6 +32,10 @@ import {
   deleteSourceProfileOnTransfer,
 } from "../../lib/cross-property-service.js";
 import {
+  findActiveStayInOtherProperty,
+  stayElsewhereRefusal,
+} from "../../lib/stay-elsewhere.js";
+import {
   sendCheckInWhatsAppNotification,
   sendWelcomeWhatsAppForAssignment,
 } from "../../lib/whatsapp-engine.js";
@@ -113,6 +117,26 @@ router.post(
         logger.info(
           `[assignments] Auto-discovered profile #${parsed.data.profileId} in source property #${foundSource.propertyId} (${foundSource.profile.firstName} ${foundSource.profile.lastName})`,
         );
+      }
+    }
+
+    // One hotel at a time: a person still housed in another property is not
+    // moved here automatically. The user checks them out there first.
+    {
+      const fromOtherHotel =
+        effectiveSourcePropId && effectiveSourcePropId !== propertyId
+          ? effectiveSourcePropId
+          : null;
+      const known: any = fromOtherHotel ? null : localProfile;
+      const stayElsewhere = await findActiveStayInOtherProperty(propertyId, {
+        nationalId: known?.nationalId,
+        staffCode: known?.profileId,
+        rowId: fromOtherHotel ? parsed.data.profileId : null,
+        rowPropertyId: fromOtherHotel,
+      });
+      if (stayElsewhere) {
+        res.status(409).json(stayElsewhereRefusal(stayElsewhere));
+        return;
       }
     }
 
