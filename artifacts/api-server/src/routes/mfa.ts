@@ -8,17 +8,23 @@ import { Router, type Request, type Response } from "express";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { db, userMfaTable, usersTable } from "@workspace/db";
-import { requirePermission } from "../middlewares/permissions.js";
+import {
+  isBlockedUserStatus,
+  requirePermission,
+} from "../middlewares/permissions.js";
 import { validate } from "../middlewares/validate.js";
 import {
   IdParams,
   TwoFactorCodeBody,
   TwoFactorDisableBody,
+  TwoFactorResetBody,
 } from "../validation/schemas.js";
+import { reauthRateLimit } from "../middlewares/rate-limit.js";
 import {
   decryptSecret,
   encryptSecret,
   hashRecoveryCode,
+  isLegacySecret,
   matchRecoveryCode,
   newRecoveryCodes,
   newSecret,
@@ -44,7 +50,7 @@ async function me(req: Request, res: Response) {
     .from(usersTable)
     .where(eq(usersTable.id, userId))
     .limit(1);
-  if (!user) {
+  if (!user || isBlockedUserStatus(user.status)) {
     res.status(401).json({ error: "غير مسجل الدخول / Not authenticated" });
     return null;
   }
@@ -166,7 +172,9 @@ router.post(
       }
       const codes = newRecoveryCodes();
       await upsert(ctx.user.id, {
-        secretEnc: ctx.mfa.pendingSecretEnc,
+        // Re-encrypted, so a setup started before an upgrade of the
+        // encryption format is saved in the current one.
+        secretEnc: encryptSecret(secret),
         pendingSecretEnc: null,
         enabled: true,
         recoveryHashes: codes.map(hashRecoveryCode),
@@ -201,11 +209,8 @@ router.post(
           .json({ error: "التحقق بخطوتين غير مفعّل / Not enabled" });
         return;
       }
-      const step = verifyTotp(
-        decryptSecret(ctx.mfa.secretEnc),
-        req.body.code,
-        ctx.mfa.lastUsedStep,
-      );
+      const plainSecret = decryptSecret(ctx.mfa.secretEnc);
+      const step = verifyTotp(plainSecret, req.body.code, ctx.mfa.lastUsedStep);
       if (step == null) {
         res.status(400).json(WRONG_CODE);
         return;
@@ -214,6 +219,9 @@ router.post(
       await upsert(ctx.user.id, {
         recoveryHashes: codes.map(hashRecoveryCode),
         lastUsedStep: step,
+        ...(isLegacySecret(ctx.mfa.secretEnc)
+          ? { secretEnc: encryptSecret(plainSecret) }
+          : {}),
       });
       await log(
         req,
@@ -231,6 +239,7 @@ router.post(
 // POST /auth/2fa/disable { password, code }
 router.post(
   "/auth/2fa/disable",
+  reauthRateLimit,
   validate({ body: TwoFactorDisableBody }),
   async (req, res, next) => {
     try {
@@ -336,16 +345,44 @@ router.get(
   },
 );
 
-// POST /users/:id/2fa/reset — turn it off for a user who lost their device
-// (they set it up again after signing in; their other sessions end).
+// POST /users/:id/2fa/reset { password } — turn it off for a user who lost
+// their device (they set it up again after signing in; their other sessions
+// end). The admin confirms with their own password, so a stolen session alone
+// cannot remove anyone's two-step verification (their own included).
 router.post(
   "/users/:id/2fa/reset",
+  reauthRateLimit,
   requirePermission("users", "edit"),
-  validate({ params: IdParams }),
+  validate({ params: IdParams, body: TwoFactorResetBody }),
   async (req, res, next) => {
     try {
       const t = await managed(req, res);
       if (!t) return;
+      const password =
+        typeof req.body?.password === "string" ? req.body.password : "";
+      if (!password) {
+        res.status(400).json({
+          error:
+            "اكتب كلمة المرور بتاعتك للتأكيد / Enter your own password to confirm",
+          code: "PASSWORD_REQUIRED",
+        });
+        return;
+      }
+      const [actorRow] = await db
+        .select({ passwordHash: usersTable.passwordHash })
+        .from(usersTable)
+        .where(eq(usersTable.id, Number(t.actor.id)))
+        .limit(1);
+      if (
+        !actorRow?.passwordHash ||
+        !(await bcrypt.compare(password, actorRow.passwordHash))
+      ) {
+        res.status(400).json({
+          error: "كلمة المرور غير صحيحة / Wrong password",
+          code: "REAUTH_FAILED",
+        });
+        return;
+      }
       await db.delete(userMfaTable).where(eq(userMfaTable.userId, t.target.id));
       const ended = await revokeUserSessions(
         req,

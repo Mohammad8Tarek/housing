@@ -1,7 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { revokeUserSessions } from "../lib/session-revoke.js";
-import { invalidateAuthUserCache } from "../middlewares/permissions.js";
-import { decryptSecret, matchRecoveryCode, verifyTotp } from "../lib/mfa.js";
+import {
+  invalidateAuthUserCache,
+  isBlockedUserStatus,
+} from "../middlewares/permissions.js";
+import {
+  decryptSecret,
+  encryptSecret,
+  isLegacySecret,
+  matchRecoveryCode,
+  verifyTotp,
+} from "../lib/mfa.js";
 import { Router, type Request, type Response } from "express";
 import crypto from "node:crypto";
 import {
@@ -211,11 +220,7 @@ router.post("/auth/login", async (req, res): Promise<void> => {
 
   // Checked after the password on purpose: only someone who knows the
   // password learns that the account is disabled.
-  if (
-    ["inactive", "locked", "suspended", "disabled"].includes(
-      String(user.status ?? "").toLowerCase(),
-    )
-  ) {
+  if (isBlockedUserStatus(user.status)) {
     res.status(401).json({
       error: "الحساب موقوف. تواصل مع مدير النظام / Account disabled",
       code: "ACCOUNT_DISABLED",
@@ -390,7 +395,12 @@ router.post(
       .from(userMfaTable)
       .where(eq(userMfaTable.userId, pending.userId))
       .limit(1);
-    if (!user || !mfa?.enabled || !mfa.secretEnc) {
+    if (
+      !user ||
+      isBlockedUserStatus(user.status) ||
+      !mfa?.enabled ||
+      !mfa.secretEnc
+    ) {
       delete (req.session as any).pendingMfa;
       res.status(401).json(INVALID_CREDENTIALS_BODY);
       return;
@@ -407,11 +417,8 @@ router.post(
     }
 
     const code = String(req.body.code ?? "").trim();
-    const step = verifyTotp(
-      decryptSecret(mfa.secretEnc),
-      code,
-      mfa.lastUsedStep,
-    );
+    const plainSecret = decryptSecret(mfa.secretEnc);
+    const step = verifyTotp(plainSecret, code, mfa.lastUsedStep);
     const recoveryIdx =
       step == null ? matchRecoveryCode(code, mfa.recoveryHashes ?? []) : -1;
 
@@ -460,17 +467,23 @@ router.post(
       return;
     }
 
-    // Accepted: remember the step (no replay) or burn the recovery code.
+    // Accepted: remember the step (no replay) or burn the recovery code. A
+    // secret still saved in the older encryption format is re-saved in the
+    // current one.
+    const reencrypted = isLegacySecret(mfa.secretEnc)
+      ? { secretEnc: encryptSecret(plainSecret) }
+      : {};
     await db
       .update(userMfaTable)
       .set(
         step != null
-          ? { lastUsedStep: step, updatedAt: new Date() }
+          ? { lastUsedStep: step, updatedAt: new Date(), ...reencrypted }
           : {
               recoveryHashes: (mfa.recoveryHashes ?? []).filter(
                 (_, i) => i !== recoveryIdx,
               ),
               updatedAt: new Date(),
+              ...reencrypted,
             },
       )
       .where(eq(userMfaTable.userId, user.id));
@@ -589,6 +602,15 @@ router.get("/auth/me", async (req, res): Promise<void> => {
     res.status(401).json({ error: "User not found" });
     return;
   }
+  // Disabled after signing in: the session ends here too.
+  if (isBlockedUserStatus(user.status)) {
+    req.session.destroy(() => {});
+    res.status(401).json({
+      error: "الحساب موقوف. تواصل مع مدير النظام / Account disabled",
+      code: "ACCOUNT_DISABLED",
+    });
+    return;
+  }
 
   const roles = (user.roles ?? []).map(normalizeRole);
   const isSystemAdmin =
@@ -635,6 +657,14 @@ router.post(
       .limit(1);
     if (!user) {
       res.status(404).json({ error: "User not found" });
+      return;
+    }
+    if (isBlockedUserStatus(user.status)) {
+      req.session.destroy(() => {});
+      res.status(403).json({
+        error: "الحساب موقوف. تواصل مع مدير النظام / Account disabled",
+        code: "ACCOUNT_DISABLED",
+      });
       return;
     }
 
@@ -1079,26 +1109,37 @@ router.post(
       return;
     }
 
-    // Check attempt limit
-    if (otpRecord.attempts >= otpRecord.maxAttempts) {
-      res.status(400).json({
-        error:
-          "تم استنفاد الحد الأقصى لمحاولات إدخال الرمز (5 محاولات). يرجى طلب رمز جديد / Maximum attempts reached. Please request a new code.",
-        code: "MAX_ATTEMPTS_EXCEEDED",
+    const MAX_ATTEMPTS_REPLY = {
+      error:
+        "تم استنفاد الحد الأقصى لمحاولات إدخال الرمز (5 محاولات). يرجى طلب رمز جديد / Maximum attempts reached. Please request a new code.",
+      code: "MAX_ATTEMPTS_EXCEEDED",
+    };
+
+    // Take one attempt atomically *before* comparing, so parallel requests
+    // cannot each read the same count and get more than maxAttempts guesses.
+    const [taken] = await db
+      .update(userPasswordResetOtpsTable)
+      .set({ attempts: sql`${userPasswordResetOtpsTable.attempts} + 1` })
+      .where(
+        and(
+          eq(userPasswordResetOtpsTable.id, otpRecord.id),
+          eq(userPasswordResetOtpsTable.isVerified, false),
+          sql`${userPasswordResetOtpsTable.attempts} < ${userPasswordResetOtpsTable.maxAttempts}`,
+        ),
+      )
+      .returning({
+        attempts: userPasswordResetOtpsTable.attempts,
+        maxAttempts: userPasswordResetOtpsTable.maxAttempts,
       });
+    if (!taken) {
+      res.status(400).json(MAX_ATTEMPTS_REPLY);
       return;
     }
 
     // Verify OTP code hash
     const isValid = await bcrypt.compare(otp, otpRecord.otpHash);
     if (!isValid) {
-      const newAttempts = otpRecord.attempts + 1;
-      await db
-        .update(userPasswordResetOtpsTable)
-        .set({ attempts: newAttempts })
-        .where(eq(userPasswordResetOtpsTable.id, otpRecord.id));
-
-      const remaining = Math.max(0, otpRecord.maxAttempts - newAttempts);
+      const remaining = Math.max(0, taken.maxAttempts - taken.attempts);
       res.status(400).json({
         error: `رمز التحقق غير صحيح. المحاولات المتبقية: ${remaining} / Invalid verification code. Remaining attempts: ${remaining}`,
         remainingAttempts: remaining,
@@ -1110,15 +1151,26 @@ router.post(
     const resetToken = crypto.randomBytes(32).toString("hex");
     const tokenHash = await bcrypt.hash(resetToken, 10);
 
-    // Mark record as verified, grant 10 minutes to submit new password
-    await db
+    // Mark record as verified, grant 10 minutes to submit new password. Only
+    // the first of two parallel correct guesses gets a reset token.
+    const [verified] = await db
       .update(userPasswordResetOtpsTable)
       .set({
         isVerified: true,
         tokenHash,
         expiresAt: new Date(Date.now() + 600 * 1000),
       })
-      .where(eq(userPasswordResetOtpsTable.id, otpRecord.id));
+      .where(
+        and(
+          eq(userPasswordResetOtpsTable.id, otpRecord.id),
+          eq(userPasswordResetOtpsTable.isVerified, false),
+        ),
+      )
+      .returning({ id: userPasswordResetOtpsTable.id });
+    if (!verified) {
+      res.status(400).json({ error: NO_ACTIVE_RESET });
+      return;
+    }
 
     res.json({
       success: true,

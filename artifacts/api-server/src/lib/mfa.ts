@@ -1,7 +1,7 @@
 // Two-step verification with authenticator apps (TOTP, RFC 6238: SHA-1,
 // 6 digits, 30-second steps), built on node:crypto only.
-// - Secrets are encrypted at rest (AES-256-GCM; key from MFA_ENC_KEY, else
-//   derived from SESSION_SECRET).
+// - Secrets are encrypted at rest (AES-256-GCM; key derived with scrypt from
+//   MFA_ENC_KEY, else SESSION_SECRET).
 // - Recovery codes are random and stored as SHA-256 hashes; each works once.
 // - A code is accepted once: the last used time step is remembered.
 import {
@@ -10,6 +10,7 @@ import {
   createHash,
   createHmac,
   randomBytes,
+  scryptSync,
   timingSafeEqual,
 } from "node:crypto";
 import QRCode from "qrcode";
@@ -114,7 +115,15 @@ export const qrDataUrl = (url: string) =>
   QRCode.toDataURL(url, { margin: 1, width: 220 });
 
 // ── Encryption at rest ───────────────────────────────────────────────────────
-function key(): Buffer {
+// Stored form: "v2.<iv>.<tag>.<ciphertext>" (base64 parts), key from scrypt.
+// Secrets saved before v2 ("<iv>.<tag>.<ciphertext>", key = SHA-256 of the
+// material) still decrypt, and are re-saved in the v2 form on their next use.
+const V2_PREFIX = "v2.";
+// Fixed, public salt: it only separates this key from other uses of the same
+// secret; scrypt's cost is what makes guessing a weak key slow.
+const KDF_SALT = "sunrise-housing:mfa-secret:v2";
+
+function keyMaterial(): string {
   // MFA TOTP seeds are encrypted at rest with this key. In production it MUST
   // come from a real secret (never a public constant), else anyone with DB
   // access could decrypt every seed. Dev uses a local-only marker so the
@@ -130,19 +139,51 @@ function key(): Buffer {
       "MFA_ENC_KEY or SESSION_SECRET is required to encrypt MFA secrets",
     );
   }
-  return createHash("sha256").update(`mfa:${material}`).digest();
+  return material;
+}
+
+/** Key of secrets saved before v2 (kept only to read them). */
+function legacyKey(): Buffer {
+  return createHash("sha256").update(`mfa:${keyMaterial()}`).digest();
+}
+
+let v2KeyCache: { material: string; key: Buffer } | null = null;
+function v2Key(): Buffer {
+  const material = keyMaterial();
+  if (v2KeyCache?.material !== material) {
+    v2KeyCache = {
+      material,
+      key: scryptSync(material, KDF_SALT, 32, {
+        N: 1 << 15,
+        r: 8,
+        p: 1,
+        maxmem: 64 * 1024 * 1024,
+      }),
+    };
+  }
+  return v2KeyCache.key;
 }
 
 export function encryptSecret(plain: string): string {
   const iv = randomBytes(12);
-  const c = createCipheriv("aes-256-gcm", key(), iv);
+  const c = createCipheriv("aes-256-gcm", v2Key(), iv);
   const enc = Buffer.concat([c.update(plain, "utf8"), c.final()]);
-  return [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(".");
+  return (
+    V2_PREFIX +
+    [iv, c.getAuthTag(), enc].map((b) => b.toString("base64")).join(".")
+  );
+}
+
+/** True for a secret saved in the older format (worth re-saving). */
+export function isLegacySecret(stored: string): boolean {
+  return !stored.startsWith(V2_PREFIX);
 }
 
 export function decryptSecret(stored: string): string {
-  const [iv, tag, enc] = stored.split(".").map((p) => Buffer.from(p, "base64"));
-  const d = createDecipheriv("aes-256-gcm", key(), iv);
+  const legacy = isLegacySecret(stored);
+  const body = legacy ? stored : stored.slice(V2_PREFIX.length);
+  const [iv, tag, enc] = body.split(".").map((p) => Buffer.from(p, "base64"));
+  const d = createDecipheriv("aes-256-gcm", legacy ? legacyKey() : v2Key(), iv);
   d.setAuthTag(tag);
   return Buffer.concat([d.update(enc), d.final()]).toString("utf8");
 }

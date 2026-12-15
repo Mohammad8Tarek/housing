@@ -24,8 +24,19 @@ import { logger } from "./lib/logger.js";
 import { apiRateLimit } from "./middlewares/rate-limit.js";
 import { auditLogMiddleware } from "./middlewares/audit-log.js";
 import { sanitizeDates } from "./middlewares/sanitize-date.js";
-import { securityHeadersMiddleware } from "./middlewares/security-headers.js";
+import {
+  securityHeadersMiddleware,
+  standardSecurityHeaders,
+} from "./middlewares/security-headers.js";
 import { pool } from "@workspace/db";
+import { buildOriginChecker, parseOriginList } from "./lib/cors-origins.js";
+import {
+  ANONYMOUS_BODY_LIMIT,
+  MACHINE_BODY_LIMIT,
+  SIGNED_IN_BODY_LIMIT,
+  bodyLimitTier,
+  type BodyLimitTier,
+} from "./lib/body-limits.js";
 // @sentry/node imported dynamically below to prevent crash if not installed
 import {
   broadcastSyncAll,
@@ -37,12 +48,16 @@ import {
 } from "./lib/websocket.js";
 import { setupSwagger } from "./lib/swagger.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error-handler.js";
+import { hideInternalErrorDetails } from "./middlewares/hide-internal-errors.js";
 import { clearReportDatasetCache } from "./lib/report-datasets.js";
 
 // 1. تعريف الـ Express instance أولاً ✅
 const app: Express = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+app.use(standardSecurityHeaders);
+// 500 replies never carry err.message / SQL / stack text to the client.
+app.use(hideInternalErrorDetails);
 
 // تمكين ضغط البيانات (Gzip/Brotli) لتسريع استجابة السيرفر وتخفيض حجم البيانات
 app.use(
@@ -80,40 +95,21 @@ app.use(
 );
 
 // 3. إعداد الـ CORS
-const defaultAllowedOrigins = [
-  "https://housing-housing-rho.vercel.app",
-  "https://housing-profile-portal.vercel.app",
-];
-const rawOrigins = (process.env["ALLOWED_ORIGINS"] ?? "").trim();
-const allowList = [
-  ...defaultAllowedOrigins,
-  ...(rawOrigins
-    ? rawOrigins
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    : []),
-];
+// Credentialed requests only from the known sites and the Android app (see
+// lib/cors-origins.ts); ALLOWED_ORIGINS adds more. Production no longer trusts
+// every *.vercel.app project or any page on localhost.
+const isAllowedOrigin = buildOriginChecker({
+  production: process.env["NODE_ENV"] === "production",
+  extraOrigins: parseOriginList(process.env["ALLOWED_ORIGINS"]),
+});
 
 app.use(
   cors({
     origin(origin, cb) {
-      if (!origin) return cb(null, true);
-      if (allowList.length === 0) return cb(null, true);
-      if (allowList.includes(origin)) return cb(null, true);
-      try {
-        const { hostname } = new URL(origin);
-        if (
-          hostname === "localhost" ||
-          hostname === "127.0.0.1" ||
-          hostname.endsWith(".vercel.app")
-        ) {
-          return cb(null, true);
-        }
-      } catch {
-        // Fall through to explicit CORS rejection.
-      }
-      cb(new Error(`CORS: origin "${origin}" is not allowed.`));
+      if (isAllowedOrigin(origin)) return cb(null, true);
+      const err = new Error(`CORS: origin "${origin}" is not allowed.`);
+      (err as any).status = 403;
+      cb(err);
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -126,10 +122,6 @@ app.use(
   }),
 );
 
-// 4. الـ Body Parsers
-app.use(express.json({ limit: "50mb" }));
-app.use(express.urlencoded({ limit: "50mb", extended: true }));
-
 // 4.1. Custom JSON replacer لمعالجة Date objects بشكل آمن
 app.set("json replacer", (key: string, value: any) => {
   if (value instanceof Date && typeof value.toISOString === "function") {
@@ -137,9 +129,6 @@ app.set("json replacer", (key: string, value: any) => {
   }
   return value;
 });
-
-// 5. استخدام الـ Date Sanitizer بعد تعريف الـ app وقبل الـ Routes ✅
-app.use("/api", sanitizeDates);
 
 // 5.5. Health Checks and Utilities
 app.get("/healthz", (_req, res) => {
@@ -168,12 +157,19 @@ const SESSION_TIMEOUT_MS = parseInt(
   process.env["SESSION_TIMEOUT_MS"] ?? String(30 * 60 * 1000),
   10,
 );
+const isProduction = process.env["NODE_ENV"] === "production";
+
+// Sessions live in PostgreSQL (public.user_sessions, created by the start-up
+// migrations) by default in production, so they survive restarts and every
+// instance sees them. SESSION_STORE=memory|postgresql still overrides.
 const sessionStoreType = (
-  process.env["SESSION_STORE"] ?? "memory"
-).toLowerCase();
+  process.env["SESSION_STORE"] ?? (isProduction ? "postgresql" : "memory")
+)
+  .trim()
+  .toLowerCase();
 let sessionStore: session.Store;
 
-if (sessionStoreType === "postgresql") {
+if (["postgresql", "postgres", "pg"].includes(sessionStoreType)) {
   try {
     const PgSessionStore = connectPgSimple(session);
     sessionStore = new PgSessionStore({
@@ -185,19 +181,38 @@ if (sessionStoreType === "postgresql") {
       disableTouch: false,
     }) as unknown as session.Store;
   } catch (err) {
-    console.error(
-      "[Session] Failed to init PostgreSQL store, falling back to MemoryStore:",
-      err,
+    logger.error(
+      { err },
+      "[Session] Failed to init PostgreSQL store, falling back to MemoryStore",
     );
     sessionStore = new session.MemoryStore();
   }
 } else {
+  if (isProduction) {
+    logger.warn(
+      "[Session] SESSION_STORE=memory in production: sessions are lost on every restart",
+    );
+  }
   sessionStore = new session.MemoryStore();
 }
 
-setSessionStore(sessionStore);
+// Session cookie "Secure" flag. COOKIE_SECURE=true|false wins; otherwise
+// production sets it whenever the request came over HTTPS (Railway's proxy
+// says so in X-Forwarded-Proto, trusted via "trust proxy"), and a plain-HTTP
+// install (docker-compose on a LAN) keeps working.
+const cookieSecureEnv = (process.env["COOKIE_SECURE"] ?? "")
+  .trim()
+  .toLowerCase();
+const cookieSecure: boolean | "auto" =
+  cookieSecureEnv === "true"
+    ? true
+    : cookieSecureEnv === "false"
+      ? false
+      : isProduction
+        ? "auto"
+        : false;
 
-const isProduction = process.env["NODE_ENV"] === "production";
+setSessionStore(sessionStore);
 
 // WebSocket upgrades authenticate against the same store as HTTP requests
 setWsSessionStore(sessionStore as any);
@@ -220,7 +235,7 @@ const sessionMiddleware = session({
   cookie: {
     path: "/",
     httpOnly: true,
-    secure: process.env["COOKIE_SECURE"] === "true",
+    secure: cookieSecure,
     sameSite: "lax",
     maxAge: SESSION_TIMEOUT_MS,
   },
@@ -244,6 +259,36 @@ app.use((req, res, next) => {
     restoreHeaderSession(req, res, next),
   );
 });
+
+// 6.1. الـ Body Parsers — after the session, so the size limit can depend on
+// whether the caller is signed in (see lib/body-limits.ts).
+const bodyParsers: Record<
+  BodyLimitTier,
+  [express.RequestHandler, express.RequestHandler]
+> = {
+  signedIn: [
+    express.json({ limit: SIGNED_IN_BODY_LIMIT }),
+    express.urlencoded({ limit: SIGNED_IN_BODY_LIMIT, extended: true }),
+  ],
+  machine: [
+    express.json({ limit: MACHINE_BODY_LIMIT }),
+    express.urlencoded({ limit: MACHINE_BODY_LIMIT, extended: true }),
+  ],
+  anonymous: [
+    express.json({ limit: ANONYMOUS_BODY_LIMIT }),
+    express.urlencoded({ limit: ANONYMOUS_BODY_LIMIT, extended: true }),
+  ],
+};
+app.use((req, res, next) => {
+  const [json, form] = bodyParsers[bodyLimitTier(req)];
+  json(req, res, (err?: unknown) => {
+    if (err) return next(err);
+    form(req, res, next);
+  });
+});
+
+// 6.2. الـ Date Sanitizer قبل الـ Routes ✅
+app.use("/api", sanitizeDates);
 
 // 7. الـ API Routes والـ Middlewares الخاصة بها
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);

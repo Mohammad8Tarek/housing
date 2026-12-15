@@ -96,6 +96,7 @@ import {
   EsignTestBody,
   EsignRangeSyncBody,
   EsignRefreshBody,
+  SOURCE_ID_RE,
 } from "../validation/schemas.js";
 
 // ============================================================================
@@ -1115,7 +1116,7 @@ router.post(
       if (!res.headersSent) {
         res
           .status(500)
-          .json({ success: false, error: err.message, stack: err.stack });
+          .json({ success: false, error: "Internal server error" });
       }
     }
   },
@@ -1138,7 +1139,7 @@ router.get(
     const limit = Math.min(Number(req.query?.limit) || 20, 100);
     const result = await pool.query(
       `SELECT * FROM public.hr_sync_log WHERE property_id = $1 ORDER BY started_at DESC LIMIT $2`,
-      [propertyId],
+      [propertyId, limit],
     );
 
     res.json({ success: true, logs: result?.rows || [] });
@@ -1364,6 +1365,10 @@ router.get(
       const sourceId = req.query.sourceId
         ? String(req.query.sourceId).trim()
         : undefined;
+      if (sourceId && !SOURCE_ID_RE.test(sourceId)) {
+        res.status(400).json({ success: false, error: "Invalid sourceId" });
+        return;
+      }
 
       if (sourceId) {
         // Specific source requested
