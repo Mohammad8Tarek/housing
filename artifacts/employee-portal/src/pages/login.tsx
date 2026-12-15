@@ -29,6 +29,7 @@ import {
   clearSessionCache,
 } from "../lib/api";
 import { clearPortalQueryCache } from "../lib/query-client";
+import { storedEmployeeJson } from "../lib/stored-employee";
 import { useBiometric } from "../hooks/useBiometric";
 import { Preferences } from "@capacitor/preferences";
 import { Capacitor } from "@capacitor/core";
@@ -158,7 +159,7 @@ export default function Login() {
         data.profile || { profileId: empId.trim() };
       // A different resident may use this device: never show the previous user's cached data.
       clearPortalQueryCache();
-      const empJson = JSON.stringify(empObj);
+      const empJson = storedEmployeeJson(empObj);
       sessionStorage.setItem("portal_employee", empJson);
       if (rememberMe) {
         localStorage.setItem("portal_employee", empJson);

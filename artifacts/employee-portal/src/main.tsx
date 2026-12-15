@@ -7,6 +7,10 @@ import ErrorBoundary from "./components/ErrorBoundary.tsx";
 
 import { setBaseUrl, setSessionIdGetter } from "@workspace/api-client-react";
 import { getSessionId } from "./lib/api";
+import {
+  scrubStoredEmployeeJson,
+  scrubWebStorageEmployee,
+} from "./lib/stored-employee";
 import { Capacitor } from "@capacitor/core";
 import * as Sentry from "@sentry/react";
 import { registerSW } from "virtual:pwa-register";
@@ -77,12 +81,22 @@ if (Capacitor.isNativePlatform()) {
   Preferences.get({ key: "portal_employee" })
     .then(({ value }) => {
       if (value) {
-        sessionStorage.setItem("portal_employee", value);
-        localStorage.setItem("portal_employee", value);
+        // Older versions stored the national ID too: drop it from the device.
+        const scrubbed = scrubStoredEmployeeJson(value);
+        if (scrubbed) {
+          Preferences.set({ key: "portal_employee", value: scrubbed }).catch(
+            () => {},
+          );
+        }
+        sessionStorage.setItem("portal_employee", scrubbed ?? value);
+        localStorage.setItem("portal_employee", scrubbed ?? value);
       }
     })
     .catch(() => {});
 }
+
+// Older versions stored the national ID with the profile in web storage.
+scrubWebStorageEmployee();
 
 if (typeof document !== "undefined") {
   const isNative = Capacitor.isNativePlatform();

@@ -38,6 +38,10 @@ import {
   localStoragePersister,
   PORTAL_CACHE_BUSTER,
 } from "./lib/query-client";
+import {
+  scrubStoredEmployeeJson,
+  storedEmployeeJson,
+} from "./lib/stored-employee";
 
 // ─── AuthGuard ───────────────────────────────────────────────────────────────
 // IMPORTANT: We do NOT include `biometric` in the checkAuth useCallback deps.
@@ -76,15 +80,21 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
           }
         }
 
-        const { value: empJson } = await Preferences.get({
+        const { value: storedJson } = await Preferences.get({
           key: "portal_employee",
         });
-        if (!empJson) {
+        if (!storedJson) {
           clearSessionCache();
           setChecking(false);
           setLocation("/login");
           return;
         }
+        // Older versions stored the national ID too: drop it from the device.
+        const scrubbed = scrubStoredEmployeeJson(storedJson);
+        if (scrubbed) {
+          await Preferences.set({ key: "portal_employee", value: scrubbed });
+        }
+        const empJson = scrubbed ?? storedJson;
         sessionStorage.setItem("portal_employee", empJson);
 
         const { value: sid } = await Preferences.get({ key: "session_id" });
@@ -131,7 +141,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
             mustChangePassword = data?.mustChangePassword === true;
             if (data.profile || data.employee) {
               const emp = data.profile || data.employee;
-              const empJson = JSON.stringify(emp);
+              const empJson = storedEmployeeJson(emp);
               sessionStorage.setItem("portal_employee", empJson);
               localStorage.setItem("portal_employee", empJson);
               if (isNative) {
@@ -181,7 +191,7 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
                   }
                   if (loginData.profile || loginData.employee) {
                     const emp = loginData.profile || loginData.employee;
-                    const empJson = JSON.stringify(emp);
+                    const empJson = storedEmployeeJson(emp);
                     sessionStorage.setItem("portal_employee", empJson);
                     localStorage.setItem("portal_employee", empJson);
                     await Preferences.set({
