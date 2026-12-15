@@ -46,15 +46,13 @@ router.get(
   requirePermission("accommodation", "view"),
   validate({ query: InHouseListQuery }),
   async (req, res): Promise<void> => {
-    const query = req.query as any;
-    // All Properties mode: every hotel this user may view, merged.
-    const allMode = String(query.propertyId ?? "").toLowerCase() === "all";
-    const propertyId = allMode ? 0 : getTenantId(req);
-    if (!allMode && !propertyId) {
+    const propertyId = getTenantId(req);
+    if (!propertyId) {
       res.status(400).json({ error: "propertyId is required" });
       return;
     }
 
+    const query = req.query as any;
     const page = Math.max(1, parseInt(query.page || "1"));
     const limit = Math.max(1, parseInt(query.limit || "10"));
     const offset = (page - 1) * limit;
@@ -109,171 +107,163 @@ router.get(
     // Residents with no gate scan for the property's absence_alert_days.
     const wantAbsent = query.absent === "1" || query.absent === "true";
 
-    const fetchProperty = (pid: number, lim: number, off: number) =>
-      withTenant(pid, async (tenantDb) => {
-        const settingRes: any = await tenantDb
-          .execute(sql.raw(ABSENCE_DAYS_SETTING_SQL))
-          .catch(() => null);
-        const absenceDays = normalizeAbsenceDays(settingRes?.rows?.[0]?.days);
-        const absentSql =
-          absenceDays > 0
-            ? sql.raw(absentResidentConditionSql(absenceDays, today))
-            : null;
-        if (wantAbsent) conditions.push(absentSql ?? sql`false`);
+    const result = await withTenant(propertyId, async (tenantDb) => {
+      const settingRes: any = await tenantDb
+        .execute(sql.raw(ABSENCE_DAYS_SETTING_SQL))
+        .catch(() => null);
+      const absenceDays = normalizeAbsenceDays(settingRes?.rows?.[0]?.days);
+      const absentSql =
+        absenceDays > 0
+          ? sql.raw(absentResidentConditionSql(absenceDays, today))
+          : null;
+      if (wantAbsent) conditions.push(absentSql ?? sql`false`);
 
-        const baseQuery = tenantDb
-          .select({
-            id: assignmentsTable.id,
-            assignment: assignmentsTable,
-            profileStatus: profilesTable.status,
-            vacationStartDate: profilesTable.vacationStartDate,
-            vacationEndDate: profilesTable.vacationEndDate,
-            profileFirstName: profilesTable.firstName,
-            profileLastName: profilesTable.lastName,
-            profileFirstNameAr: profilesTable.firstNameAr,
-            profileLastNameAr: profilesTable.lastNameAr,
-            profileThirdNameAr: profilesTable.thirdNameAr,
-            profileFourthNameAr: profilesTable.fourthNameAr,
-            profileCode: profilesTable.profileId,
-            profileGender: profilesTable.gender,
-            profileNationality: profilesTable.nationality,
-            profileDepartment: profilesTable.department,
-            profileDepartmentAr: profilesTable.departmentAr,
-            profileJobTitle: profilesTable.jobTitle,
-            profileJobTitleAr: profilesTable.jobTitleAr,
-            profilePhotoUrl: profilesTable.photoUrl,
-            roomNumber: roomsTable.roomNumber,
-            roomType: roomsTable.roomType,
-            buildingId: roomsTable.buildingId,
-            floorId: roomsTable.floorId,
-            buildingName: buildingsTable.name,
-            floorNumber: floorsTable.floorNumber,
-            // Only looked up for the "no gate activity" list.
-            lastGateScanAt: wantAbsent
-              ? sql<string | null>`${sql.raw(LAST_GATE_SCAN_AT_SQL)}`
-              : sql<string | null>`NULL`,
-            lastGateDirection: wantAbsent
-              ? sql<string | null>`${sql.raw(LAST_GATE_DIRECTION_SQL)}`
-              : sql<string | null>`NULL`,
+      const baseQuery = tenantDb
+        .select({
+          id: assignmentsTable.id,
+          assignment: assignmentsTable,
+          profileStatus: profilesTable.status,
+          vacationStartDate: profilesTable.vacationStartDate,
+          vacationEndDate: profilesTable.vacationEndDate,
+          profileFirstName: profilesTable.firstName,
+          profileLastName: profilesTable.lastName,
+          profileFirstNameAr: profilesTable.firstNameAr,
+          profileLastNameAr: profilesTable.lastNameAr,
+          profileThirdNameAr: profilesTable.thirdNameAr,
+          profileFourthNameAr: profilesTable.fourthNameAr,
+          profileCode: profilesTable.profileId,
+          profileGender: profilesTable.gender,
+          profileNationality: profilesTable.nationality,
+          profileDepartment: profilesTable.department,
+          profileDepartmentAr: profilesTable.departmentAr,
+          profileJobTitle: profilesTable.jobTitle,
+          profileJobTitleAr: profilesTable.jobTitleAr,
+          profilePhotoUrl: profilesTable.photoUrl,
+          roomNumber: roomsTable.roomNumber,
+          roomType: roomsTable.roomType,
+          buildingId: roomsTable.buildingId,
+          floorId: roomsTable.floorId,
+          buildingName: buildingsTable.name,
+          floorNumber: floorsTable.floorNumber,
+          // Only looked up for the "no gate activity" list.
+          lastGateScanAt: wantAbsent
+            ? sql<string | null>`${sql.raw(LAST_GATE_SCAN_AT_SQL)}`
+            : sql<string | null>`NULL`,
+          lastGateDirection: wantAbsent
+            ? sql<string | null>`${sql.raw(LAST_GATE_DIRECTION_SQL)}`
+            : sql<string | null>`NULL`,
+        })
+        .from(assignmentsTable)
+        .leftJoin(
+          profilesTable,
+          eq(assignmentsTable.profileId, profilesTable.id),
+        )
+        .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
+        .leftJoin(buildingsTable, eq(roomsTable.buildingId, buildingsTable.id))
+        .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
+        .where(and(...conditions));
+
+      const countResult = await tenantDb
+        .select({ count: sql<number>`count(*)` })
+        .from(assignmentsTable)
+        .leftJoin(
+          profilesTable,
+          eq(assignmentsTable.profileId, profilesTable.id),
+        )
+        .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
+        .leftJoin(buildingsTable, eq(roomsTable.buildingId, buildingsTable.id))
+        .where(and(...conditions));
+
+      const total = Number(countResult[0]?.count || 0);
+
+      // How many active stays end soon — for the In-House filter chips.
+      const [endingCounts] = await tenantDb
+        .select({
+          overdue: sql<number>`count(*) FILTER (WHERE ${endDate} < ${today})::int`,
+          d7: sql<number>`count(*) FILTER (WHERE ${endDate} >= ${today} AND ${endDate} <= ${plusDays(7)})::int`,
+          d14: sql<number>`count(*) FILTER (WHERE ${endDate} >= ${today} AND ${endDate} <= ${plusDays(14)})::int`,
+          d30: sql<number>`count(*) FILTER (WHERE ${endDate} >= ${today} AND ${endDate} <= ${plusDays(30)})::int`,
+        })
+        .from(assignmentsTable)
+        .where(eq(assignmentsTable.status, "ACTIVE"));
+
+      // Reservations still CHECKED_IN past their check-out date with no bed
+      // behind them: the In-House "past check-out date" view lists them so
+      // they are not hidden (they are not stays, so they are not table rows).
+      const staleReservations = canSeeReservations
+        ? await listStaleCheckedInReservations(tenantDb, {
+            pastCheckOutBefore: today,
+            limit: 100,
           })
+        : [];
+
+      // How many residents have no gate scan for `absenceDays` days.
+      let absentCount = 0;
+      if (absentSql) {
+        const [row] = await tenantDb
+          .select({ n: sql<number>`count(*)::int` })
           .from(assignmentsTable)
-          .leftJoin(
+          .innerJoin(
             profilesTable,
             eq(assignmentsTable.profileId, profilesTable.id),
           )
-          .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
-          .leftJoin(
-            buildingsTable,
-            eq(roomsTable.buildingId, buildingsTable.id),
-          )
-          .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
-          .where(and(...conditions));
+          .where(and(eq(assignmentsTable.status, "ACTIVE"), absentSql));
+        absentCount = Number(row?.n ?? 0);
+      }
 
-        const countResult = await tenantDb
-          .select({ count: sql<number>`count(*)` })
-          .from(assignmentsTable)
-          .leftJoin(
-            profilesTable,
-            eq(assignmentsTable.profileId, profilesTable.id),
-          )
-          .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
-          .leftJoin(
-            buildingsTable,
-            eq(roomsTable.buildingId, buildingsTable.id),
-          )
-          .where(and(...conditions));
-
-        const total = Number(countResult[0]?.count || 0);
-
-        // How many active stays end soon — for the In-House filter chips.
-        const [endingCounts] = await tenantDb
-          .select({
-            overdue: sql<number>`count(*) FILTER (WHERE ${endDate} < ${today})::int`,
-            d7: sql<number>`count(*) FILTER (WHERE ${endDate} >= ${today} AND ${endDate} <= ${plusDays(7)})::int`,
-            d14: sql<number>`count(*) FILTER (WHERE ${endDate} >= ${today} AND ${endDate} <= ${plusDays(14)})::int`,
-            d30: sql<number>`count(*) FILTER (WHERE ${endDate} >= ${today} AND ${endDate} <= ${plusDays(30)})::int`,
-          })
-          .from(assignmentsTable)
-          .where(eq(assignmentsTable.status, "ACTIVE"));
-
-        // Reservations still CHECKED_IN past their check-out date with no bed
-        // behind them: the In-House "past check-out date" view lists them so
-        // they are not hidden (they are not stays, so they are not table rows).
-        const staleReservations = canSeeReservations
-          ? await listStaleCheckedInReservations(tenantDb, {
-              pastCheckOutBefore: today,
-              limit: 100,
-            })
-          : [];
-
-        // How many residents have no gate scan for `absenceDays` days.
-        let absentCount = 0;
-        if (absentSql) {
-          const [row] = await tenantDb
-            .select({ n: sql<number>`count(*)::int` })
-            .from(assignmentsTable)
-            .innerJoin(
-              profilesTable,
-              eq(assignmentsTable.profileId, profilesTable.id),
-            )
-            .where(and(eq(assignmentsTable.status, "ACTIVE"), absentSql));
-          absentCount = Number(row?.n ?? 0);
-        }
-
-        const items = await baseQuery
-          .orderBy(
-            ...(wantAbsent
+      const items = await baseQuery
+        .orderBy(
+          ...(wantAbsent
+            ? [
+                sql`${sql.raw(LAST_GATE_SCAN_AT_SQL)} ASC NULLS FIRST`,
+                desc(assignmentsTable.createdAt),
+              ]
+            : ending
               ? [
-                  sql`${sql.raw(LAST_GATE_SCAN_AT_SQL)} ASC NULLS FIRST`,
+                  sql`${endDate} ASC NULLS LAST`,
                   desc(assignmentsTable.createdAt),
                 ]
-              : ending
-                ? [
-                    sql`${endDate} ASC NULLS LAST`,
-                    desc(assignmentsTable.createdAt),
-                  ]
-                : [desc(assignmentsTable.createdAt)]),
-          )
-          .limit(lim)
-          .offset(off);
+              : [desc(assignmentsTable.createdAt)]),
+        )
+        .limit(limit)
+        .offset(offset);
 
-        return {
-          total,
-          endingCounts,
-          staleReservations,
-          absence: { days: absenceDays, count: absentCount },
-          data: items.map((i) => ({
-            ...i.assignment,
-            propertyId: pid,
-            profileStatus: i.profileStatus,
-            vacationStartDate: i.vacationStartDate,
-            vacationEndDate: i.vacationEndDate,
-            profileFirstName: i.profileFirstName,
-            profileLastName: i.profileLastName,
-            profileFirstNameAr: i.profileFirstNameAr,
-            profileLastNameAr: i.profileLastNameAr,
-            profileThirdNameAr: i.profileThirdNameAr,
-            profileFourthNameAr: i.profileFourthNameAr,
-            profileCode: i.profileCode,
-            profileGender: i.profileGender,
-            gender: i.profileGender,
-            profileNationality: i.profileNationality,
-            profileDepartment: i.profileDepartment,
-            profileDepartmentAr: i.profileDepartmentAr,
-            profileJobTitle: i.profileJobTitle,
-            profileJobTitleAr: i.profileJobTitleAr,
-            profilePhotoUrl: i.profilePhotoUrl,
-            roomNumber: i.roomNumber,
-            roomType: i.roomType,
-            buildingId: i.buildingId,
-            floorId: i.floorId,
-            buildingName: i.buildingName,
-            floorNumber: i.floorNumber,
-            lastGateScanAt: i.lastGateScanAt,
-            lastGateDirection: i.lastGateDirection,
-          })),
-        };
-      });
+      return {
+        total,
+        endingCounts,
+        staleReservations,
+        absence: { days: absenceDays, count: absentCount },
+        data: items.map((i) => ({
+          ...i.assignment,
+          profileStatus: i.profileStatus,
+          vacationStartDate: i.vacationStartDate,
+          vacationEndDate: i.vacationEndDate,
+          profileFirstName: i.profileFirstName,
+          profileLastName: i.profileLastName,
+          profileFirstNameAr: i.profileFirstNameAr,
+          profileLastNameAr: i.profileLastNameAr,
+          profileThirdNameAr: i.profileThirdNameAr,
+          profileFourthNameAr: i.profileFourthNameAr,
+          profileCode: i.profileCode,
+          profileGender: i.profileGender,
+          gender: i.profileGender,
+          profileNationality: i.profileNationality,
+          profileDepartment: i.profileDepartment,
+          profileDepartmentAr: i.profileDepartmentAr,
+          profileJobTitle: i.profileJobTitle,
+          profileJobTitleAr: i.profileJobTitleAr,
+          profilePhotoUrl: i.profilePhotoUrl,
+          roomNumber: i.roomNumber,
+          roomType: i.roomType,
+          buildingId: i.buildingId,
+          floorId: i.floorId,
+          buildingName: i.buildingName,
+          floorNumber: i.floorNumber,
+          lastGateScanAt: i.lastGateScanAt,
+          lastGateDirection: i.lastGateDirection,
+        })),
+      };
+    });
 
     // Resilient fallback: Enrich any assignment whose profile data is missing locally
     // Cache lookups for this request so each profile id is searched across
@@ -332,13 +322,15 @@ router.get(
   requirePermission("accommodation", "view"),
   validate({ query: CommonListQuery }),
   async (req, res): Promise<void> => {
-    const propertyId = getTenantId(req);
-    if (!propertyId) {
+    const query = req.query as any;
+    // All Properties mode: every hotel this user may view, merged.
+    const allMode = String(query.propertyId ?? "").toLowerCase() === "all";
+    const propertyId = allMode ? 0 : getTenantId(req);
+    if (!allMode && !propertyId) {
       res.status(400).json({ error: "propertyId is required" });
       return;
     }
 
-    const query = req.query as any;
     const page = Math.max(1, parseInt(query.page || "1"));
     const limit = Math.max(1, parseInt(query.limit || "20"));
     const offset = (page - 1) * limit;
@@ -424,92 +416,100 @@ router.get(
       }
     }
 
-    const result = await withTenant(propertyId, async (tenantDb) => {
-      const baseQuery = tenantDb
-        .select({
-          id: assignmentsTable.id,
-          assignment: assignmentsTable,
-          profileFirstName: profilesTable.firstName,
-          profileLastName: profilesTable.lastName,
-          profileFirstNameAr: profilesTable.firstNameAr,
-          profileLastNameAr: profilesTable.lastNameAr,
-          profileThirdNameAr: profilesTable.thirdNameAr,
-          profileFourthNameAr: profilesTable.fourthNameAr,
-          profileCode: profilesTable.profileId,
-          profileNationalId: profilesTable.nationalId,
-          profileNationality: profilesTable.nationality,
-          profileDepartment: profilesTable.department,
-          profileDepartmentAr: profilesTable.departmentAr,
-          profileJobTitle: profilesTable.jobTitle,
-          profileJobTitleAr: profilesTable.jobTitleAr,
-          profilePhotoUrl: profilesTable.photoUrl,
-          roomNumber: roomsTable.roomNumber,
-          roomType: roomsTable.roomType,
-          buildingId: roomsTable.buildingId,
-          floorId: roomsTable.floorId,
-          buildingName: buildingsTable.name,
-          floorNumber: floorsTable.floorNumber,
-        })
-        .from(assignmentsTable)
-        .leftJoin(
-          profilesTable,
-          eq(assignmentsTable.profileId, profilesTable.id),
-        )
-        .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
-        .leftJoin(buildingsTable, eq(roomsTable.buildingId, buildingsTable.id))
-        .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
-        .where(and(...conditions));
+    const fetchProperty = (pid: number, lim: number, off: number) =>
+      withTenant(pid, async (tenantDb) => {
+        const baseQuery = tenantDb
+          .select({
+            id: assignmentsTable.id,
+            assignment: assignmentsTable,
+            profileFirstName: profilesTable.firstName,
+            profileLastName: profilesTable.lastName,
+            profileFirstNameAr: profilesTable.firstNameAr,
+            profileLastNameAr: profilesTable.lastNameAr,
+            profileThirdNameAr: profilesTable.thirdNameAr,
+            profileFourthNameAr: profilesTable.fourthNameAr,
+            profileCode: profilesTable.profileId,
+            profileNationalId: profilesTable.nationalId,
+            profileNationality: profilesTable.nationality,
+            profileDepartment: profilesTable.department,
+            profileDepartmentAr: profilesTable.departmentAr,
+            profileJobTitle: profilesTable.jobTitle,
+            profileJobTitleAr: profilesTable.jobTitleAr,
+            profilePhotoUrl: profilesTable.photoUrl,
+            roomNumber: roomsTable.roomNumber,
+            roomType: roomsTable.roomType,
+            buildingId: roomsTable.buildingId,
+            floorId: roomsTable.floorId,
+            buildingName: buildingsTable.name,
+            floorNumber: floorsTable.floorNumber,
+          })
+          .from(assignmentsTable)
+          .leftJoin(
+            profilesTable,
+            eq(assignmentsTable.profileId, profilesTable.id),
+          )
+          .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
+          .leftJoin(
+            buildingsTable,
+            eq(roomsTable.buildingId, buildingsTable.id),
+          )
+          .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
+          .where(and(...conditions));
 
-      const countResult = await tenantDb
-        .select({ count: sql<number>`count(*)` })
-        .from(assignmentsTable)
-        .leftJoin(
-          profilesTable,
-          eq(assignmentsTable.profileId, profilesTable.id),
-        )
-        .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
-        .leftJoin(buildingsTable, eq(roomsTable.buildingId, buildingsTable.id))
-        .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
-        .where(and(...conditions));
+        const countResult = await tenantDb
+          .select({ count: sql<number>`count(*)` })
+          .from(assignmentsTable)
+          .leftJoin(
+            profilesTable,
+            eq(assignmentsTable.profileId, profilesTable.id),
+          )
+          .leftJoin(roomsTable, eq(assignmentsTable.roomId, roomsTable.id))
+          .leftJoin(
+            buildingsTable,
+            eq(roomsTable.buildingId, buildingsTable.id),
+          )
+          .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
+          .where(and(...conditions));
 
-      const total = Number(countResult[0]?.count || 0);
+        const total = Number(countResult[0]?.count || 0);
 
-      const items = await baseQuery
-        .orderBy(
-          desc(
-            sql`COALESCE(${assignmentsTable.checkOutDate}, ${assignmentsTable.createdAt}::text)`,
-          ),
-        )
-        .limit(limit)
-        .offset(offset);
+        const items = await baseQuery
+          .orderBy(
+            desc(
+              sql`COALESCE(${assignmentsTable.checkOutDate}, ${assignmentsTable.createdAt}::text)`,
+            ),
+          )
+          .limit(lim)
+          .offset(off);
 
-      return {
-        total,
-        data: items.map((i) => ({
-          ...i.assignment,
-          profileFirstName: i.profileFirstName,
-          profileLastName: i.profileLastName,
-          profileFirstNameAr: i.profileFirstNameAr,
-          profileLastNameAr: i.profileLastNameAr,
-          profileThirdNameAr: i.profileThirdNameAr,
-          profileFourthNameAr: i.profileFourthNameAr,
-          profileCode: i.profileCode,
-          profileNationalId: i.profileNationalId,
-          profileNationality: i.profileNationality,
-          profileDepartment: i.profileDepartment,
-          profileDepartmentAr: i.profileDepartmentAr,
-          profileJobTitle: i.profileJobTitle,
-          profileJobTitleAr: i.profileJobTitleAr,
-          profilePhotoUrl: i.profilePhotoUrl,
-          roomNumber: i.roomNumber,
-          roomType: i.roomType,
-          buildingId: i.buildingId,
-          floorId: i.floorId,
-          buildingName: i.buildingName,
-          floorNumber: i.floorNumber,
-        })),
-      };
-    });
+        return {
+          total,
+          data: items.map((i) => ({
+            ...i.assignment,
+            propertyId: pid,
+            profileFirstName: i.profileFirstName,
+            profileLastName: i.profileLastName,
+            profileFirstNameAr: i.profileFirstNameAr,
+            profileLastNameAr: i.profileLastNameAr,
+            profileThirdNameAr: i.profileThirdNameAr,
+            profileFourthNameAr: i.profileFourthNameAr,
+            profileCode: i.profileCode,
+            profileNationalId: i.profileNationalId,
+            profileNationality: i.profileNationality,
+            profileDepartment: i.profileDepartment,
+            profileDepartmentAr: i.profileDepartmentAr,
+            profileJobTitle: i.profileJobTitle,
+            profileJobTitleAr: i.profileJobTitleAr,
+            profilePhotoUrl: i.profilePhotoUrl,
+            roomNumber: i.roomNumber,
+            roomType: i.roomType,
+            buildingId: i.buildingId,
+            floorId: i.floorId,
+            buildingName: i.buildingName,
+            floorNumber: i.floorNumber,
+          })),
+        };
+      });
 
     const propertyNames = new Map<number, string>();
     let result: { total: number; data: any[] };
