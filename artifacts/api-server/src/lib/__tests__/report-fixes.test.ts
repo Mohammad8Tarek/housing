@@ -133,7 +133,7 @@ describe("processDailyMovement", () => {
     const t = rows.find((r: any) => r.typeKey === "transfer");
     expect(t.profileName).toBe("TEST Claude");
     expect(t.department).toBe("Kitchen");
-    expect(t.movementType).toBe("Moved to another hotel");
+    expect(t.movementType).toBe("Property Move");
     expect(String(t.rawDate)).toBe("2026-12-15T07:30:00Z");
   });
 

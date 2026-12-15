@@ -23,6 +23,7 @@ import type {
   ReportColumnConfig,
   ReportKpiItem,
 } from "../components/PrintableReportDocument";
+import { stayMovementLabel } from "@workspace/report-rows/stay-movement";
 
 export function useReportExport({
   ar = true,
@@ -188,6 +189,7 @@ export function useReportExport({
           [ar ? "تاريخ التسكين" : "Check-In Date"]: a.checkInDate || "—",
           [ar ? "المغادرة المتوقعة" : "Expected Check-Out"]:
             a.expectedCheckOutDate || a.contractEndDate || "—",
+          [ar ? "السبب" : "Reason"]: a.reason || "—",
           [ar ? "الحالة بالسكن" : "Status"]:
             a.status === "VACATION"
               ? ar
@@ -198,9 +200,7 @@ export function useReportExport({
                   ? "مغادر"
                   : "Checked Out"
                 : a.status === "TRANSFERRED"
-                  ? ar
-                    ? "منقول"
-                    : "Transferred"
+                  ? stayMovementLabel(a, ar)
                   : ar
                     ? `مقيم بالسكن${a.isEntireRoom ? " (غرفة كاملة)" : ""}`
                     : `In-House${a.isEntireRoom ? " (Full Room)" : ""}`,

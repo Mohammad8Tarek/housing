@@ -11,6 +11,7 @@ import {
 } from "../bilingual-name-engine";
 import { translateDepartment } from "../bilingual-hospitality-dict";
 import { translateReservationStatus } from "../value-translators";
+import { stayMovementLabel, stayReasons } from "../stay-movement";
 import type { ReportProcessorContext } from "./context";
 import { comparableDate, matchesRoomType, matchesGender } from "./context";
 import {
@@ -289,7 +290,7 @@ export function processDeparturesManifest(ctx: ReportProcessorContext): any[] {
         departureCategory = ar ? "مغادرة مجدولة" : "Scheduled Departure";
       }
 
-      let displayReason = a.notes || "";
+      let displayReason = a.checkOutReason || a.notes || "";
       if (displayReason) {
         displayReason = displayReason
           .replace(/^Auto checkout — HR departure \/ clearance:\s*/i, "")
@@ -922,7 +923,14 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
         roomNumber: room.roomNumber || `#${a.roomId}`,
         bedNumber: a.bedNumber ? String(a.bedNumber) : "1",
         buildingName: buildingMap[room.buildingId] || "—",
-        notes: a.notes || (ar ? "تسكين جديد بالسكن" : "New housing check-in"),
+        notes: [
+          a.policyExceptionReason
+            ? `${ar ? "مخالفة السياسة" : "Policy"}: ${a.policyExceptionReason}`
+            : null,
+          a.notes || (ar ? "تسكين جديد بالسكن" : "New housing check-in"),
+        ]
+          .filter(Boolean)
+          .join(" | "),
       });
     }
 
@@ -947,7 +955,10 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
         roomNumber: room.roomNumber || `#${a.roomId}`,
         bedNumber: a.bedNumber ? String(a.bedNumber) : "1",
         buildingName: buildingMap[room.buildingId] || "—",
-        notes: a.reason || (ar ? "إنهاء تسكين ومغادرة" : "Check-out departure"),
+        notes:
+          a.checkOutReason ||
+          a.reason ||
+          (ar ? "إنهاء تسكين ومغادرة" : "Check-out departure"),
       });
     }
 
@@ -955,17 +966,11 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
     if (isTransferred) {
       // The move date is the closed stay's checkOutDate.
       const transDate = a.checkOutDate || a.checkInDate;
-      const toOtherHotel = String(a.notes || "").includes("تم النقل إلى فندق");
       movements.push({
         id: counter++,
         typeKey: "transfer",
-        movementType: toOtherHotel
-          ? ar
-            ? "نقل لفندق تاني"
-            : "Moved to another hotel"
-          : ar
-            ? "نقل سرير / غرفة"
-            : "Bed Transfer",
+        // "Room Move" inside the hotel, "Property Move" to another hotel.
+        movementType: stayMovementLabel(a, ar),
         date: formatDate(transDate, "—"),
         rawDate: transDate,
         profileName: getProfileDisplayName(emp, ar) || `#${a.profileId}`,
@@ -975,10 +980,8 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
         bedNumber: a.bedNumber ? String(a.bedNumber) : "—",
         buildingName: buildingMap[room.buildingId] || "—",
         notes:
-          a.notes ||
-          (ar
-            ? "تم نقل الموظف إلى غرفة أو سرير آخر"
-            : "Transferred to another room/bed"),
+          [stayReasons(a, ar), a.notes].filter(Boolean).join(" | ") ||
+          (ar ? "نقل لغرفة أو سرير آخر" : "Moved to another room/bed"),
       });
     }
   });

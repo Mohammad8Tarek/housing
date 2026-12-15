@@ -586,7 +586,7 @@ export function ManagerFlashTab({
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold text-purple-800 dark:text-purple-400 flex items-center gap-1.5">
                 <RotateCcw className="w-4 h-4" />
-                {ar ? "التنقلات الداخلية" : "Room Transfers"}
+                {ar ? "نقل الغرف" : "Room Moves"}
               </CardTitle>
               <Badge
                 variant="outline"

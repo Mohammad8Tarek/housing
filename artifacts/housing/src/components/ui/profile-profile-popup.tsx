@@ -38,6 +38,7 @@ import { formatDate } from "@/lib/date-utils";
 import { Link } from "wouter";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { useAllRows } from "@/lib/use-all-rows";
+import { stayMovementLabel } from "@workspace/report-rows/stay-movement";
 
 interface ProfileProfilePopupProps {
   profileId: number | null;
@@ -529,9 +530,7 @@ export function ProfileProfilePopup({
                                   ? "مغادرة"
                                   : "Out"
                                 : pa.status === "TRANSFERRED"
-                                  ? ar
-                                    ? "نقل"
-                                    : "Moved"
+                                  ? stayMovementLabel(pa, ar)
                                   : pa.status}
                             </Badge>
                           </div>

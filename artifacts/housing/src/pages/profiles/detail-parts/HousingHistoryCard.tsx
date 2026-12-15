@@ -16,6 +16,7 @@ import type {
   ProfileDetailState,
   ProfileDetailView,
 } from "./useProfileDetailState";
+import { stayMovementLabel } from "@workspace/report-rows/stay-movement";
 
 export function renderHousingHistoryCard(
   s: ProfileDetailState,
@@ -133,9 +134,7 @@ export function renderHousingHistoryCard(
                           ? "تمت المغادرة"
                           : "Checked Out"
                         : a.status === "TRANSFERRED"
-                          ? ar
-                            ? "تم النقل"
-                            : "Transferred"
+                          ? stayMovementLabel(a, ar)
                           : a.status === "ENDED"
                             ? ar
                               ? "منتهي"

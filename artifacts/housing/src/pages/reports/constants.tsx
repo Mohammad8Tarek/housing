@@ -28,6 +28,7 @@ import {
   Factory,
   Globe2,
   CalendarClock,
+  History,
 } from "lucide-react";
 import { Tab, TabConfig } from "./types";
 
@@ -262,9 +263,15 @@ export const TABS: TabConfig[] = [
   },
   {
     id: "room_moves",
-    label: "Room Moves & Bed Transfers",
-    labelAr: "حركات نقل وتغيير الغرف (Room Moves)",
+    label: "Room & Property Moves",
+    labelAr: "نقل الغرف والفنادق (Room / Property Moves)",
     icon: <ArrowLeftRight className="w-4 h-4 text-indigo-500" />,
+  },
+  {
+    id: "room_history",
+    label: "Room & Bed History",
+    labelAr: "سجل الغرف والأسرة",
+    icon: <History className="w-4 h-4 text-indigo-500" />,
   },
 ];
 
@@ -289,6 +296,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
       "housekeeping_sheet",
       "room_discrepancy",
       "room_moves",
+      "room_history",
       "overstay",
       "checkout_log",
     ],

@@ -785,6 +785,7 @@ export async function executeCrossPropertyTransfer(
       .set({
         status: "TRANSFERRED",
         checkOutDate: nowStr,
+        checkOutReason: transferReason || null,
         notes: [
           oldAssignment.notes,
           `تم النقل إلى فندق ${targetName} - الغرفة ${newRoom.roomNumber}`,

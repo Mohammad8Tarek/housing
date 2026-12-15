@@ -45,6 +45,7 @@ import { GroupedReportTab } from "./components/GroupedReportTab";
 import { MaintenanceDualTrackReportRibbon } from "./components/MaintenanceDualTrackReportRibbon";
 import { HousingRatingsTab } from "./components/HousingRatingsTab";
 import { RoomMovesTab } from "./components/RoomMovesTab";
+import { RoomHistoryTab } from "./components/RoomHistoryTab";
 import { ReportPrintStudioModal } from "./components/ReportPrintStudioModal";
 import { TABS, groupOfTab } from "./constants";
 
@@ -580,6 +581,18 @@ export default function Reports() {
         />
       )}
 
+      {/* Room & bed history (Room Log as a report) */}
+      {filters.activeTab === "room_history" && (
+        <RoomHistoryTab
+          ar={ar}
+          activePropertyId={activePropertyId}
+          properties={data.properties}
+          buildings={data.buildings}
+          rooms={data.rooms}
+          onRegisterExport={handleRegisterExport}
+        />
+      )}
+
       {/* Other Tabs: Data Table & Filters */}
       {filters.activeTab !== "analytics" &&
         filters.activeTab !== "manager_flash" &&
@@ -592,7 +605,8 @@ export default function Reports() {
         filters.activeTab !== "overstay" &&
         filters.activeTab !== "checkout_log" &&
         filters.activeTab !== "housing_ratings" &&
-        filters.activeTab !== "room_moves" && (
+        filters.activeTab !== "room_moves" &&
+        filters.activeTab !== "room_history" && (
           <>
             <ReportFilters
               ar={ar}

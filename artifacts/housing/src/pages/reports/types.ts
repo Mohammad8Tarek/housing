@@ -42,6 +42,7 @@ export type Tab =
   | "policy_exceptions"
   | "housing_ratings"
   | "room_moves"
+  | "room_history"
   | "configuration";
 
 export interface TabConfig {

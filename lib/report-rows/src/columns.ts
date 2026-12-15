@@ -193,6 +193,7 @@ export const REPORT_COLUMNS: Record<string, ReportColumnDef[]> = {
       label: "Expected Check-Out",
       labelAr: "المغادرة المتوقعة",
     },
+    { key: "reason", label: "Reason", labelAr: "السبب" },
     { key: "email", label: "Email", labelAr: "البريد الإلكتروني" },
     {
       key: "emergencyContact",
@@ -883,7 +884,11 @@ export const REPORT_TITLES: Record<string, { ar: string; en: string }> = {
     en: "Weekly Housing Quality Pulse Report (Anonymous)",
   },
   room_moves: {
-    ar: "كشف حركات نقل وتغيير الغرف والأسرة",
-    en: "Room Moves & Bed Transfers Audit Report",
+    ar: "كشف نقل الغرف والفنادق",
+    en: "Room & Property Moves Report",
+  },
+  room_history: {
+    ar: "سجل الغرف والأسرة",
+    en: "Room & Bed History",
   },
 };
