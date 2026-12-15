@@ -7,6 +7,7 @@
 // and xlsx library for proper .xlsx workbooks.
 // ════════════════════════════════════════════════════════════
 
+import { spreadsheetSafe } from "@/lib/csv-safe";
 import { useState, useCallback } from "react";
 import type { ReportMeta } from "@/lib/report/columnTypes";
 import type { ReportColumnDef } from "@/lib/report/columnTypes";
@@ -62,14 +63,18 @@ export function useSmartReportExport({
       const useAr = language === "ar";
       const headers = exportCols
         .map((c) => (useAr && c.headerAr ? c.headerAr : c.header))
+        .map((h) => {
+          const str = spreadsheetSafe(h);
+          return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+        })
         .join(",");
       const rows = data.map((row, rowIdx) =>
         formatRow(row, rowIdx, exportCols)
-          .map((str) => {
-            // Escape commas and quotes in CSV
-            return str.includes(",") || str.includes('"')
-              ? `"${str.replace(/"/g, '""')}"`
-              : str;
+          .map((raw) => {
+            // A cell starting with = + - @ would run as a formula in Excel.
+            const str = spreadsheetSafe(raw);
+            // Escape commas, quotes and line breaks in CSV
+            return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
           })
           .join(","),
       );

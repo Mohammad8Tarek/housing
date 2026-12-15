@@ -1,3 +1,4 @@
+import { spreadsheetSafe } from "../lib/csv-safe.js";
 import { Router } from "express";
 import {
   withTenant,
@@ -1334,15 +1335,18 @@ async function buildCustomReport(
 // ═══════════════════════════════════════════════════════════════
 // CSV GENERATOR
 // ═══════════════════════════════════════════════════════════════
+/** A quoted CSV field that Excel will not run as a formula. */
+const csvField = (v: unknown) => `"${spreadsheetSafe(v).replace(/"/g, '""')}"`;
+
 function generateCSV(report: any): string {
   let csv = "\uFEFF";
-  csv += `${report.title || report.titleAr || "Report"}\n`;
+  csv += `${csvField(report.title || report.titleAr || "Report")}\n`;
   csv += `Period: ${report.period?.from || ""} to ${report.period?.to || ""}\n\n`;
 
   if (report.summary) {
     csv += "Summary\n";
     for (const [k, v] of Object.entries(report.summary)) {
-      csv += `${k},${v}\n`;
+      csv += `${csvField(k)},${csvField(v)}\n`;
     }
     csv += "\n";
   }
@@ -1350,22 +1354,19 @@ function generateCSV(report: any): string {
   const addArrayToCSV = (arr: any[]) => {
     if (!arr || arr.length === 0) return;
     const keys = Object.keys(arr[0]);
-    csv += keys.join(",") + "\n";
+    csv += keys.map((k) => csvField(k)).join(",") + "\n";
     arr.forEach((row: any) => {
-      csv +=
-        keys
-          .map((k) => `"${String(row[k] ?? "").replace(/"/g, '""')}"`)
-          .join(",") + "\n";
+      csv += keys.map((k) => csvField(row[k])).join(",") + "\n";
     });
   };
 
   // Handle sections (custom report)
   if (report.sections) {
     for (const section of report.sections) {
-      csv += `\n=== ${section.title || section.titleAr} ===\n`;
+      csv += `\n${csvField(`=== ${section.title || section.titleAr} ===`)}\n`;
       if (section.summary) {
         for (const [k, v] of Object.entries(section.summary)) {
-          csv += `${k},${v}\n`;
+          csv += `${csvField(k)},${csvField(v)}\n`;
         }
         csv += "\n";
       }
