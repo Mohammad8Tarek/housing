@@ -40,6 +40,7 @@ import {
 } from "./report-rows-server.js";
 import { getSessionStore } from "./session-store-ref.js";
 import { logger } from "./logger.js";
+import { runExclusive } from "./cron-lock.js";
 
 const SESSION_TABLE = process.env["SESSION_TABLE"] ?? "user_sessions";
 // Same cookie name and secret as the session middleware in app.ts.
@@ -452,7 +453,13 @@ export async function runDueSchedules(now: Date = new Date()): Promise<void> {
 }
 
 export function initReportScheduleCron(): void {
-  cron.schedule("*/10 * * * *", () => void runDueSchedules(), {
-    timezone: REPORT_TIME_ZONE,
-  });
+  // One instance per tick when several are up (the in-process "running"
+  // flag only guards this instance).
+  cron.schedule(
+    "*/10 * * * *",
+    () => void runExclusive("report-schedules", runDueSchedules),
+    {
+      timezone: REPORT_TIME_ZONE,
+    },
+  );
 }

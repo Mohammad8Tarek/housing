@@ -2,7 +2,11 @@ import { Router } from "express";
 import { withTenant, profilesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logActivity } from "../../lib/activity-logger.js";
-import { requirePermission } from "../../middlewares/permissions.js";
+import {
+  hasPermission,
+  requirePermission,
+  scopeAllowsProperty,
+} from "../../middlewares/permissions.js";
 import { ensureProfilePortalAccount } from "../../lib/portal-accounts.js";
 import { getTenantId, su } from "../../lib/request-utils.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
@@ -30,6 +34,15 @@ router.post(
         .json({ error: "profiles array is required and must not be empty" });
       return;
     }
+
+    // Creating needs profiles.create; changing an employee who already
+    // exists needs profiles.edit, the same as editing them on the screen.
+    const authUser = (req as any).authUser;
+    const canEdit = Boolean(
+      authUser &&
+      hasPermission(authUser, "profiles", "edit") &&
+      scopeAllowsProperty(authUser, "profiles", "edit", propertyId),
+    );
 
     const maxBulkLimit = 5000;
     const toProcess = rawProfiles.slice(0, maxBulkLimit);
@@ -315,7 +328,16 @@ router.post(
             }
           }
 
-          if (Object.keys(updates).length > 0) {
+          if (Object.keys(updates).length > 0 && !canEdit) {
+            skippedItems.push({
+              profileId: existingRecord.profileId,
+              name: pName,
+              nationalId: nid || existingRecord.nationalId,
+              phone: ph || existingRecord.phone,
+              reason:
+                "الموظف موجود بالفعل وتحديث بياناته يتطلب صلاحية تعديل الملفات الشخصية (تم التخطي بدون تعديل)",
+            });
+          } else if (Object.keys(updates).length > 0) {
             const merged = {
               firstName: updates.firstName ?? existingRecord.firstName,
               lastName: updates.lastName ?? existingRecord.lastName,

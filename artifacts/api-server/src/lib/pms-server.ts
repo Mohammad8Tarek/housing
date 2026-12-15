@@ -1,6 +1,7 @@
 import * as net from "net";
 import { logger } from "./logger.js";
 import { resolveCardDeparture } from "./lock-card-expiry.js";
+import { fiasField } from "./fias-field.js";
 
 const STX = 0x02;
 const ETX = 0x03;
@@ -85,7 +86,8 @@ function buildFiasKrCommand(
   const fullName = profileJobNumber
     ? `${guestName} - ${profileJobNumber}`
     : guestName;
-  const payload = `KR|${workstationId}|${kc}|RN${roomNumber}|${kt}|G#1|GA${arrival}|GD${departure}|DT120000|GN${fullName}|`;
+  const f = fiasField;
+  const payload = `KR|${f(workstationId)}|${f(kc)}|RN${f(roomNumber)}|${kt}|G#1|GA${arrival}|GD${departure}|DT120000|GN${f(fullName)}|`;
   return buildFiasFrame(payload);
 }
 
@@ -98,7 +100,8 @@ function buildFiasKoCommand(
   guestId: string = "1",
 ): Buffer {
   const kc = workstationId.replace("WS", "KC");
-  const payload = `KO|${workstationId}|${kc}|RN${roomNumber}|KTS|G#${guestId}|`;
+  const f = fiasField;
+  const payload = `KO|${f(workstationId)}|${f(kc)}|RN${f(roomNumber)}|KTS|G#${f(guestId)}|`;
   return buildFiasFrame(payload);
 }
 

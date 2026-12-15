@@ -1,8 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import {
-  decodeSecureToken,
-  verifyRequestSignature,
-} from "../lib/security-signer.js";
+import { decodeSecureToken } from "../lib/security-signer.js";
 
 /**
  * Standard security headers, set on every response of the server (also on
@@ -45,7 +42,11 @@ export function standardSecurityHeaders(
  * 1. Sets the standard security headers (again; cheap and keeps this
  *    middleware self-contained)
  * 2. Seamlessly intercepts and decodes tamper-proof 'sec_' tokens in params and query
- * 3. Verifies incoming X-Security-Signature when provided
+ *
+ * The admin app still sends an X-Security-Signature header. It is not
+ * checked: its key ships inside the browser bundle, so it proves nothing
+ * about the sender, and nothing ever acted on the result. Authentication is
+ * the session cookie / bearer token; the header is simply ignored.
  */
 export function securityHeadersMiddleware(
   req: Request,
@@ -55,19 +56,7 @@ export function securityHeadersMiddleware(
   // 1. Standard security headers
   standardSecurityHeaders(req, res, () => {});
 
-  // 2. Verify Request Signature if present
-  const signature = req.headers["x-security-signature"] as string | undefined;
-  if (signature) {
-    const check = verifyRequestSignature(signature, req.method, req.path);
-    if (!check.valid) {
-      // In audit/non-blocking mode, record or flag warning
-      res.setHeader("X-Security-Sig-Status", "warn-skew");
-    } else {
-      res.setHeader("X-Security-Sig-Status", "verified");
-    }
-  }
-
-  // 3. IDOR Protection: Intercept & Decode sec_ tokens in req.params
+  // 2. IDOR Protection: Intercept & Decode sec_ tokens in req.params
   if (req.params) {
     for (const [key, value] of Object.entries(req.params)) {
       if (typeof value === "string" && value.startsWith("sec_")) {
@@ -85,7 +74,7 @@ export function securityHeadersMiddleware(
     }
   }
 
-  // 4. Decode sec_ tokens in req.query
+  // 3. Decode sec_ tokens in req.query
   if (req.query) {
     for (const [key, value] of Object.entries(req.query)) {
       if (typeof value === "string" && value.startsWith("sec_")) {

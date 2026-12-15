@@ -33,6 +33,7 @@ import {
   getHotekStatus,
 } from "./pms-server.js";
 import { resolveCardDeparture } from "./lock-card-expiry.js";
+import { fiasField } from "./fias-field.js";
 
 export type LockProtocol = "fidelio" | "onity";
 
@@ -385,7 +386,8 @@ function onityIssue(
   const fullName = data.jobNumber
     ? `${data.guestName || "GUEST"} - ${data.jobNumber}`
     : data.guestName || "GUEST";
-  const payload = `KR|${ws}|${kc}|RN${data.roomNumber}|${kt}|G#1|GA${arrival}|GD${departure}|DT120000|GN${fullName}|`;
+  const f = fiasField;
+  const payload = `KR|${f(ws)}|${f(kc)}|RN${f(data.roomNumber)}|${f(kt)}|G#1|GA${arrival}|GD${departure}|DT120000|GN${f(fullName)}|`;
   return onityFiasExchange(
     lock.host,
     lock.port,
@@ -410,7 +412,8 @@ function onityCheckout(
   const ws = lock.workstation || "WS1";
   const kc = cfg.encoder || ws.replace("WS", "KC");
   const kts = cfg.keyTypeDelete || "KTS";
-  const payload = `KO|${ws}|${kc}|RN${roomNumber}|${kts}|G#${guestId}|`;
+  const f = fiasField;
+  const payload = `KO|${f(ws)}|${f(kc)}|RN${f(roomNumber)}|${f(kts)}|G#${f(guestId)}|`;
   return onityFiasExchange(
     lock.host,
     lock.port,

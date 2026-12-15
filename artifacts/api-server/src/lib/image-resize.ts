@@ -3,6 +3,11 @@ import { logger } from "./logger.js";
 
 const MAX_WIDTH = 1600;
 const WEBP_QUALITY = 80;
+// A small file can still declare huge dimensions (a "decompression bomb"):
+// sharp would allocate width x height x 4 bytes to decode it. 40 MP covers
+// any phone camera; above that sharp refuses to decode and the upload keeps
+// its original bytes, as for any other resize failure.
+export const MAX_INPUT_PIXELS = 40_000_000;
 const DATA_IMAGE_RE =
   /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=]+)$/i;
 
@@ -26,7 +31,10 @@ export async function shrinkImageDataUrl<T extends string | null | undefined>(
 
   try {
     const input = Buffer.from(m[2], "base64");
-    const img = sharp(input, { failOn: "none" });
+    const img = sharp(input, {
+      failOn: "none",
+      limitInputPixels: MAX_INPUT_PIXELS,
+    });
     const meta = await img.metadata();
     const needsResize = (meta.width ?? 0) > MAX_WIDTH;
 

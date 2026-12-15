@@ -26,6 +26,7 @@ import { logActivity } from "./activity-logger.js";
 import { broadcastToProperty } from "./websocket.js";
 import { logger } from "./logger.js";
 import { REPORT_TIME_ZONE } from "./maintenance-daily-report.js";
+import { runExclusive } from "./cron-lock.js";
 
 /** Today's date (YYYY-MM-DD) in the operational time zone. */
 function cairoToday(now: Date = new Date()): string {
@@ -138,31 +139,32 @@ export async function runVacationReturnsForProperty(
 export function initVacationAutoReturnCron(): void {
   cron.schedule(
     "7 * * * *",
-    async () => {
-      const today = cairoToday();
-      let props: { id: number }[] = [];
-      try {
-        props = await db
-          .select({ id: propertiesTable.id })
-          .from(propertiesTable);
-      } catch (err: any) {
-        logger.error(
-          { err: err?.message },
-          "vacation auto-return: cannot list properties",
-        );
-        return;
-      }
-      for (const p of props) {
+    () =>
+      runExclusive("vacation-auto-return", async () => {
+        const today = cairoToday();
+        let props: { id: number }[] = [];
         try {
-          await runVacationReturnsForProperty(p.id, today);
+          props = await db
+            .select({ id: propertiesTable.id })
+            .from(propertiesTable);
         } catch (err: any) {
           logger.error(
-            { propertyId: p.id, err: err?.message },
-            "vacation auto-return failed",
+            { err: err?.message },
+            "vacation auto-return: cannot list properties",
           );
+          return;
         }
-      }
-    },
+        for (const p of props) {
+          try {
+            await runVacationReturnsForProperty(p.id, today);
+          } catch (err: any) {
+            logger.error(
+              { propertyId: p.id, err: err?.message },
+              "vacation auto-return failed",
+            );
+          }
+        }
+      }),
     { timezone: REPORT_TIME_ZONE },
   );
   logger.info("Vacation auto-return dispatcher active (hourly)");
