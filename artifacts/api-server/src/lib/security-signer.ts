@@ -2,8 +2,6 @@ const SECURITY_SECRET =
   process.env["SECURITY_SECRET"] ||
   "sunrise_housing_enterprise_sec_key_2026_!#9";
 
-const SIGNATURE_TOLERANCE_MS = 5 * 60 * 1000; // 5 minutes replay protection
-
 /**
  * Deterministic cryptographic checksum compatible across Node and Browser environments
  */
@@ -94,49 +92,4 @@ export function decodeSecureToken(
   }
 
   return numericId;
-}
-/**
- * Verifies request signature from HTTP headers
- */
-export function verifyRequestSignature(
-  signatureHeader: string | undefined,
-  method: string,
-  path: string,
-): { valid: boolean; reason?: string } {
-  if (!signatureHeader) {
-    return { valid: false, reason: "Missing X-Security-Signature header" };
-  }
-
-  const parts = signatureHeader.split(",");
-  let timestampStr: string | null = null;
-  let signature: string | null = null;
-
-  for (const p of parts) {
-    const [k, v] = p.trim().split("=");
-    if (k === "t") timestampStr = v;
-    if (k === "v1") signature = v;
-  }
-
-  if (!timestampStr || !signature) {
-    return { valid: false, reason: "Malformed signature header" };
-  }
-
-  const timestamp = parseInt(timestampStr, 10);
-  if (isNaN(timestamp)) {
-    return { valid: false, reason: "Invalid timestamp" };
-  }
-
-  const now = Date.now();
-  if (Math.abs(now - timestamp) > SIGNATURE_TOLERANCE_MS) {
-    return { valid: false, reason: "Signature timestamp expired or skewed" };
-  }
-
-  const payload = `${method.toUpperCase()}:${path}:${timestamp}`;
-  const expectedSignature = computeSecurityChecksum(payload, SECURITY_SECRET);
-
-  if (signature !== expectedSignature) {
-    return { valid: false, reason: "Signature mismatch" };
-  }
-
-  return { valid: true };
 }
