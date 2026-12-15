@@ -29,6 +29,7 @@ import { logActivity } from "../lib/activity-logger.js";
 import { logger } from "../lib/logger.js";
 import { getTenantId, su } from "../lib/request-utils.js";
 import { roomStatusAfterCheckIn } from "../lib/room-status.js";
+import { reservationBed, staysOverlap } from "../lib/date-range.js";
 import {
   checkoutStayInTx,
   findReservationStayId,
@@ -332,31 +333,55 @@ router.post(
           }
         }
 
+        // Lock the room row: two reservations made at the same moment for
+        // the same bed are checked one after the other, not both against
+        // the state before either was saved.
+        if (rId) {
+          await tenantDb
+            .select({ id: roomsTable.id })
+            .from(roomsTable)
+            .where(eq(roomsTable.id, rId))
+            .for("update");
+        }
+
         if (rId && bedNum && bedNum !== "ALL" && checkIn) {
-          const [existingBedRes] = await tenantDb
+          // Any open reservation of this bed whose nights overlap this one
+          // (not only one arriving the very same day). The bed is read from
+          // the bed_number column or from the notes tag create writes.
+          const roomReservations = await tenantDb
             .select({
               id: reservationsTable.id,
               firstName: reservationsTable.firstName,
               lastName: reservationsTable.lastName,
+              bedNumber: reservationsTable.bedNumber,
+              notes: reservationsTable.notes,
+              checkInDate: reservationsTable.checkInDate,
+              checkOutDate: reservationsTable.checkOutDate,
             })
             .from(reservationsTable)
             .where(
               and(
                 eq(reservationsTable.roomId, rId),
-                eq(reservationsTable.bedNumber, bedNum),
-                eq(reservationsTable.checkInDate, checkIn),
                 inArray(reservationsTable.status, [
                   "UPCOMING",
                   "CONFIRMED",
                   "PENDING",
                 ]),
               ),
-            )
-            .limit(1);
+            );
+          const existingBedRes = roomReservations.find(
+            (r) =>
+              reservationBed(r) === bedNum &&
+              staysOverlap(
+                { checkIn: r.checkInDate, checkOut: r.checkOutDate },
+                { checkIn, checkOut: body.checkOutDate },
+              ),
+          );
 
           if (existingBedRes) {
             return {
-              error: `السرير رقم ${bedNum} في هذه الغرفة محجوز بالفعل لنفس تاريخ الوصول للنزيل (${existingBedRes.firstName} ${existingBedRes.lastName}).`,
+              error: `السرير رقم ${bedNum} في هذه الغرفة محجوز بالفعل في نفس الفترة للنزيل (${existingBedRes.firstName} ${existingBedRes.lastName}) من ${existingBedRes.checkInDate}${existingBedRes.checkOutDate ? ` إلى ${existingBedRes.checkOutDate}` : ""}.`,
+              errorEn: `Bed ${bedNum} in this room is already reserved for an overlapping period.`,
               code: "BED_ALREADY_RESERVED",
               status: 409,
             };
