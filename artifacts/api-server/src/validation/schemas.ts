@@ -8,6 +8,12 @@ import {
   isSafeImageReference,
 } from "../lib/upload-validation.js";
 import {
+  nameIssue,
+  nationalIdIssue,
+  normalizeDigits,
+  phoneIssue,
+} from "./field-rules.js";
+import {
   zId,
   zOptionalId,
   zText,
@@ -227,10 +233,24 @@ export const ListWorkersQuery = paginationQuery(500, 50)
   })
   .passthrough();
 
+/** A field that must pass a field-rules check (message is bilingual). */
+const ruled = (
+  max: number,
+  check: (v: string) => { ar: string; en: string } | null,
+) =>
+  z.preprocess(
+    (v) => (typeof v === "string" ? normalizeDigits(v) : v),
+    zText(max).superRefine((v, ctx) => {
+      const issue = v ? check(v) : null;
+      if (issue)
+        ctx.addIssue({ code: "custom", message: `${issue.ar} / ${issue.en}` });
+    }),
+  );
+
 export const CreateWorkerBody = z.object({
-  name: zText(200).min(1),
-  phone: zText(50).optional(),
-  nationalId: zText(50).optional(),
+  name: ruled(200, (v) => nameIssue(v)).pipe(z.string().min(1)),
+  phone: ruled(50, phoneIssue).optional(),
+  nationalId: ruled(50, (v) => nationalIdIssue(v)).optional(),
   specialty: workerSpecialty.optional(),
   status: workerStatus.optional(),
   workerType: workerType.optional(),
@@ -640,10 +660,22 @@ export const ReservationCheckoutBody = body({
 // PATCH /maintenance/:id. Only the fields staff edit; anything else in the
 // body (rating, roomId, category, reportedAt, parentId...) is dropped, so a
 // ticket cannot be rewritten wholesale. Not passthrough on purpose.
+/** Ticket priority, any letter case (admin sends LOW..URGENT, the portal low..high). */
+const zPriority = z
+  .string()
+  .trim()
+  .refine(
+    (v) => ["LOW", "MEDIUM", "HIGH", "URGENT"].includes(v.toUpperCase()),
+    {
+      message:
+        "الأولوية لازم تكون منخفضة أو متوسطة أو عالية أو عاجلة / Priority must be low, medium, high or urgent",
+    },
+  );
+
 export const UpdateMaintenanceTicketBody = z.object({
   propertyId: o(bId),
   status: o(z.enum(["open", "pending", "in_progress", "resolved", "closed"])),
-  priority: o(bText(20)),
+  priority: o(zPriority),
   description: o(bText(5000)),
   notes: o(bText(20000)),
   problemType: o(bText(100)),
@@ -832,7 +864,12 @@ export const AdminChatMessageBody = body({
 // portal data
 export const ActivityRegistrationBody = body({
   activityId: o(bId),
-  status: o(bText(40)),
+  status: o(
+    z.enum(["joined", "interested", "registered", "cancelled"], {
+      message:
+        "حالة التسجيل مش من القائمة / Registration status is not one of the allowed values",
+    }),
+  ),
   badgeNumber: o(bScalar(60)),
 });
 export const ActivityCancelBody = body({ activityId: o(bId) });

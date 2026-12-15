@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { changed, dateOrderError, intRangeError } from "@/lib/field-rules";
 import { useLocation, useParams } from "wouter";
 import { FormSkeleton } from "@/components/ui/page-states";
 import { ArrowLeft, Loader2, Upload, Paperclip } from "lucide-react";
@@ -243,6 +244,35 @@ export default function EditHostingRequest() {
       );
       return;
     }
+    // Only check values that changed, so older requests can still be saved.
+    const initial: any = requestRes?.data ?? {};
+    const day = (v: unknown) => (v ? String(v).split("T")[0] : "");
+    const checks: [string, string | null][] = [
+      [
+        ar ? "عدد الغرف" : "No of Rooms",
+        changed(initial.numberOfRooms, form.numberOfRooms)
+          ? intRangeError(form.numberOfRooms, 1, 20, ar)
+          : null,
+      ],
+      [
+        ar ? "أفراد العائلة" : "Family Members",
+        changed(initial.familyMembersCount, form.familyMembersCount)
+          ? intRangeError(form.familyMembersCount, 1, 50, ar)
+          : null,
+      ],
+      [
+        ar ? "التاريخ" : "Dates",
+        changed(day(initial.fromDate), form.fromDate) ||
+        changed(day(initial.toDate), form.toDate)
+          ? dateOrderError(form.fromDate, form.toDate, ar)
+          : null,
+      ],
+    ];
+    const failed = checks.find(([, err]) => err);
+    if (failed) {
+      toast.error(`${failed[0]}: ${failed[1]}`);
+      return;
+    }
     updateMutation.mutate();
   };
 
@@ -469,6 +499,8 @@ export default function EditHostingRequest() {
                 <Input
                   type="number"
                   min={1}
+                  max={20}
+                  step={1}
                   required
                   value={form.numberOfRooms}
                   onChange={(e) => updateField("numberOfRooms", e.target.value)}
@@ -479,6 +511,8 @@ export default function EditHostingRequest() {
                 <Input
                   type="number"
                   min={1}
+                  max={50}
+                  step={1}
                   required
                   value={form.familyMembersCount}
                   onChange={(e) =>
@@ -524,6 +558,7 @@ export default function EditHostingRequest() {
                 <DateInput
                   value={form.toDate}
                   onChange={(iso) => updateField("toDate", iso)}
+                  min={form.fromDate || undefined}
                   required
                 />
               </div>
@@ -542,6 +577,7 @@ export default function EditHostingRequest() {
               <Label>{ar ? "ملاحظات" : "Remarks"}</Label>
               <Textarea
                 rows={3}
+                maxLength={2000}
                 value={form.remarks}
                 onChange={(e) => updateField("remarks", e.target.value)}
               />

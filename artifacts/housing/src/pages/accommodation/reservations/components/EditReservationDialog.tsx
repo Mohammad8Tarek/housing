@@ -96,6 +96,7 @@ export function EditReservationDialog({
                 onChange={(e) =>
                   setEditForm((f) => ({ ...f, firstName: e.target.value }))
                 }
+                maxLength={100}
               />
             </div>
             <div className="space-y-1.5">
@@ -105,6 +106,7 @@ export function EditReservationDialog({
                 onChange={(e) =>
                   setEditForm((f) => ({ ...f, lastName: e.target.value }))
                 }
+                maxLength={100}
               />
             </div>
             <div className="space-y-1.5">
@@ -117,6 +119,7 @@ export function EditReservationDialog({
                     guestIdCardNumber: e.target.value,
                   }))
                 }
+                maxLength={20}
               />
             </div>
             <div className="space-y-1.5">
@@ -126,6 +129,7 @@ export function EditReservationDialog({
                 onChange={(e) =>
                   setEditForm((f) => ({ ...f, guestPhone: e.target.value }))
                 }
+                maxLength={20}
               />
             </div>
             <div className="space-y-1.5">
@@ -144,6 +148,7 @@ export function EditReservationDialog({
                 onChange={(iso) =>
                   setEditForm((f) => ({ ...f, checkOutDate: iso }))
                 }
+                min={editForm.checkInDate || undefined}
               />
             </div>
             <div className="space-y-1.5">
@@ -254,6 +259,7 @@ export function EditReservationDialog({
                   onChange={(e) =>
                     setEditForm((f) => ({ ...f, companyName: e.target.value }))
                   }
+                  maxLength={200}
                 />
               </div>
             )}
@@ -415,6 +421,7 @@ export function EditReservationDialog({
                       }
                       value={editRoomSearch}
                       onChange={(e) => setEditRoomSearch(e.target.value)}
+                      maxLength={100}
                       className="h-8 text-xs px-8"
                     />
                     {editRoomSearch && (
@@ -579,6 +586,7 @@ export function EditReservationDialog({
                 setEditForm((f) => ({ ...f, notes: e.target.value }))
               }
               rows={2}
+              maxLength={2000}
             />
           </div>
           <div className="flex items-center justify-between gap-2 pt-2 border-t">

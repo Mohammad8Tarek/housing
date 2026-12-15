@@ -61,6 +61,7 @@ export function renderEditHostingDialog(s: GuestHostingState) {
             </Label>
             <DateInput
               value={editForm.expectedTo}
+              min={editForm.expectedFrom || undefined}
               onChange={(iso) =>
                 setEditForm((prev) => ({
                   ...prev,
@@ -109,6 +110,7 @@ export function renderEditHostingDialog(s: GuestHostingState) {
                 }))
               }
               rows={3}
+              maxLength={2000}
             />
           </div>
         </div>

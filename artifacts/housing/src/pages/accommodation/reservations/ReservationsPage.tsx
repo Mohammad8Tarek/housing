@@ -73,6 +73,14 @@ import { DeleteReservationDialog } from "./components/DeleteReservationDialog";
 import { KeyPromptDialog } from "./components/KeyPromptDialog";
 import { CrossPropertyConfirmDialog } from "./components/CrossPropertyConfirmDialog";
 import { useAllRows } from "@/lib/use-all-rows";
+import {
+  changed,
+  codeError,
+  dateOrderError,
+  nameError,
+  nationalIdError,
+  phoneError,
+} from "@/lib/field-rules";
 
 export default function ReservationsPage() {
   const { activePropertyId } = useProperty();
@@ -793,6 +801,19 @@ export default function ReservationsPage() {
       toast.error(ar ? "الرجاء اختيار غرفة أولاً" : "Please select a room");
       return;
     }
+    if (!checkInDate) {
+      toast.error(
+        ar ? "الرجاء تحديد تاريخ الدخول" : "Please choose a check-in date",
+      );
+      return;
+    }
+    {
+      const orderErr = dateOrderError(checkInDate, expectedCheckOut, ar);
+      if (orderErr) {
+        toast.error(orderErr);
+        return;
+      }
+    }
     if (isMultiBed && !selectedBed) {
       toast.error(
         ar
@@ -862,15 +883,20 @@ export default function ReservationsPage() {
     const finalTransferType = finalArchive ? "PERMANENT" : "TASK_FORCE";
 
     // Effective Checkout: if not entered, pull contractEndDate for internal employees
-    const effectiveCheckOut =
-      expectedCheckOut ||
+    const contractFallback =
       (personMode === "existing" &&
       selectedProfile?.employmentType !== "THIRD_PARTY"
         ? selectedProfile?.contractEndDate
         : newForm.employmentType !== "THIRD_PARTY"
           ? newForm.contractEndDate
-          : undefined) ||
-      undefined;
+          : undefined) || undefined;
+    // A contract end date that is already before check-in is not a valid
+    // check-out, so the stay is booked open-ended instead.
+    const effectiveCheckOut =
+      expectedCheckOut ||
+      (contractFallback && !dateOrderError(checkInDate, contractFallback, ar)
+        ? contractFallback
+        : undefined);
 
     const reservationNotes =
       selectedBed === "ALL"
@@ -1123,6 +1149,33 @@ export default function ReservationsPage() {
 
   const handleUpdate = () => {
     if (!editDialog.reservation) return;
+    // Check only what this edit changed, so older reservations still save.
+    const prev = editDialog.reservation;
+    const prevDay = (v: unknown) => (v ? String(v).split("T")[0] : "");
+    const datesChanged =
+      changed(prevDay(prev.checkInDate), editForm.checkInDate) ||
+      changed(prevDay(prev.checkOutDate), editForm.checkOutDate);
+    const fieldErr =
+      (changed(prev.firstName, editForm.firstName) &&
+        nameError(editForm.firstName, ar)) ||
+      (changed(prev.lastName, editForm.lastName) &&
+        nameError(editForm.lastName, ar)) ||
+      (changed(prev.guestIdCardNumber, editForm.guestIdCardNumber) &&
+        nationalIdError(
+          editForm.guestIdCardNumber,
+          ar,
+          editForm.nationality,
+        )) ||
+      (changed(prev.guestPhone, editForm.guestPhone) &&
+        phoneError(editForm.guestPhone, ar)) ||
+      (changed(prev.profileCode, editForm.profileCode) &&
+        codeError(editForm.profileCode, ar)) ||
+      (datesChanged &&
+        dateOrderError(editForm.checkInDate, editForm.checkOutDate, ar));
+    if (fieldErr) {
+      toast.error(fieldErr);
+      return;
+    }
     updateMutation.mutate({
       id: editDialog.reservation.id,
       data: {

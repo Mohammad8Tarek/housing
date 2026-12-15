@@ -2,6 +2,14 @@
 import { withTenant, profilesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { findProfileAcrossAllProperties } from "../../lib/cross-property-service.js";
+import {
+  firstFieldIssue,
+  birthDateIssue,
+  dateRangeIssue,
+  normalizeDigitFields,
+  type FieldIssue,
+  type FieldKind,
+} from "../../validation/field-rules.js";
 
 export const MAX_PROFILE_LIST_ROWS = Number(
   process.env["API_MAX_PROFILE_LIST_ROWS"] ?? 2000,
@@ -50,4 +58,85 @@ export function normalizePhotoData(value: unknown): string | null {
     throw new Error("Photo must be a PNG, JPG, WEBP, or GIF image");
   }
   return photo;
+}
+
+// ─── Field format rules for profile create / edit / import ─────────────────
+
+// English name parts allow any script: the booking wizard's single name
+// field fills them with whatever was typed (often Arabic). The Arabic parts
+// must not contain English letters.
+export const PROFILE_FIELD_RULES: Record<string, FieldKind> = {
+  profileId: "code",
+  nationalId: "nationalId",
+  phone: "phone",
+  email: "email",
+  firstName: "name",
+  lastName: "name",
+  thirdName: "name",
+  fourthName: "name",
+  firstNameAr: "nameAr",
+  lastNameAr: "nameAr",
+  thirdNameAr: "nameAr",
+  fourthNameAr: "nameAr",
+};
+
+/** Excel imports: HR files often repeat the English name in the Arabic column. */
+const IMPORT_FIELD_RULES: Record<string, FieldKind> = {
+  ...PROFILE_FIELD_RULES,
+  firstNameAr: "name",
+  lastNameAr: "name",
+  thirdNameAr: "name",
+  fourthNameAr: "name",
+};
+
+/** Turns Arabic-Indic digits into 0-9 in the number-like profile fields. */
+export function normalizeProfileDigits(body: Record<string, unknown>): void {
+  normalizeDigitFields(body, ["profileId", "nationalId", "phone"]);
+}
+
+/**
+ * The first profile field that breaks its format rule. On edit, `previous`
+ * is the stored row: unchanged fields are skipped so old records still save.
+ */
+export function profileFieldIssue(
+  body: Record<string, unknown>,
+  previous?: Record<string, unknown> | null,
+  opts: { fromImport?: boolean } = {},
+): FieldIssue | null {
+  const nationality =
+    body.nationality !== undefined ? body.nationality : previous?.nationality;
+  const rules = opts.fromImport ? IMPORT_FIELD_RULES : PROFILE_FIELD_RULES;
+  const issue = firstFieldIssue(body, rules, {
+    nationality,
+    previous: previous ?? undefined,
+  });
+  if (issue) return issue;
+  const changed = (f: string) =>
+    body[f] !== undefined &&
+    (!previous || String(body[f] ?? "") !== String(previous[f] ?? ""));
+  if (changed("dateOfBirth")) {
+    const dob = birthDateIssue(body.dateOfBirth);
+    if (dob) return dob;
+  }
+  if (changed("contractEndDate") || changed("hireDate")) {
+    const hire =
+      body.hireDate !== undefined ? body.hireDate : previous?.hireDate;
+    const end =
+      body.contractEndDate !== undefined
+        ? body.contractEndDate
+        : previous?.contractEndDate;
+    const range = dateRangeIssue(hire, end, "contractEndDate");
+    if (range)
+      return {
+        ...range,
+        ar: range.ar
+          .replace("تاريخ النهاية", "تاريخ نهاية العقد")
+          .replace("تاريخ البداية", "تاريخ التعيين"),
+        en: range.en
+          .replace("End date", "Contract end date")
+          .replace("start date", "hire date")
+          .replace("Start date", "Hire date"),
+      };
+  }
+  return null;
 }

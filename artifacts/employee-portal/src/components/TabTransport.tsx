@@ -10,6 +10,7 @@ import {
 } from "../lib/portal-queries";
 import MaterialIcon from "./MaterialIcon";
 import PortalDateInput from "./PortalDateInput";
+import { cairoToday } from "../lib/field-rules";
 
 interface Schedule {
   id: number;
@@ -43,9 +44,7 @@ export default function TabTransport() {
   const loading =
     (schedulesQuery.isLoading && !schedulesQuery.data) ||
     (bookingsQuery.isLoading && !bookingsQuery.data);
-  const [bookingDate, setBookingDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [bookingDate, setBookingDate] = useState(() => cairoToday());
   const [selected, setSelected] = useState<Schedule | null>(null);
   const [status, setStatus] = useState<
     "idle" | "loading" | "success" | "error"
@@ -55,6 +54,15 @@ export default function TabTransport() {
 
   const handleBook = async () => {
     if (!selected) return;
+    if (bookingDate && bookingDate < cairoToday()) {
+      setStatus("error");
+      setMsg(
+        isRtl
+          ? "التاريخ مينفعش يكون في الماضي"
+          : "The date cannot be in the past",
+      );
+      return;
+    }
     setStatus("loading");
     try {
       const res = await apiFetch("/api/portal-food/book", {
@@ -233,6 +241,7 @@ export default function TabTransport() {
                 </label>
                 <PortalDateInput
                   value={bookingDate}
+                  min={cairoToday()}
                   onChange={(iso) => setBookingDate(iso)}
                   className="w-full bg-surface border border-border2 text-foreground rounded-xl py-2.5 px-3 text-[12px] focus:outline-none focus:border-accent2/50"
                 />

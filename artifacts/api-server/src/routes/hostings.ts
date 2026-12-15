@@ -53,6 +53,14 @@ import {
   CompanionBody,
 } from "../validation/schemas.js";
 
+import {
+  nameIssue,
+  nationalIdIssue,
+  normalizeDigits,
+  dateRangeIssue,
+  sendFieldIssue,
+} from "../validation/field-rules.js";
+
 const router: Router = Router();
 const MAX_DOCUMENT_IMAGE_LENGTH = 7 * 1024 * 1024;
 const DOCUMENT_DATA_IMAGE_RE =
@@ -137,14 +145,39 @@ function normalizeDocumentFileName(value: unknown) {
 
 function normalizeCompanionInput(c: Record<string, any>) {
   const name = String(c.name ?? "").trim();
-  if (!name) throw new Error("Companion name is required");
+  if (!name) throw new Error("اسم المرافق مطلوب (Companion name is required)");
+  const nameProblem = nameIssue(name);
+  if (nameProblem)
+    throw new Error(
+      `اسم المرافق: ${nameProblem.ar} (Companion name: ${nameProblem.en})`,
+    );
+  const rawId =
+    c.idNumber !== null && c.idNumber !== undefined
+      ? normalizeDigits(String(c.idNumber)).trim()
+      : "";
+  // "OTHER" documents (e.g. a birth certificate) keep their own format.
+  const idProblem =
+    rawId && String(c.documentType ?? "").toUpperCase() !== "OTHER"
+      ? nationalIdIssue(rawId)
+      : null;
+  if (idProblem)
+    throw new Error(
+      `رقم هوية المرافق ${name}: ${idProblem.ar} (Companion ${name} ID: ${idProblem.en})`,
+    );
+  if (c.age !== null && c.age !== undefined && c.age !== "") {
+    const age = Number(c.age);
+    if (!Number.isInteger(age) || age < 0 || age > 120)
+      throw new Error(
+        `سن المرافق ${name} لازم يكون رقم صحيح من 0 لـ 120 (Companion age must be a whole number from 0 to 120)`,
+      );
+  }
   const documentType = c.documentType
     ? String(c.documentType).toUpperCase()
     : null;
   const isChild = Number(c.isChild) === 1 ? 1 : 0;
   return {
     name,
-    idNumber: c.idNumber ? String(c.idNumber).trim().slice(0, 80) : null,
+    idNumber: rawId ? rawId.slice(0, 80) : null,
     documentType:
       documentType && DOCUMENT_TYPES.has(documentType) ? documentType : null,
     documentImage: normalizeDocumentImage(c.documentImage),
@@ -390,6 +423,19 @@ router.post(
     }
 
     const data = parsed.data as any;
+    if (
+      !Number.isInteger(Number(data.guestsCount)) ||
+      Number(data.guestsCount) < 1 ||
+      Number(data.guestsCount) > 50
+    ) {
+      res.status(400).json({
+        error:
+          "عدد الضيوف لازم يكون رقم صحيح من 1 لـ 50 (Guests count must be a whole number from 1 to 50)",
+        code: "INVALID_FIELD",
+        field: "guestsCount",
+      });
+      return;
+    }
     let companions: ReturnType<typeof normalizeCompanionInput>[] | undefined;
     try {
       companions = Array.isArray((req.body as any).companions)
@@ -720,6 +766,33 @@ router.patch(
       if (!propertyId) {
         res.status(404).json({ error: "Hosting not found" });
         return;
+      }
+
+      // A new start or end date must keep the stay in order (end on or
+      // after start), checked against the stored date it is paired with.
+      if (
+        parsed.data.expectedFrom !== undefined ||
+        parsed.data.expectedTo !== undefined
+      ) {
+        const [cur] = await withTenant(propertyId, (tenantDb) =>
+          tenantDb
+            .select({
+              expectedFrom: hostingsTable.expectedFrom,
+              expectedTo: hostingsTable.expectedTo,
+            })
+            .from(hostingsTable)
+            .where(eq(hostingsTable.id, params.data.id))
+            .limit(1),
+        );
+        const issue = dateRangeIssue(
+          parsed.data.expectedFrom ?? cur?.expectedFrom,
+          parsed.data.expectedTo ?? cur?.expectedTo,
+          "expectedTo",
+        );
+        if (issue) {
+          sendFieldIssue(res, issue);
+          return;
+        }
       }
 
       // Status is not editable here: writing it directly skipped the bed,

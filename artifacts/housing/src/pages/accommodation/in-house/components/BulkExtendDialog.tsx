@@ -139,6 +139,7 @@ export function BulkExtendDialog({
               }
               value={bulkExtendNotes}
               onChange={(e) => setBulkExtendNotes(e.target.value)}
+              maxLength={2000}
             />
           </div>
 

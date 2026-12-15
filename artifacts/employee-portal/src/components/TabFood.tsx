@@ -10,6 +10,7 @@ import {
 } from "../lib/portal-queries";
 import MaterialIcon from "./MaterialIcon";
 import PortalDateInput from "./PortalDateInput";
+import { cairoToday } from "../lib/field-rules";
 
 interface MenuItem {
   id: number;
@@ -48,9 +49,7 @@ export default function TabFood() {
     (menuQuery.isLoading && !menuQuery.data) ||
     (ordersQuery.isLoading && !ordersQuery.data);
   const [selected, setSelected] = useState<MenuItem | null>(null);
-  const [orderDate, setOrderDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [orderDate, setOrderDate] = useState(() => cairoToday());
   const [status, setStatus] = useState<
     "idle" | "loading" | "success" | "error"
   >("idle");
@@ -59,6 +58,15 @@ export default function TabFood() {
 
   const handleOrder = async () => {
     if (!selected) return;
+    if (orderDate && orderDate < cairoToday()) {
+      setStatus("error");
+      setMsg(
+        isRtl
+          ? "التاريخ مينفعش يكون في الماضي"
+          : "The date cannot be in the past",
+      );
+      return;
+    }
     setStatus("loading");
     try {
       const res = await apiFetch("/api/portal-food/order", {
@@ -242,6 +250,7 @@ export default function TabFood() {
                 </label>
                 <PortalDateInput
                   value={orderDate}
+                  min={cairoToday()}
                   onChange={(iso) => setOrderDate(iso)}
                   className="w-full bg-surface border border-border2 text-foreground rounded-xl py-2.5 px-3 text-[12px] focus:outline-none focus:border-accent2/50"
                 />

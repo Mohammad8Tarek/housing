@@ -611,6 +611,7 @@ export default function RequestDetails() {
                     : "Additional Comments (Optional)"}
                 </label>
                 <textarea
+                  maxLength={2000}
                   value={ratingComment}
                   onChange={(e) => setRatingComment(e.target.value)}
                   placeholder={

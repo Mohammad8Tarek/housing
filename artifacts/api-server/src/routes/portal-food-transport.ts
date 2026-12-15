@@ -20,6 +20,12 @@ import {
   TransportBookingBody,
 } from "../validation/schemas.js";
 
+import {
+  intRangeIssue,
+  notPastDayIssue,
+  sendFieldIssue,
+} from "../validation/field-rules.js";
+
 const router: Router = Router();
 
 const FoodMenuSchema = z.object({
@@ -129,6 +135,13 @@ router.post(
           message: "menuItemId and orderDate required",
         });
       }
+      const qtyIssue = intRangeIssue(quantity, 1, 50, "quantity", {
+        ar: "الكمية",
+        en: "Quantity",
+      });
+      if (qtyIssue) return sendFieldIssue(res, qtyIssue);
+      const dateIssue = notPastDayIssue(orderDate, "orderDate");
+      if (dateIssue) return sendFieldIssue(res, dateIssue);
 
       const [order] = await withTenant(sess.propertyId, async (tenantDb) => {
         return await tenantDb
@@ -239,6 +252,8 @@ router.post(
           message: "scheduleId and bookingDate required",
         });
       }
+      const dateIssue = notPastDayIssue(bookingDate, "bookingDate");
+      if (dateIssue) return sendFieldIssue(res, dateIssue);
 
       const [booking] = await withTenant(sess.propertyId, async (tenantDb) => {
         return await tenantDb

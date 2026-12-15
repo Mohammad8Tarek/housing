@@ -829,6 +829,12 @@ export default function InHouse() {
       );
       return;
     }
+    if (!checkoutDate || Number.isNaN(new Date(checkoutDate).getTime())) {
+      toast.error(
+        ar ? "يرجى تحديد تاريخ الخروج" : "Please choose a check-out date",
+      );
+      return;
+    }
     const propId =
       checkoutDialog.propertyId ||
       (activePropertyId !== "all" ? Number(activePropertyId) : undefined);

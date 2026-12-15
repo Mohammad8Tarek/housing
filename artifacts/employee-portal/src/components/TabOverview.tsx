@@ -443,6 +443,7 @@ export default function TabOverview({
               {housingRatingStatus?.config?.allowComment !== false && (
                 <div className="pt-1">
                   <textarea
+                    maxLength={2000}
                     value={housingRatingComment}
                     onChange={(e) => setHousingRatingComment(e.target.value)}
                     placeholder={

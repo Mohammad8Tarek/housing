@@ -43,6 +43,12 @@ import {
   BulkIdsBody,
 } from "../validation/schemas.js";
 
+import {
+  intRangeIssue,
+  roomNumberIssue,
+  sendFieldIssue,
+} from "../validation/field-rules.js";
+
 const router: Router = Router();
 
 // ─── GET /rooms/:id/bed-status ─────────────────────────────────────────────
@@ -566,6 +572,25 @@ router.post(
         res.status(400).json({ error: parsed.error.message });
         return;
       }
+      {
+        const issue =
+          roomNumberIssue(parsed.data.roomNumber, "roomNumber", {
+            ar: "رقم الغرفة",
+            en: "Room number",
+          }) ??
+          intRangeIssue(parsed.data.capacity, 1, 50, "capacity", {
+            ar: "سعة الغرفة",
+            en: "Room capacity",
+          }) ??
+          intRangeIssue(parsed.data.sizeSqm, 0, 10000, "sizeSqm", {
+            ar: "مساحة الغرفة",
+            en: "Room size",
+          });
+        if (issue) {
+          sendFieldIssue(res, issue);
+          return;
+        }
+      }
 
       const existingRoom = await withTenant(propertyId, async (tenantDb) => {
         const conditions = [
@@ -796,6 +821,47 @@ router.patch(
           error: parsed.error.issues[0]?.message || parsed.error.message,
         });
         return;
+      }
+      {
+        // Values equal to the stored room are not re-checked, so rooms saved
+        // before these rules can still be edited.
+        const [stored] = await withTenant(propertyId, (tenantDb) =>
+          tenantDb
+            .select({
+              roomNumber: roomsTable.roomNumber,
+              capacity: roomsTable.capacity,
+              sizeSqm: roomsTable.sizeSqm,
+            })
+            .from(roomsTable)
+            .where(eq(roomsTable.id, params.data.id))
+            .limit(1),
+        );
+        const changed = (f: "roomNumber" | "capacity" | "sizeSqm") =>
+          parsed.data[f] !== undefined &&
+          String(parsed.data[f] ?? "") !== String(stored?.[f] ?? "");
+        const issue =
+          (changed("roomNumber")
+            ? roomNumberIssue(parsed.data.roomNumber, "roomNumber", {
+                ar: "رقم الغرفة",
+                en: "Room number",
+              })
+            : null) ??
+          (changed("capacity")
+            ? intRangeIssue(parsed.data.capacity, 1, 50, "capacity", {
+                ar: "سعة الغرفة",
+                en: "Room capacity",
+              })
+            : null) ??
+          (changed("sizeSqm")
+            ? intRangeIssue(parsed.data.sizeSqm, 0, 10000, "sizeSqm", {
+                ar: "مساحة الغرفة",
+                en: "Room size",
+              })
+            : null);
+        if (issue) {
+          sendFieldIssue(res, issue);
+          return;
+        }
       }
 
       const {

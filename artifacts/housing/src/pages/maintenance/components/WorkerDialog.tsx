@@ -20,6 +20,13 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { usePermission } from "@/hooks/use-permission";
 import { toast } from "sonner";
+import {
+  changed,
+  nameError,
+  nationalIdError,
+  normalizeDigits,
+  phoneError,
+} from "@/lib/field-rules";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   UserPlus,
@@ -186,6 +193,46 @@ export function WorkerDialog({
       toast.error(ar ? "يرجى كتابة اسم الفني" : "Worker name is required");
       return;
     }
+    // On edit, only check values that changed (older records may hold legacy data).
+    const check = (initial: unknown, value: unknown, err: string | null) =>
+      !worker?.id || changed(initial, value) ? err : null;
+    const rateText = String(formData.dailyRate ?? "").trim();
+    const rate = Number(normalizeDigits(rateText));
+    const fieldErrors: [string, string | null][] = [
+      [
+        ar ? "اسم الفني" : "Worker Name",
+        check(worker?.name, formData.name, nameError(formData.name, ar)),
+      ],
+      [
+        ar ? "رقم الهاتف" : "Phone",
+        check(worker?.phone, formData.phone, phoneError(formData.phone, ar)),
+      ],
+      [
+        ar ? "الرقم القومي" : "National ID",
+        check(
+          worker?.nationalId,
+          formData.nationalId,
+          nationalIdError(formData.nationalId, ar),
+        ),
+      ],
+      [
+        ar ? "اليومية" : "Daily Rate",
+        check(
+          worker?.dailyRate,
+          formData.dailyRate,
+          rateText && (!Number.isFinite(rate) || rate < 0 || rate > 1000000)
+            ? ar
+              ? "اليومية لازم تكون رقم من 0 لـ 1,000,000"
+              : "Daily rate must be a number from 0 to 1,000,000"
+            : null,
+        ),
+      ],
+    ];
+    const failed = fieldErrors.find(([, err]) => err);
+    if (failed) {
+      toast.error(`${failed[0]}: ${failed[1]}`);
+      return;
+    }
 
     if (!propertyId) {
       toast.error(
@@ -289,6 +336,7 @@ export function WorkerDialog({
                   setFormData({ ...formData, name: e.target.value })
                 }
                 placeholder={ar ? "مثال: أحمد مصطفى" : "e.g. Ahmed Mostafa"}
+                maxLength={100}
                 className="h-9 text-sm"
               />
             </div>
@@ -305,6 +353,7 @@ export function WorkerDialog({
                   setFormData({ ...formData, phone: e.target.value })
                 }
                 placeholder="01xxxxxxxxx"
+                maxLength={20}
                 className="h-9 text-sm text-left font-mono"
                 dir="ltr"
               />
@@ -385,6 +434,7 @@ export function WorkerDialog({
                   setFormData({ ...formData, nationalId: e.target.value })
                 }
                 placeholder={ar ? "الرقم القومي" : "National ID"}
+                maxLength={20}
                 className="h-9 text-sm font-mono"
               />
             </div>
@@ -405,6 +455,7 @@ export function WorkerDialog({
                   placeholder={
                     ar ? "اسم الشركة أو الورشة" : "Contractor / Workshop name"
                   }
+                  maxLength={100}
                   className="h-9 text-sm"
                 />
               </div>
@@ -437,6 +488,7 @@ export function WorkerDialog({
             </Label>
             <Textarea
               rows={2}
+              maxLength={2000}
               value={formData.notes || ""}
               onChange={(e) =>
                 setFormData({ ...formData, notes: e.target.value })

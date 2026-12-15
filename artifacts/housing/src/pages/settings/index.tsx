@@ -1,6 +1,7 @@
 import { MaintenanceServicesSection } from "./components/MaintenanceServicesSection";
 import { useEffect, useRef, useState, useMemo } from "react";
-import { FormProvider } from "react-hook-form";
+import { FormProvider, type FieldErrors } from "react-hook-form";
+import { toast } from "sonner";
 import { applyBrandColors } from "@/lib/brand-colors";
 import { useLanguage } from "@/context/LanguageContext";
 import { Card, CardContent } from "@/components/ui/card";
@@ -329,6 +330,37 @@ export default function Settings() {
     }
   }, [tabsList, activeTab]);
 
+  // Invalid settings used to fail silently: tell the user which field is wrong.
+  const onInvalid = (errors: FieldErrors) => {
+    const first = (
+      node: unknown,
+      path: string[],
+    ): { path: string; message: string } | null => {
+      if (!node || typeof node !== "object") return null;
+      const rec = node as Record<string, unknown>;
+      if (typeof rec.message === "string" && rec.message)
+        return { path: path.join("."), message: rec.message };
+      for (const [key, child] of Object.entries(rec)) {
+        if (key === "ref") continue;
+        const found = first(child, [...path, key]);
+        if (found) return found;
+      }
+      return null;
+    };
+    const err = first(errors, []);
+    const isAr = language === "ar";
+    toast.error(
+      isAr
+        ? "في خانة في الإعدادات قيمتها مش صحيحة، صححها وجرّب تاني"
+        : "A settings field has an invalid value. Fix it and try again.",
+      {
+        description: err
+          ? `${err.path ? `${err.path}: ` : ""}${err.message}`
+          : undefined,
+      },
+    );
+  };
+
   const handleSubmit = form.handleSubmit((data) => {
     updateMutation.mutate(
       { data: { ...data, propertyId: activePropertyId! } as any },
@@ -341,7 +373,7 @@ export default function Settings() {
         },
       },
     );
-  });
+  }, onInvalid);
 
   if (isLoading) {
     return (

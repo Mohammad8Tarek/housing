@@ -461,6 +461,7 @@ export function NewTicketDialog({
                     : "Describe the maintenance issue..."
               }
               value={form.description}
+              maxLength={2000}
               onChange={(e) =>
                 setForm((f) => ({ ...f, description: e.target.value }))
               }

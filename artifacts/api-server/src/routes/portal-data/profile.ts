@@ -23,6 +23,12 @@ import { shrinkImageDataUrl } from "../../lib/image-resize.js";
 /** Same limit the portal app enforces before upload (2 MB). */
 export const MAX_PORTAL_PHOTO_BYTES = 2 * 1024 * 1024;
 
+import {
+  firstFieldIssue,
+  normalizeDigitFields,
+  sendFieldIssue,
+} from "../../validation/field-rules.js";
+
 const router: Router = Router();
 
 router.get("/profile", async (req, res): Promise<void> => {
@@ -150,7 +156,40 @@ router.patch(
   validate({ body: MyProfileBody }),
   async (req, res): Promise<void> => {
     const sess = portalSession(req)!;
+    normalizeDigitFields(req.body, ["phone"]);
     const { phone, address, photo, email, emergencyContact } = req.body;
+
+    // Phone and email format. A value equal to the stored one is not
+    // re-checked, so an older profile can still save its other fields.
+    if (
+      (typeof phone === "string" && phone.trim()) ||
+      (typeof email === "string" && email.trim())
+    ) {
+      const [stored] = await withTenant(sess.propertyId, (tenantDb) =>
+        tenantDb
+          .select({ phone: profilesTable.phone, email: profilesTable.email })
+          .from(profilesTable)
+          .where(eq(profilesTable.id, sess.profileDbId))
+          .limit(1),
+      );
+      const issue = firstFieldIssue(
+        { phone, email },
+        { phone: "phone", email: "email" },
+        { previous: stored ?? null },
+      );
+      if (issue) {
+        sendFieldIssue(res, issue);
+        return;
+      }
+    }
+    if (typeof address === "string" && address.length > 500) {
+      res.status(400).json({
+        success: false,
+        message:
+          "العنوان أطول من 500 حرف (Address is longer than 500 characters)",
+      });
+      return;
+    }
 
     const updateData: Record<string, any> = {};
     if (phone !== undefined) updateData.phone = phone;

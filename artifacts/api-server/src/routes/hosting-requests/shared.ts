@@ -3,6 +3,7 @@ import { pool } from "@workspace/db";
 import { logger } from "../../lib/logger.js";
 import { safeSchemaName } from "../../lib/pg-ident.js";
 import { z } from "zod/v4";
+import { parseDay } from "../../validation/field-rules.js";
 
 export const APPROVAL_ROLES = [
   "housing_manager",
@@ -76,20 +77,61 @@ export async function getPropertySignaturePolicy(
   return DEFAULT_SIGNATURE_POLICY;
 }
 
-export const CreateFamilyVisitBody = z.object({
-  hotelId: z.number().optional(),
-  visitHotelId: z.number().optional(),
-  clockNumber: z.string().optional(),
-  numberOfRooms: z.number().int().min(1),
-  assignedRoomId: z.number().int().optional(),
-  familyMembersCount: z.number().int().min(1),
-  familyMembersIncluded: z.string().optional(),
-  fromDate: z.string().min(1),
-  toDate: z.string().min(1),
-  consumedDays: z.number().int().min(1),
-  remarks: z.string().optional(),
-  attachmentData: z.string().optional(),
-});
+const visitDate = (label: string) =>
+  z
+    .string()
+    .min(1)
+    .max(40)
+    .refine((v) => {
+      const d = parseDay(v);
+      return d !== null && d !== "invalid";
+    }, `${label} مش تاريخ صحيح / ${label} is not a valid date`);
+
+export const CreateFamilyVisitBody = z
+  .object({
+    hotelId: z.number().optional(),
+    visitHotelId: z.number().optional(),
+    clockNumber: z.string().max(50).optional(),
+    numberOfRooms: z
+      .number()
+      .int(
+        "عدد الغرف لازم يكون رقم صحيح / Number of rooms must be a whole number",
+      )
+      .min(1)
+      .max(
+        20,
+        "عدد الغرف لازم يكون من 1 لـ 20 / Number of rooms must be 1 to 20",
+      ),
+    assignedRoomId: z.number().int().optional(),
+    familyMembersCount: z
+      .number()
+      .int(
+        "عدد أفراد الأسرة لازم يكون رقم صحيح / Family members must be a whole number",
+      )
+      .min(1)
+      .max(
+        50,
+        "عدد أفراد الأسرة لازم يكون من 1 لـ 50 / Family members must be 1 to 50",
+      ),
+    familyMembersIncluded: z.string().max(2000).optional(),
+    fromDate: visitDate("تاريخ البداية From date"),
+    toDate: visitDate("تاريخ النهاية To date"),
+    consumedDays: z.number().int().min(1).max(366),
+    remarks: z.string().max(2000).optional(),
+    attachmentData: z.string().optional(),
+  })
+  .refine(
+    (b) => {
+      const f = parseDay(b.fromDate);
+      const t = parseDay(b.toDate);
+      return !f || !t || f === "invalid" || t === "invalid" || t >= f;
+    },
+    {
+      message:
+        "تاريخ نهاية الزيارة مينفعش يكون قبل تاريخ البداية / The visit end date cannot be before the start date",
+      path: ["toDate"],
+    },
+  );
 
 export const ListQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),

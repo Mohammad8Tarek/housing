@@ -26,6 +26,7 @@ import {
   Info,
 } from "lucide-react";
 import { toast } from "sonner";
+import { emailError, intRangeError } from "@/lib/field-rules";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { MaintenanceReportCard } from "./MaintenanceReportCard";
 import { MaintenanceEscalationCard } from "./MaintenanceEscalationCard";
@@ -45,12 +46,16 @@ export function EmailSettingsSection({
   const queryClient = useQueryClient();
 
   const [smtpHost, setSmtpHost] = useState("");
-  const [smtpPort, setSmtpPort] = useState(587);
+  const [smtpPort, setSmtpPort] = useState<number | string>(587);
   const [smtpSecure, setSmtpSecure] = useState(false);
   const [smtpUser, setSmtpUser] = useState("");
   const [smtpPass, setSmtpPass] = useState("");
   const [smtpFrom, setSmtpFrom] = useState("");
   const [hasExistingPass, setHasExistingPass] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{
+    port?: string;
+    from?: string;
+  }>({});
   const [showPassword, setShowPassword] = useState(false);
 
   // Test Email States
@@ -84,6 +89,36 @@ export function EmailSettingsSection({
       setSmtpFrom(settings.smtpFrom || "");
     }
   }, [settings]);
+
+  // The From header may be a display name with an address in <...>, or a
+  // bare address. Only check the address part when there is one.
+  const fromAddress = (value: string): string | null => {
+    const v = value.trim();
+    const bracket = /<([^>]*)>/.exec(v);
+    if (bracket) return bracket[1];
+    return v.includes("@") ? v : null;
+  };
+
+  /** Checks port and From address; shows errors and returns false when invalid. */
+  const validateSmtp = (): boolean => {
+    const next: typeof fieldErrors = {};
+    const portMsg =
+      String(smtpPort).trim() === ""
+        ? ar
+          ? "رقم المنفذ مطلوب"
+          : "Port is required"
+        : intRangeError(smtpPort, 1, 65535, ar);
+    if (portMsg) next.port = portMsg;
+    const addr = fromAddress(smtpFrom);
+    // "<>" with nothing inside is not an address either.
+    const fromMsg =
+      addr === null ? null : emailError(addr.trim() || "invalid", ar);
+    if (fromMsg) next.from = fromMsg;
+    setFieldErrors(next);
+    const first = next.port || next.from;
+    if (first) toast.error(first);
+    return !first;
+  };
 
   // Save Settings Mutation
   const saveMutation = useMutation({
@@ -130,7 +165,7 @@ export function EmailSettingsSection({
   // Test Email Mutation
   const testEmailMutation = useMutation({
     mutationFn: async () => {
-      if (!testRecipient || !testRecipient.includes("@")) {
+      if (!testRecipient.trim() || emailError(testRecipient, ar)) {
         throw new Error(
           ar
             ? "يرجى كتابة بريد إلكتروني صحيح لاستقبال الرسالة التجريبية"
@@ -319,15 +354,25 @@ export function EmailSettingsSection({
                 <Input
                   type="number"
                   placeholder="587"
+                  min={1}
+                  max={65535}
+                  step={1}
                   value={smtpPort}
-                  onChange={(e) => setSmtpPort(Number(e.target.value) || 587)}
-                  className="font-mono text-xs w-28"
+                  onChange={(e) => {
+                    setSmtpPort(e.target.value);
+                    if (fieldErrors.port)
+                      setFieldErrors((p) => ({ ...p, port: undefined }));
+                  }}
+                  className={`font-mono text-xs w-28${fieldErrors.port ? " border-destructive" : ""}`}
                   dir="ltr"
                 />
                 <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
                   <span
                     className="cursor-pointer underline"
-                    onClick={() => setSmtpPort(587)}
+                    onClick={() => {
+                      setSmtpPort(587);
+                      setFieldErrors((p) => ({ ...p, port: undefined }));
+                    }}
                   >
                     587 (TLS)
                   </span>
@@ -343,6 +388,9 @@ export function EmailSettingsSection({
                   </span>
                 </div>
               </div>
+              {fieldErrors.port && (
+                <p className="text-xs text-destructive">{fieldErrors.port}</p>
+              )}
             </div>
 
             {/* Secure (SSL/TLS) Toggle */}
@@ -438,10 +486,18 @@ export function EmailSettingsSection({
                 type="text"
                 placeholder='"Sunrise Staff Housing" <noreply@sunrise-resorts.com>'
                 value={smtpFrom}
-                onChange={(e) => setSmtpFrom(e.target.value)}
-                className="text-xs"
+                maxLength={320}
+                onChange={(e) => {
+                  setSmtpFrom(e.target.value);
+                  if (fieldErrors.from)
+                    setFieldErrors((p) => ({ ...p, from: undefined }));
+                }}
+                className={`text-xs${fieldErrors.from ? " border-destructive" : ""}`}
                 dir="ltr"
               />
+              {fieldErrors.from && (
+                <p className="text-xs text-destructive">{fieldErrors.from}</p>
+              )}
               <p className="text-[11px] text-muted-foreground">
                 {ar
                   ? "الاسم الذي يظهر للموظف عند استلام الإيميل"
@@ -460,7 +516,9 @@ export function EmailSettingsSection({
             >
               <Button
                 type="button"
-                onClick={() => saveMutation.mutate()}
+                onClick={() => {
+                  if (validateSmtp()) saveMutation.mutate();
+                }}
                 disabled={saveMutation.isPending}
                 className="gap-2"
               >
@@ -523,7 +581,9 @@ export function EmailSettingsSection({
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => testEmailMutation.mutate()}
+                onClick={() => {
+                  if (validateSmtp()) testEmailMutation.mutate();
+                }}
                 disabled={testEmailMutation.isPending || !testRecipient}
                 className="w-full sm:w-auto gap-2 flex-shrink-0"
               >

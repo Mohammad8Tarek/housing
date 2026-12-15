@@ -16,6 +16,7 @@ import {
 } from "@workspace/api-client-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
+import { changed, codeError, emailError, phoneError } from "@/lib/field-rules";
 import { useRef } from "react";
 import { useColumnVisibility } from "@/components/ui/column-chooser";
 import { PropertyForm, EMPTY_FORM } from "./index.constants";
@@ -30,6 +31,9 @@ export function usePropertiesState() {
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<PropertyForm>(EMPTY_FORM);
+  // The record as loaded when editing (EMPTY_FORM when creating), so format
+  // checks only run on fields the user changed.
+  const initialFormRef = useRef<PropertyForm>(EMPTY_FORM);
   const [activeTab, setActiveTab] = useState("general");
   const [showAdminPass, setShowAdminPass] = useState(false);
   const [deleteDialog, setDeleteDialog] = useState({
@@ -249,6 +253,7 @@ export function usePropertiesState() {
   };
 
   const openCreate = () => {
+    initialFormRef.current = EMPTY_FORM;
     setForm(EMPTY_FORM);
     setEditingId(null);
     setActiveTab("general");
@@ -259,7 +264,7 @@ export function usePropertiesState() {
   };
 
   const openEdit = (prop: any, initialTab = "general") => {
-    setForm({
+    const loaded: PropertyForm = {
       name: prop.name ?? "",
       code: prop.code ?? "",
       displayName: prop.displayName ?? "",
@@ -286,7 +291,9 @@ export function usePropertiesState() {
       housingManager2Title: prop.housingManager2Title ?? "",
       housingManager2Phone: prop.housingManager2Phone ?? "",
       housingManager2Email: prop.housingManager2Email ?? "",
-    });
+    };
+    initialFormRef.current = loaded;
+    setForm(loaded);
     setEditingId(prop.id);
     setActiveTab(initialTab);
     setUserAssignMode("assign_existing");
@@ -309,6 +316,37 @@ export function usePropertiesState() {
     if (!form.code.trim()) {
       toast.error(ar ? "كود العقار مطلوب" : "Property code is required");
       return;
+    }
+
+    // Format checks, only on fields changed from the loaded record.
+    const initial = initialFormRef.current;
+    if (changed(initial.code, form.code)) {
+      const m = codeError(form.code, ar);
+      if (m) {
+        setActiveTab("general");
+        toast.error(m);
+        return;
+      }
+    }
+    const contactLabels: [string, string, string][] = [
+      ["hrContact1", "مسؤول الموارد البشرية 1", "HR contact 1"],
+      ["hrContact2", "مسؤول الموارد البشرية 2", "HR contact 2"],
+      ["housingManager1", "مدير السكن 1", "Housing manager 1"],
+      ["housingManager2", "مدير السكن 2", "Housing manager 2"],
+    ];
+    for (const [prefix, labelAr, labelEn] of contactLabels) {
+      const phoneKey = `${prefix}Phone` as keyof PropertyForm;
+      const emailKey = `${prefix}Email` as keyof PropertyForm;
+      const m =
+        (changed(initial[phoneKey], form[phoneKey]) &&
+          phoneError(form[phoneKey], ar)) ||
+        (changed(initial[emailKey], form[emailKey]) &&
+          emailError(form[emailKey], ar));
+      if (m) {
+        setActiveTab("contacts");
+        toast.error(`${ar ? labelAr : labelEn}: ${m}`);
+        return;
+      }
     }
 
     // Validate admin user fields if creating new

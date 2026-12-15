@@ -37,6 +37,7 @@ export function renderGeneralTab(s: PropertiesState) {
           </Label>
           <Input
             placeholder="e.g. SCB-01"
+            maxLength={30}
             value={form.code}
             onChange={(e) =>
               setForm((f) => ({

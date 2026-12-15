@@ -988,6 +988,7 @@ export function renderConversationScreen(
               <textarea
                 ref={inputRef}
                 rows={1}
+                maxLength={4000}
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value);

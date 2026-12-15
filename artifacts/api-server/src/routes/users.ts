@@ -51,6 +51,20 @@ import {
 } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
 
+import {
+  firstFieldIssue,
+  normalizeDigitFields,
+  sendFieldIssue,
+  type FieldKind,
+} from "../validation/field-rules.js";
+
+// Email, phone and ID format rules for user accounts (not the password).
+const USER_FIELD_RULES: Record<string, FieldKind> = {
+  email: "email",
+  phone: "phone",
+  nationalId: "nationalId",
+};
+
 const router: Router = Router();
 
 // ℹ️  Schema column 'property_ids' is managed via migration (scripts/db/add-missing-indexes.sql)
@@ -561,9 +575,18 @@ router.post(
   "/users",
   requirePermission("users", "create"),
   async (req, res): Promise<void> => {
+    normalizeDigitFields(req.body, ["phone", "nationalId"]);
     const parsed = CreateUserBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    const userFieldIssue = firstFieldIssue(
+      parsed.data as Record<string, unknown>,
+      USER_FIELD_RULES,
+    );
+    if (userFieldIssue) {
+      sendFieldIssue(res, userFieldIssue);
       return;
     }
     const { password, propertyIds, ...userData } = parsed.data as any;
@@ -685,9 +708,20 @@ router.patch(
       return;
     }
 
+    normalizeDigitFields(req.body, ["phone", "nationalId"]);
     const parsed = UpdateUserBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.message });
+      return;
+    }
+    // Unchanged values are not re-checked, so older accounts still save.
+    const userFieldIssue = firstFieldIssue(
+      parsed.data as Record<string, unknown>,
+      USER_FIELD_RULES,
+      { previous: targetUser as unknown as Record<string, unknown> },
+    );
+    if (userFieldIssue) {
+      sendFieldIssue(res, userFieldIssue);
       return;
     }
 

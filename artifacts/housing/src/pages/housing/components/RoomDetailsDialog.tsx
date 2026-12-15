@@ -34,6 +34,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getListRoomsQueryKey } from "@workspace/api-client-react";
 import { toast } from "sonner";
+import { intRangeError } from "@/lib/field-rules";
 import { formatDate } from "@/lib/date-utils";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { roomStatusBadge, getRoomStatusLabel, statusNorm } from "../utils";
@@ -78,7 +79,7 @@ export function RoomDetailsDialog({
   const [showAddInventory, setShowAddInventory] = useState(false);
   const [newItemName, setNewItemName] = useState("");
   const [newItemCategory, setNewItemCategory] = useState("electronics");
-  const [newItemQuantity, setNewItemQuantity] = useState(1);
+  const [newItemQuantity, setNewItemQuantity] = useState<string | number>(1);
   const [newItemCondition, setNewItemCondition] = useState("good");
   const [newItemSerial, setNewItemSerial] = useState("");
   const [newItemBarcode, setNewItemBarcode] = useState("");
@@ -185,6 +186,11 @@ export function RoomDetailsDialog({
     if (!room?.id) return;
     if (!newItemName.trim()) {
       toast.error(ar ? "اسم المعدة مطلوب" : "Item name is required");
+      return;
+    }
+    const quantityErr = intRangeError(newItemQuantity, 1, 1000, ar);
+    if (quantityErr) {
+      toast.error(`${ar ? "العدد" : "Quantity"}: ${quantityErr}`);
       return;
     }
     setIsSubmittingItem(true);
@@ -663,6 +669,7 @@ export function RoomDetailsDialog({
                         ar ? "مثال: تلفزيون 43 بوصة" : 'e.g. Smart TV 43"'
                       }
                       value={newItemName}
+                      maxLength={100}
                       onChange={(e) => setNewItemName(e.target.value)}
                       className="h-7 text-xs bg-background"
                     />
@@ -713,13 +720,15 @@ export function RoomDetailsDialog({
                     <Input
                       type="number"
                       min={1}
+                      max={1000}
+                      step={1}
                       value={newItemQuantity}
-                      onChange={(e) =>
-                        setNewItemQuantity(
-                          Math.max(1, parseInt(e.target.value, 10) || 1),
-                        )
-                      }
-                      className="h-7 text-xs bg-background"
+                      onChange={(e) => setNewItemQuantity(e.target.value)}
+                      className={`h-7 text-xs bg-background${
+                        intRangeError(newItemQuantity, 1, 1000, ar)
+                          ? " border-destructive"
+                          : ""
+                      }`}
                     />
                   </div>
                   <div>
@@ -759,6 +768,7 @@ export function RoomDetailsDialog({
                     <Input
                       placeholder="S/N: 92831"
                       value={newItemSerial}
+                      maxLength={100}
                       onChange={(e) => setNewItemSerial(e.target.value)}
                       className="h-7 text-xs bg-background"
                     />

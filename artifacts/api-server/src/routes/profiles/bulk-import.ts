@@ -13,6 +13,7 @@ import { broadcastToProperty } from "../../lib/websocket.js";
 import { enrichProfileBilingual } from "../../lib/bilingual-translator.js";
 import { validate } from "../../middlewares/validate.js";
 import { ProfilesBulkBody } from "../../validation/schemas.js";
+import { normalizeProfileDigits, profileFieldIssue } from "./shared.js";
 
 const router: Router = Router();
 
@@ -110,6 +111,7 @@ router.post(
 
       for (let i = 0; i < toProcess.length; i++) {
         const p = toProcess[i];
+        if (p && typeof p === "object") normalizeProfileDigits(p);
         const pId = String(p.profileId || "").trim();
         const nid = String(p.nationalId || "").trim();
         const ph = String(p.phone || "").trim();
@@ -152,6 +154,24 @@ router.post(
         const existingRecord =
           (lowerPid ? dbByProfileId.get(lowerPid) : null) ||
           (nid ? dbByNationalId.get(nid) : null);
+
+        // 3. Format rules (phone, ID, email, names, dates). For an existing
+        // employee, values equal to what is stored are not re-checked.
+        const fieldIssue = profileFieldIssue(
+          p,
+          (existingRecord as Record<string, unknown> | null) ?? null,
+          { fromImport: true },
+        );
+        if (fieldIssue) {
+          skippedItems.push({
+            profileId: pId,
+            name: pName,
+            nationalId: nid,
+            phone: ph,
+            reason: fieldIssue.ar,
+          });
+          continue;
+        }
 
         if (existingRecord) {
           // Employee exists! Check for updates

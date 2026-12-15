@@ -14,6 +14,7 @@ import { useLocation } from "wouter";
 import { Preferences } from "@capacitor/preferences";
 import { Capacitor } from "@capacitor/core";
 import MaterialIcon from "./MaterialIcon";
+import { changed, emailError, phoneError } from "../lib/field-rules";
 
 interface Props {
   employee?: any;
@@ -71,6 +72,10 @@ export default function TabProfile({
   >("idle");
   const [msg, setMsg] = useState("");
   const [editing, setEditing] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{
+    phone?: string;
+    email?: string;
+  }>({});
 
   // Sync if propEmployee updates
   useEffect(() => {
@@ -162,6 +167,24 @@ export default function TabProfile({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Only check fields changed from the loaded profile, so an older value
+    // doesn't block saving other fields.
+    const next: typeof fieldErrors = {};
+    if (changed(employee?.phone, form.phone)) {
+      const m = phoneError(form.phone, lang);
+      if (m) next.phone = m;
+    }
+    if (changed(employee?.email, form.email)) {
+      const m = emailError(form.email, lang);
+      if (m) next.email = m;
+    }
+    setFieldErrors(next);
+    const first = next.phone || next.email;
+    if (first) {
+      setStatus("error");
+      setMsg(first);
+      return;
+    }
     await saveProfileData(form);
   };
 
@@ -489,12 +512,21 @@ export default function TabProfile({
             </label>
             <input
               type="tel"
+              dir="ltr"
+              maxLength={20}
               value={form.phone}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, phone: e.target.value }))
-              }
-              className="w-full bg-surface border border-border2 text-foreground rounded-xl py-2.5 px-3 text-[13px] focus:outline-none focus:border-accent2/50"
+              onChange={(e) => {
+                setForm((f) => ({ ...f, phone: e.target.value }));
+                if (fieldErrors.phone)
+                  setFieldErrors((x) => ({ ...x, phone: undefined }));
+              }}
+              className={`w-full bg-surface border text-foreground rounded-xl py-2.5 px-3 text-[13px] focus:outline-none focus:border-accent2/50 ${fieldErrors.phone ? "border-red-400" : "border-border2"}`}
             />
+            {fieldErrors.phone && (
+              <p className="text-[11px] text-red-400 mt-1">
+                {fieldErrors.phone}
+              </p>
+            )}
           </div>
           <div>
             <label className="text-[10px] font-semibold uppercase tracking-wider text-muted2 block mb-1">
@@ -502,6 +534,7 @@ export default function TabProfile({
             </label>
             <input
               type="text"
+              maxLength={500}
               value={form.address}
               onChange={(e) =>
                 setForm((f) => ({ ...f, address: e.target.value }))
@@ -515,12 +548,21 @@ export default function TabProfile({
             </label>
             <input
               type="email"
+              dir="ltr"
+              maxLength={254}
               value={form.email}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, email: e.target.value }))
-              }
-              className="w-full bg-surface border border-border2 text-foreground rounded-xl py-2.5 px-3 text-[13px] focus:outline-none focus:border-accent2/50"
+              onChange={(e) => {
+                setForm((f) => ({ ...f, email: e.target.value }));
+                if (fieldErrors.email)
+                  setFieldErrors((x) => ({ ...x, email: undefined }));
+              }}
+              className={`w-full bg-surface border text-foreground rounded-xl py-2.5 px-3 text-[13px] focus:outline-none focus:border-accent2/50 ${fieldErrors.email ? "border-red-400" : "border-border2"}`}
             />
+            {fieldErrors.email && (
+              <p className="text-[11px] text-red-400 mt-1">
+                {fieldErrors.email}
+              </p>
+            )}
           </div>
           <div>
             <label className="text-[10px] font-semibold uppercase tracking-wider text-muted2 block mb-1">
@@ -528,6 +570,7 @@ export default function TabProfile({
             </label>
             <input
               type="tel"
+              maxLength={200}
               value={form.emergencyContact}
               onChange={(e) =>
                 setForm((f) => ({ ...f, emergencyContact: e.target.value }))

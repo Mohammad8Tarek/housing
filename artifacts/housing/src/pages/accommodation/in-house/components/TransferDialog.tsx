@@ -179,6 +179,7 @@ export function TransferDialog({
                 placeholder={ar ? "بحث عن غرفة..." : "Search room..."}
                 value={roomSearch}
                 onChange={(e) => setRoomSearch(e.target.value)}
+                maxLength={100}
               />
             </div>
             <div className="border rounded-lg max-h-52 overflow-y-auto">
@@ -418,6 +419,7 @@ export function TransferDialog({
               placeholder={ar ? "سبب النقل..." : "Reason for transfer..."}
               value={transferReason}
               onChange={(e) => setTransferReason(e.target.value)}
+              maxLength={2000}
               rows={2}
             />
           </div>
