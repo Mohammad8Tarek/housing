@@ -93,6 +93,15 @@ export function RoomHistoryTab({
   useEffect(() => {
     if (!propertyId && firstProp) setPropertyId(firstProp);
   }, [firstProp, propertyId]);
+  // Follow the property switcher: when the active property changes while the
+  // report is open, start again from that property.
+  useEffect(() => {
+    if (!firstProp) return;
+    setPropertyId(firstProp);
+    setBuildingId("all");
+    setRoomId("all");
+    setPage(1);
+  }, [activePropertyId]);
 
   const allHotels = propertyId === "all";
   const inProperty = (x: any) =>

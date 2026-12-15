@@ -8,6 +8,7 @@ export function CrossPropertyTransferCard({
   ar,
   selectedProfile,
   targetProp,
+  housedElsewhereMessage,
   archiveSourceProfile,
   setArchiveSourceProfile,
   setTransferType,
@@ -15,10 +16,33 @@ export function CrossPropertyTransferCard({
   ar: boolean;
   selectedProfile: ProfileResult;
   targetProp: Property | undefined;
+  housedElsewhereMessage?: string | null;
   archiveSourceProfile: boolean;
   setArchiveSourceProfile: (v: boolean) => void;
   setTransferType: (v: "PERMANENT" | "TASK_FORCE") => void;
 }) {
+  // Still housed in the other hotel: block, no transfer options.
+  if (housedElsewhereMessage) {
+    return (
+      <div
+        role="alert"
+        className="mt-4 p-4 rounded-xl border-2 border-red-500/60 bg-red-50/80 dark:bg-red-950/30 flex items-start gap-3 animate-in fade-in"
+      >
+        <div className="p-2.5 rounded-xl bg-red-600 text-white flex-shrink-0">
+          <AlertTriangle className="w-5 h-5" />
+        </div>
+        <div className="space-y-1">
+          <p className="font-bold text-sm text-red-900 dark:text-red-100">
+            {ar ? "مينفعش يتسكن هنا دلوقتي" : "Can't assign here yet"}
+          </p>
+          <p className="text-xs text-red-900/90 dark:text-red-100/90 leading-relaxed">
+            {housedElsewhereMessage}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-4 p-4 rounded-xl border-2 border-amber-500/50 bg-amber-50/70 dark:bg-amber-950/30 space-y-3.5 animate-in fade-in shadow-xs">
       <div className="flex items-start gap-3">
@@ -48,25 +72,6 @@ export function CrossPropertyTransferCard({
           </p>
         </div>
       </div>
-
-      {/* تنبيه الإقامة الحالية في الفندق القديم */}
-      {(selectedProfile as any).accommodationRoom && (
-        <div className="p-3 rounded-lg border-2 border-amber-500/60 bg-amber-100/90 dark:bg-amber-900/60 text-amber-950 dark:text-amber-100 flex items-start gap-2.5 shadow-2xs">
-          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-          <div className="text-xs space-y-0.5">
-            <p className="font-bold">
-              {ar
-                ? `تنبيه: الموظف ساكن حالياً في ${selectedProfile.propertyName} - غرفة رقم ${(selectedProfile as any).accommodationRoom}${(selectedProfile as any).accommodationBed ? ` (سرير ${(selectedProfile as any).accommodationBed})` : ""}!`
-                : `Notice: Resident is currently housed in ${selectedProfile.propertyName} - Room ${(selectedProfile as any).accommodationRoom}${(selectedProfile as any).accommodationBed ? ` (Bed ${(selectedProfile as any).accommodationBed})` : ""}!`}
-            </p>
-            <p className="text-muted-foreground dark:text-amber-200/90 leading-relaxed">
-              {ar
-                ? "سيقوم النظام تلقائياً بإنهاء إقامته السابقة (Check-out) وتحرير السرير هناك فور تأكيد التسكين، مع الحفاظ الكامل على كافة سجلات الغرف ولوج الإقامات السابقة بنسبة 100% دون أي حذف."
-                : "System will automatically check out previous accommodation and release bed upon assignment, preserving 100% of historical room logs."}
-            </p>
-          </div>
-        </div>
-      )}
 
       {/* سؤال مصير البروفايل في الفندق القديم */}
       <div className="space-y-2 pt-1">

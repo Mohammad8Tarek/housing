@@ -145,6 +145,17 @@ export default function RoomAssignment() {
           targetProp?.name.trim().toLowerCase())),
   );
 
+  // Housed right now in another hotel: they must be checked out there first.
+  const housedElsewhereRoom =
+    isCrossProperty && selectedProfile?.accommodationRoom
+      ? String(selectedProfile.accommodationRoom)
+      : null;
+  const housedElsewhereMessage = housedElsewhereRoom
+    ? ar
+      ? `الموظف ساكن حالياً في ${selectedProfile?.propertyName || "فندق تاني"}، غرفة ${housedElsewhereRoom}. اعمله خروج من هناك الأول وبعدين سكنه هنا.`
+      : `This employee is housed in ${selectedProfile?.propertyName || "another hotel"}, room ${housedElsewhereRoom}. Check them out there first, then assign them here.`
+    : null;
+
   const searchRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -533,6 +544,10 @@ export default function RoomAssignment() {
       toast.error(ar ? "الرجاء اختيار موظف" : "Please select an profile");
       return;
     }
+    if (housedElsewhereMessage) {
+      toast.error(housedElsewhereMessage);
+      return;
+    }
     if (!selectedRoomId) {
       toast.error(ar ? "الرجاء اختيار غرفة" : "Please select a room");
       return;
@@ -827,6 +842,7 @@ export default function RoomAssignment() {
         isFamilyHousing={isFamilyHousing}
         setIsFamilyHousing={setIsFamilyHousing}
         isCrossProperty={isCrossProperty}
+        housedElsewhereMessage={housedElsewhereMessage}
         archiveSourceProfile={archiveSourceProfile}
         setArchiveSourceProfile={setArchiveSourceProfile}
         setTransferType={setTransferType}
@@ -1022,6 +1038,7 @@ export default function RoomAssignment() {
               disabled={
                 createMutation.isPending ||
                 !selectedProfile ||
+                !!housedElsewhereMessage ||
                 !selectedRoomId ||
                 (!!selectedRoom &&
                   selectedRoom.currentOccupancy >= selectedRoom.capacity)

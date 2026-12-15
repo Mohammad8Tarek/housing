@@ -726,7 +726,7 @@ export default function InHouse() {
           isCross
             ? ar
               ? "تم نقل الموظف بنجاح إلى الفندق والغرفة الجديدة"
-              : "Resident successfully transferred to the new hotel & room"
+              : "Property Move successful: resident moved to the new hotel & room"
             : ar
               ? "تم نقل الغرفة بنجاح"
               : "Room Move successful",

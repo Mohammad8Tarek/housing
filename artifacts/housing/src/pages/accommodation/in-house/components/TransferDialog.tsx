@@ -414,9 +414,9 @@ export function TransferDialog({
             )}
 
           <div className="space-y-1.5">
-            <Label>{ar ? "سبب النقل" : "Transfer Reason"}</Label>
+            <Label>{ar ? "سبب النقل" : "Move Reason"}</Label>
             <Textarea
-              placeholder={ar ? "سبب النقل..." : "Reason for transfer..."}
+              placeholder={ar ? "سبب النقل..." : "Reason for the move..."}
               value={transferReason}
               onChange={(e) => setTransferReason(e.target.value)}
               maxLength={2000}

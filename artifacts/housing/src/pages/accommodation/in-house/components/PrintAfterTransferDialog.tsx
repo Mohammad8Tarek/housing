@@ -49,7 +49,7 @@ export function PrintAfterTransferDialog({
         <p className="text-sm text-muted-foreground">
           {ar
             ? `تم نقل ${printAfterTransfer.emp?.firstName || ""} ${printAfterTransfer.emp?.lastName || ""} بنجاح. هل تريد طباعة خطاب السكن للغرفة الجديدة؟`
-            : `${printAfterTransfer.emp?.firstName || ""} ${printAfterTransfer.emp?.lastName || ""} transferred. Print housing letter for the new room?`}
+            : `${printAfterTransfer.emp?.firstName || ""} ${printAfterTransfer.emp?.lastName || ""} moved. Print the housing letter for the new room?`}
         </p>
         <div className="flex justify-end gap-2 pt-2">
           <Button

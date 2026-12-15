@@ -45,6 +45,7 @@ export function ProfileSearchCard({
   isFamilyHousing,
   setIsFamilyHousing,
   isCrossProperty,
+  housedElsewhereMessage,
   archiveSourceProfile,
   setArchiveSourceProfile,
   setTransferType,
@@ -70,6 +71,7 @@ export function ProfileSearchCard({
   isFamilyHousing: boolean;
   setIsFamilyHousing: (v: boolean) => void;
   isCrossProperty: boolean;
+  housedElsewhereMessage?: string | null;
   archiveSourceProfile: boolean;
   setArchiveSourceProfile: (v: boolean) => void;
   setTransferType: (v: "PERMANENT" | "TASK_FORCE") => void;
@@ -208,6 +210,7 @@ export function ProfileSearchCard({
             ar={ar}
             selectedProfile={selectedProfile}
             targetProp={targetProp}
+            housedElsewhereMessage={housedElsewhereMessage}
             archiveSourceProfile={archiveSourceProfile}
             setArchiveSourceProfile={setArchiveSourceProfile}
             setTransferType={setTransferType}
