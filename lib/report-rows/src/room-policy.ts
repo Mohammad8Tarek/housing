@@ -60,6 +60,9 @@ export function getLevelTargetCapacity(
 
   if (jobPolicies.length > 0) {
     const matched = jobPolicies.find((jp: any) => {
+      // No level: nothing to match (an empty string is "contained" in every
+      // policy name, which used to put level-less staff under the first one).
+      if (!lvl) return false;
       const key = String(jp.levelKey ?? "")
         .trim()
         .toLowerCase();
@@ -79,11 +82,21 @@ export function getLevelTargetCapacity(
       )
         return true;
       if (id && (lvl === id || lvl === `level_${id}`)) return true;
-      if (name && (lvl === name || lvl.includes(name) || name.includes(lvl)))
+      // A short level ("a", "1") is not looked for inside the policy names:
+      // it would match by accident ("a" is in "department heads").
+      const partOfName = lvl.length >= 3;
+      if (
+        name &&
+        (lvl === name ||
+          lvl.includes(name) ||
+          (partOfName && name.includes(lvl)))
+      )
         return true;
       if (
         nameAr &&
-        (lvl === nameAr || lvl.includes(nameAr) || nameAr.includes(lvl))
+        (lvl === nameAr ||
+          lvl.includes(nameAr) ||
+          (partOfName && nameAr.includes(lvl)))
       )
         return true;
 
@@ -889,14 +902,18 @@ export function checkPolicyCompliance({
   const target = getLevelTargetCapacity(profile.level, policySettings);
   const roomCap = room.capacity || 1;
 
-  // 1. Capacity & Level Check
+  // 1. Capacity & Level Check (skipped when the person has no level: there
+  // is no entitlement to compare the room with).
+  const hasLevel = String(profile.level ?? "").trim() !== "";
   const allowed =
     Array.isArray(target.allowedCapacities) &&
     target.allowedCapacities.length > 0
       ? target.allowedCapacities
       : null;
 
-  if (allowed) {
+  if (!hasLevel) {
+    // nothing to check
+  } else if (allowed) {
     if (!allowed.includes(roomCap)) {
       violations.push({
         code: "CAPACITY_MISMATCH",

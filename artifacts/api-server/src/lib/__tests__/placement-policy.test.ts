@@ -85,6 +85,18 @@ describe("decidePolicy", () => {
       policyApprovedBy: "sara",
     });
   });
+  it("lets a super admin confirm an exception with a reason", () => {
+    const d: any = decidePolicy(
+      req([], ["super_admin"]),
+      { violations: v, requireApproval: true },
+      {
+        hasPolicyException: true,
+        policyExceptionReason: "no single rooms free",
+      },
+    );
+    expect(d.ok).toBe(true);
+    expect(d.exception.approvedBy).toBe("sara");
+  });
   it("warning-only properties allow and report the violations", () => {
     const d = decidePolicy(
       req([]),
