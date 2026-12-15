@@ -370,7 +370,7 @@ router.get(
             isAssigned,
             status: isAssigned
               ? "ACTIVE"
-              : profile.status === "vacation"
+              : String(profile.status ?? "").toUpperCase() === "VACATION"
                 ? "VACATION"
                 : "UNASSIGNED",
             roomNumber,
@@ -668,7 +668,8 @@ router.post(
       };
 
       // Case A: Profile on Vacation
-      if (foundProfile.status === "vacation") {
+      // Profiles store VACATION in capitals; compare case-insensitively.
+      if (String(foundProfile.status ?? "").toUpperCase() === "VACATION") {
         res.json({
           success: true,
           verdict: "WARNING",
