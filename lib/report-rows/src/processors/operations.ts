@@ -890,7 +890,10 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
 
   // A. Check-Ins from assignments
   assignments.forEach((a: any) => {
-    const emp = empMap[a.profileId] || {};
+    // The profile list leaves out archived profiles (e.g. the copy left in a
+    // hotel after a move to another hotel), so fall back to the stay's own
+    // copy of the name and department instead of showing "—".
+    const emp = empMap[a.profileId] || profileFromAssignment(a);
     const room = roomMap[a.roomId] || {};
     if (
       filterBuilding !== "all" &&
@@ -923,8 +926,14 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
       });
     }
 
-    // B. Check-Outs
-    if (a.checkOutDate || a.status === "CHECKED_OUT" || a.status === "LEFT") {
+    // B. Check-Outs. A moved stay also has a checkOutDate (the move date),
+    // but it is listed once, as a transfer (C), not also as a departure.
+    const isTransferred =
+      String(a.status || "").toUpperCase() === "TRANSFERRED";
+    if (
+      !isTransferred &&
+      (a.checkOutDate || a.status === "CHECKED_OUT" || a.status === "LEFT")
+    ) {
       const outDate = a.checkOutDate || a.updatedAt || a.checkInDate;
       movements.push({
         id: counter++,
@@ -943,12 +952,20 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
     }
 
     // C. Transfers
-    if (a.status === "TRANSFERRED") {
-      const transDate = a.updatedAt || a.checkInDate;
+    if (isTransferred) {
+      // The move date is the closed stay's checkOutDate.
+      const transDate = a.checkOutDate || a.checkInDate;
+      const toOtherHotel = String(a.notes || "").includes("تم النقل إلى فندق");
       movements.push({
         id: counter++,
         typeKey: "transfer",
-        movementType: ar ? "نقل سرير / غرفة" : "Bed Transfer",
+        movementType: toOtherHotel
+          ? ar
+            ? "نقل لفندق تاني"
+            : "Moved to another hotel"
+          : ar
+            ? "نقل سرير / غرفة"
+            : "Bed Transfer",
         date: formatDate(transDate, "—"),
         rawDate: transDate,
         profileName: getProfileDisplayName(emp, ar) || `#${a.profileId}`,
@@ -1030,4 +1047,24 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
     item.buildingName,
     item.notes,
   ]);
+}
+
+/** Profile-shaped object from the profile fields joined onto a stay row. */
+function profileFromAssignment(a: any): any {
+  if (!a) return {};
+  return {
+    id: a.profileId,
+    profileId: a.profileCode,
+    firstName: a.profileFirstName,
+    lastName: a.profileLastName,
+    firstNameAr: a.profileFirstNameAr,
+    lastNameAr: a.profileLastNameAr,
+    thirdNameAr: a.profileThirdNameAr,
+    fourthNameAr: a.profileFourthNameAr,
+    department: a.profileDepartment,
+    departmentAr: a.profileDepartmentAr,
+    jobTitle: a.profileJobTitle,
+    jobTitleAr: a.profileJobTitleAr,
+    nationality: a.profileNationality,
+  };
 }

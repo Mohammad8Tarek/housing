@@ -10,6 +10,7 @@ import {
   getProfileDisplayDepartment,
 } from "../profile-display-utils";
 import { formatNationality } from "../countries";
+import { translateCheckoutReason } from "../value-translators";
 import type { ReportProcessorContext } from "./context";
 import { comparableDate } from "./context";
 import {
@@ -285,7 +286,7 @@ export function processCheckoutLog(ctx: ReportProcessorContext): any[] {
       const bldName = room ? buildingMap[room.buildingId] || "" : "";
       return {
         checkOutReason:
-          (a.checkOutReason && String(a.checkOutReason).trim()) ||
+          translateCheckoutReason(a.checkOutReason, ar) ||
           (ar ? "بدون سبب مُسجَّل" : "No reason recorded"),
         fullName: getProfileDisplayName(emp, ar) || `#${a.profileId}`,
         location: room

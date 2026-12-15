@@ -9,6 +9,8 @@ import {
   propertiesTable,
   hostingsTable,
   reservationsTable,
+  buildingsTable,
+  roomMovesTable,
 } from "@workspace/db";
 import { eq, and, or, sql, not, count } from "drizzle-orm";
 import { broadcastToProperty } from "./websocket.js";
@@ -922,6 +924,28 @@ export async function executeCrossPropertyTransfer(
     action: "sync",
   });
 
+  // Room Moves log: one row per hotel, so the source hotel sees the move out
+  // and the target hotel sees the move in. Both rows share one timestamp so
+  // a reader allowed in both hotels sees the move once (see the report route).
+  await recordCrossPropertyRoomMoves({
+    sourcePropertyId,
+    targetPropertyId,
+    srcName,
+    targetName,
+    sourceAssignment: oldAssignment,
+    targetAssignment: createdInTarget.newAssignment,
+    targetProfile,
+    oldRoom,
+    newRoom,
+    transferReason,
+    req,
+  }).catch((moveErr) => {
+    logger.warn(
+      { err: moveErr },
+      "[cross-property] Failed to insert into room_moves",
+    );
+  });
+
   // 7. Archive transferred profile in source property if requested (preserving room logs & history intact!)
   await archiveSourceProfileOnTransfer(
     sourcePropertyId,
@@ -1384,4 +1408,107 @@ export async function cleanupDuplicateTransferredProfiles(): Promise<number> {
   }
 
   return cleanedCount;
+}
+
+async function buildingName(
+  propertyId: number,
+  buildingId: number | null | undefined,
+): Promise<string | null> {
+  if (!buildingId) return null;
+  const [bld] = await withTenant(propertyId, (tdb) =>
+    tdb
+      .select({ name: buildingsTable.name })
+      .from(buildingsTable)
+      .where(eq(buildingsTable.id, buildingId))
+      .limit(1),
+  );
+  return bld?.name ?? null;
+}
+
+/**
+ * Writes the Room Moves rows for a transfer between hotels: a
+ * CROSS_PROPERTY_OUT row under the source hotel and a CROSS_PROPERTY_IN row
+ * under the target hotel, with the same time and rooms.
+ */
+export async function recordCrossPropertyRoomMoves(opts: {
+  sourcePropertyId: number;
+  targetPropertyId: number;
+  srcName: string | null | undefined;
+  targetName: string | null | undefined;
+  sourceAssignment: any;
+  targetAssignment: any;
+  targetProfile: any;
+  oldRoom: any;
+  newRoom: any;
+  transferReason?: string | null;
+  req: any;
+}) {
+  const {
+    sourcePropertyId,
+    targetPropertyId,
+    srcName,
+    targetName,
+    sourceAssignment,
+    targetAssignment,
+    targetProfile: p,
+    oldRoom,
+    newRoom,
+    transferReason,
+    req,
+  } = opts;
+  const s = su(req);
+  const [oldBld, newBld] = await Promise.all([
+    buildingName(sourcePropertyId, oldRoom?.buildingId),
+    buildingName(targetPropertyId, newRoom?.buildingId),
+  ]);
+  const withHotel = (bld: string | null, hotel: string | null | undefined) =>
+    [bld, hotel ? `(${hotel})` : null].filter(Boolean).join(" ") || null;
+
+  const nameEn = p ? `${p.firstName || ""} ${p.lastName || ""}`.trim() : "";
+  const nameAr =
+    p?.firstNameAr || p?.lastNameAr
+      ? `${p.firstNameAr || ""} ${p.lastNameAr || ""}`.trim()
+      : nameEn;
+  const route = `نقل بين الفنادق: ${srcName || sourcePropertyId} ← ${targetName || targetPropertyId}`;
+  const moveReason = transferReason ? `${route} | ${transferReason}` : route;
+  const createdAt = new Date();
+
+  const shared = {
+    employeeId: p?.profileId || null,
+    residentName: nameAr || `Profile #${targetAssignment?.profileId}`,
+    residentNameEn: nameEn || null,
+    department: p?.department || null,
+    jobTitle: p?.jobTitle || null,
+    oldRoomId: oldRoom?.id ?? null,
+    oldRoomNumber: String(oldRoom?.roomNumber ?? "?"),
+    oldBedNumber: sourceAssignment?.bedNumber ?? null,
+    oldBuildingName: withHotel(oldBld, srcName),
+    oldRoomType: oldRoom?.roomType || null,
+    newRoomId: newRoom.id,
+    newRoomNumber: String(newRoom?.roomNumber ?? "?"),
+    newBedNumber: targetAssignment?.bedNumber ?? null,
+    newBuildingName: withHotel(newBld, targetName),
+    newRoomType: newRoom?.roomType || null,
+    moveReason,
+    actionByUserId: s.userId || null,
+    actionByUsername: s.username || "System",
+    createdAt,
+  };
+
+  await db.insert(roomMovesTable).values([
+    {
+      ...shared,
+      propertyId: sourcePropertyId,
+      assignmentId: sourceAssignment?.id ?? null,
+      profileId: sourceAssignment.profileId,
+      reasonCode: "CROSS_PROPERTY_OUT",
+    },
+    {
+      ...shared,
+      propertyId: targetPropertyId,
+      assignmentId: targetAssignment?.id ?? null,
+      profileId: targetAssignment?.profileId ?? p?.id,
+      reasonCode: "CROSS_PROPERTY_IN",
+    },
+  ]);
 }

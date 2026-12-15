@@ -291,8 +291,8 @@ export const SOURCE_COLUMNS: Record<DataSourceType, CustomColumnDef[]> = {
     },
     {
       key: "checkOutDate",
-      label: "Expected Check-out",
-      labelAr: "تاريخ المغادرة المتوقع",
+      label: "Check-out Date",
+      labelAr: "تاريخ المغادرة",
       category: "Dates & Status",
       categoryAr: "التواريخ والحالة",
       type: "date",
