@@ -62,6 +62,17 @@ import {
   birthDateError,
   dateOrderError,
 } from "@/lib/field-rules";
+import {
+  BilingualLookupField,
+  DiscardChangesDialog,
+  StickyFormFooter,
+} from "./profile-form-parts";
+import {
+  formSnapshot,
+  profilePhotoError,
+  propertyDisplayName,
+  scrollToFirstError,
+} from "../profile-form-helpers";
 
 export function ProfileDialog({
   propertyId,
@@ -120,6 +131,12 @@ export function ProfileDialog({
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const photoErr = profilePhotoError(file, ar);
+    if (photoErr) {
+      toast.error(photoErr);
+      if (photoRef.current) photoRef.current.value = "";
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
@@ -303,13 +320,27 @@ export function ProfileDialog({
     );
   };
 
+  // "Works At / Hotel" is filled with the chosen property's name. A value
+  // equal to that name counts as untouched when telling if the form changed.
+  const worksAtName = propertyDisplayName(
+    properties?.find((p) => p.id === effectivePropertyId),
+  );
+  const lastAutoWorksAt = useRef("");
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [initialSnap, setInitialSnap] = useState("");
+  const [confirmClose, setConfirmClose] = useState(false);
+
   useEffect(() => {
     if (isOpen) {
-      setForm({
+      const fresh: ProfileForm = {
         ...EMPTY_FORM,
         profileId: "",
         hireDate: new Date().toISOString().split("T")[0],
-      });
+      };
+      setForm(fresh);
+      setInitialSnap(formSnapshot(fresh, null));
+      setConfirmClose(false);
+      lastAutoWorksAt.current = "";
       setErrors({});
       setPhotoPreview(null);
       setPhotoData(null);
@@ -329,6 +360,39 @@ export function ProfileDialog({
       });
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !worksAtName) return;
+    const previousAuto = lastAutoWorksAt.current;
+    setForm((p) => {
+      if (p.employmentType === "THIRD_PARTY") return p;
+      if (p.companyName.trim() && p.companyName !== previousAuto) return p;
+      if (p.companyName === worksAtName) return p;
+      return { ...p, companyName: worksAtName };
+    });
+    lastAutoWorksAt.current = worksAtName;
+  }, [isOpen, worksAtName, form.employmentType]);
+
+  const isDirty = useMemo(() => {
+    if (!isOpen || !initialSnap) return false;
+    const comparable = {
+      ...form,
+      companyName:
+        form.companyName === worksAtName &&
+        form.employmentType !== "THIRD_PARTY"
+          ? ""
+          : form.companyName,
+    };
+    return formSnapshot(comparable, photoData) !== initialSnap;
+  }, [isOpen, initialSnap, form, photoData, worksAtName]);
+
+  // Closing (Esc, a click outside, the X or Cancel) asks first when something
+  // was typed, so a long form is not lost by one stray click.
+  const requestClose = () => {
+    if (isSaving) return;
+    if (isDirty) setConfirmClose(true);
+    else onOpenChange(false);
+  };
 
   const { data: departments = [] } = useLookupValues(
     effectivePropertyId,
@@ -527,6 +591,7 @@ export function ProfileDialog({
           ? "يرجى تعديل البيانات المكررة المحددة باللون الأحمر قبل الحفظ"
           : "Please resolve duplicate fields before saving",
       );
+      scrollToFirstError(bodyRef.current);
       return false;
     }
 
@@ -604,17 +669,32 @@ export function ProfileDialog({
     }
 
     setErrors(errs);
-    return Object.keys(errs).length === 0;
+    const ok = Object.keys(errs).length === 0;
+    if (!ok) {
+      toast.error(
+        ar
+          ? "فيه خانات محتاجة تتصلح، متعلّمة بالأحمر"
+          : "Some fields need fixing; they are marked in red",
+      );
+      scrollToFirstError(bodyRef.current);
+    }
+    return ok;
   };
 
   return (
     <>
-      <Dialog open={isOpen} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto p-6">
+      <Dialog
+        open={isOpen}
+        onOpenChange={(o) => {
+          if (o) onOpenChange(true);
+          else requestClose();
+        }}
+      >
+        <DialogContent className="max-w-3xl p-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-xl font-bold">
               <UserPlus className="w-5 h-5 text-primary" />
-              {ar ? "نيو بروفايل" : "New Profile"}
+              {ar ? "بروفايل جديد" : "New Profile"}
             </DialogTitle>
             <p className="text-xs text-muted-foreground">
               {ar
@@ -623,7 +703,7 @@ export function ProfileDialog({
             </p>
           </DialogHeader>
 
-          <div className="space-y-6 pt-2">
+          <div ref={bodyRef} className="space-y-6 pt-2">
             {/* Top: Avatar Upload */}
             <div className="flex justify-center">
               <div className="relative group">
@@ -710,11 +790,15 @@ export function ProfileDialog({
                 <button
                   type="button"
                   onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      employmentType: "INTERNAL",
-                      companyName: "",
-                    }))
+                    setForm((f) =>
+                      f.employmentType === "INTERNAL"
+                        ? f
+                        : {
+                            ...f,
+                            employmentType: "INTERNAL",
+                            companyName: worksAtName,
+                          },
+                    )
                   }
                   className={`flex items-center gap-2.5 p-3.5 border-2 rounded-xl text-sm transition-all ${
                     form.employmentType === "INTERNAL"
@@ -736,6 +820,9 @@ export function ProfileDialog({
                       ...f,
                       employmentType: "THIRD_PARTY",
                       contractEndDate: "",
+                      // The hotel's own name is not the contractor's company.
+                      companyName:
+                        f.companyName === worksAtName ? "" : f.companyName,
                     }))
                   }
                   className={`flex items-center gap-2.5 p-3.5 border-2 rounded-xl text-sm transition-all ${
@@ -771,9 +858,10 @@ export function ProfileDialog({
                 <FormRow
                   label={
                     ar
-                      ? "الرقم الوظيفي / كود الموظف (Clock Number) *"
-                      : "Employee / Clock No *"
+                      ? "الرقم الوظيفي / كود الموظف (Clock Number)"
+                      : "Employee / Clock No"
                   }
+                  invalid={!!(duplicates.profileId || errors.profileId)}
                 >
                   <div className="flex gap-2">
                     <Input
@@ -832,8 +920,8 @@ export function ProfileDialog({
                   ) : (
                     <p className="text-[10px] text-muted-foreground mt-1">
                       {ar
-                        ? "اكتب الرقم الوظيفي واضغط (Enter) أو زر (جلب من الـ HR) للتعبئة التلقائية للبيانات"
-                        : "Type clock number & click fetch to auto-fill form"}
+                        ? "اكتب الرقم الوظيفي واضغط (Enter) أو زر (جلب من الـ HR) للتعبئة التلقائية. لو سبته فاضي هيتعمل كود تلقائي."
+                        : "Type the clock number and press Enter or Fetch HR to fill the form. Left empty, a code is generated."}
                     </p>
                   )}
                 </FormRow>
@@ -844,6 +932,7 @@ export function ProfileDialog({
                       ? "رقم الهوية / جواز السفر *"
                       : "National ID / Passport *"
                   }
+                  invalid={!!(duplicates.nationalId || errors.nationalId)}
                 >
                   <Input
                     value={form.nationalId}
@@ -880,7 +969,14 @@ export function ProfileDialog({
               </div>
 
               {/* Bilingual Name Inputs with Realtime Auto-Translation */}
-              <div className="p-3.5 bg-background border rounded-xl space-y-3.5 shadow-2xs">
+              <div
+                className="p-3.5 bg-background border rounded-xl space-y-3.5 shadow-2xs"
+                data-invalid={
+                  errors.firstName || errors.lastName || errors.firstNameAr
+                    ? "true"
+                    : undefined
+                }
+              >
                 <div className="flex items-center justify-between border-b pb-2">
                   <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                     <Languages className="w-3.5 h-3.5 text-primary" />
@@ -961,8 +1057,8 @@ export function ProfileDialog({
                 </p>
               </div>
 
-              {/* Nationality, Phone, Gender, DOB */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              {/* Nationality, Phone, Gender, DOB, Email, Emergency: 3 per row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <FormRow label={ar ? "الجنسية" : "Nationality"}>
                   <NationalitySelect
                     value={form.nationality}
@@ -974,7 +1070,10 @@ export function ProfileDialog({
                   />
                 </FormRow>
 
-                <FormRow label={ar ? "الهاتف *" : "Phone *"}>
+                <FormRow
+                  label={ar ? "الهاتف" : "Phone"}
+                  invalid={!!(duplicates.phone || errors.phone)}
+                >
                   <Input
                     value={form.phone}
                     onChange={(e) => set("phone", e.target.value)}
@@ -1021,7 +1120,10 @@ export function ProfileDialog({
                   </Select>
                 </FormRow>
 
-                <FormRow label={ar ? "تاريخ الميلاد" : "Date of Birth"}>
+                <FormRow
+                  label={ar ? "تاريخ الميلاد" : "Date of Birth"}
+                  invalid={!!errors.dateOfBirth}
+                >
                   <DateInput
                     value={form.dateOfBirth}
                     onChange={(iso) => set("dateOfBirth", iso)}
@@ -1036,7 +1138,10 @@ export function ProfileDialog({
                   )}
                 </FormRow>
 
-                <FormRow label={ar ? "البريد الإلكتروني" : "Email"}>
+                <FormRow
+                  label={ar ? "البريد الإلكتروني" : "Email"}
+                  invalid={!!errors.email}
+                >
                   <Input
                     value={form.email || ""}
                     onChange={(e) => set("email", e.target.value)}
@@ -1086,7 +1191,10 @@ export function ProfileDialog({
               {form.employmentType === "THIRD_PARTY" ? (
                 /* Third-Party Simplified Work Information */
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <FormRow label={ar ? "اسم الشركة *" : "Company Name *"}>
+                  <FormRow
+                    label={ar ? "اسم الشركة *" : "Company Name *"}
+                    invalid={!!errors.companyName}
+                  >
                     <Input
                       value={form.companyName}
                       onChange={(e) => set("companyName", e.target.value)}
@@ -1106,6 +1214,7 @@ export function ProfileDialog({
 
                   <FormRow
                     label={ar ? "الوظيفة / المهنة *" : "Job / Occupation *"}
+                    invalid={!!errors.jobTitle}
                   >
                     <Input
                       value={form.jobTitle}
@@ -1150,7 +1259,10 @@ export function ProfileDialog({
                       )}
                     </FormRow>
 
-                    <FormRow label={ar ? "تاريخ التعيين *" : "Hire Date *"}>
+                    <FormRow
+                      label={ar ? "تاريخ التعيين *" : "Hire Date *"}
+                      invalid={!!errors.hireDate}
+                    >
                       <DateInput
                         value={form.hireDate}
                         onChange={(iso) => set("hireDate", iso)}
@@ -1166,7 +1278,10 @@ export function ProfileDialog({
 
                   {/* Contract End Date - Special Highlight Card for Internal Employees */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 rounded-lg">
-                    <div className="space-y-1.5">
+                    <div
+                      className="space-y-1.5"
+                      data-invalid={errors.contractEndDate ? "true" : undefined}
+                    >
                       <Label className="text-xs font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-amber-600" />
                         {ar
@@ -1219,173 +1334,104 @@ export function ProfileDialog({
                     </div>
                   </div>
 
-                  {/* Department (EN & AR) + Level */}
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-                      <div className="sm:col-span-2">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <Label className="text-sm font-medium">
-                              {ar ? "القسم (إنجليزي)" : "Department (English)"}
-                            </Label>
-                            {departments.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setIsManualDept(!isManualDept)}
-                                className="text-[11px] text-primary hover:underline font-medium"
-                              >
-                                {isManualDept
-                                  ? ar
-                                    ? "اختيار من القائمة"
-                                    : "Select from list"
-                                  : ar
-                                    ? "كتابة يدوية"
-                                    : "Type manual"}
-                              </button>
-                            )}
-                          </div>
-                          {departments.length > 0 && !isManualDept ? (
-                            <Select
-                              value={form.department}
-                              onValueChange={(v) => {
-                                const matched = departments.find(
-                                  (d) => d.value === v,
-                                );
-                                const arDept =
-                                  matched?.valueAr ||
-                                  translateDepartment(v, "ar");
-                                setForm((p) => ({
+                  {/* Department + Job Title: pick once, Arabic filled from the list */}
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                    <div className="sm:col-span-2">
+                      <BilingualLookupField
+                        ar={ar}
+                        label={ar ? "القسم" : "Department"}
+                        required
+                        canPick={departments.length > 0}
+                        manual={isManualDept}
+                        onToggleManual={() => setIsManualDept(!isManualDept)}
+                        error={errors.department}
+                        picker={
+                          <Select
+                            value={form.department}
+                            onValueChange={(v) => {
+                              if (!v) return;
+                              const matched = departments.find(
+                                (d) => d.value === v,
+                              );
+                              const arDept =
+                                matched?.valueAr ||
+                                translateDepartment(v, "ar");
+                              setForm((p) => ({
+                                ...p,
+                                department: v,
+                                departmentAr: arDept || "",
+                                jobTitle: "",
+                                jobTitleAr: "",
+                                level: p.level || "",
+                              }));
+                              if (errors.department)
+                                setErrors((p) => ({
                                   ...p,
-                                  department: v,
-                                  departmentAr: arDept || p.departmentAr || "",
-                                  jobTitle: "",
-                                  jobTitleAr: "",
-                                  level: p.level || "",
+                                  department: undefined,
                                 }));
-                              }}
-                            >
-                              <SelectTrigger className="h-9 w-full">
-                                <SelectValue
-                                  placeholder={
-                                    ar ? "اختر القسم..." : "Select dept..."
-                                  }
-                                />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {departments.map((d) => (
-                                  <SelectItem key={d.id} value={d.value}>
-                                    {ar && d.valueAr
-                                      ? `${d.valueAr} (${d.value})`
-                                      : d.value}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          ) : (
-                            <Input
-                              value={form.department}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                set("department", v);
-                                if (!form.departmentAr) {
-                                  set(
-                                    "departmentAr",
-                                    translateDepartment(v, "ar"),
-                                  );
-                                }
-                              }}
-                              placeholder={
-                                ar ? "القسم بالإنجليزي" : "Department (EN)"
-                              }
-                              className="h-9 w-full"
-                            />
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <FormRow
-                          label={ar ? "القسم (عربي)" : "Department (Arabic)"}
-                        >
-                          <Input
-                            value={form.departmentAr || ""}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              set("departmentAr", v);
-                              if (!form.department) {
-                                set("department", translateDepartment(v, "en"));
-                              }
                             }}
-                            placeholder={
-                              ar
-                                ? "مثال: المكاتب الأمامية"
-                                : "e.g. المكاتب الأمامية"
-                            }
-                            dir="rtl"
-                            className="h-9"
-                          />
-                        </FormRow>
-                      </div>
-
-                      <div className="sm:col-span-1">
-                        <FormRow label={ar ? "الدرجة / المستوى" : "Level"}>
-                          <div className="space-y-1 w-full">
-                            <div className="relative">
-                              <Input
-                                value={form.level || ""}
-                                readOnly
-                                disabled
+                          >
+                            <SelectTrigger
+                              className={`h-9 w-full ${errors.department ? "border-destructive" : ""}`}
+                            >
+                              <SelectValue
                                 placeholder={
-                                  ar ? "يُسحب تلقائياً..." : "Auto-assigned..."
+                                  ar ? "اختر القسم..." : "Select department..."
                                 }
-                                className={`h-9 bg-muted/60 font-semibold text-primary cursor-not-allowed select-none ${ar ? "pl-7 pr-3" : "pr-7 pl-3"}`}
                               />
-                              <Lock
-                                className={`w-3.5 h-3.5 text-amber-500 absolute top-1/2 -translate-y-1/2 pointer-events-none ${ar ? "left-2.5" : "right-2.5"}`}
-                              />
-                            </div>
-                            <p className="text-[10px] text-muted-foreground flex items-center gap-1 font-medium">
-                              <Lock className="w-3 h-3 text-amber-500 shrink-0" />
-                              {ar
-                                ? "يُسحب تلقائياً (غير قابل للتعديل)"
-                                : "Direct level (read-only)"}
-                            </p>
-                          </div>
-                        </FormRow>
-                      </div>
+                            </SelectTrigger>
+                            <SelectContent>
+                              {departments.map((d) => (
+                                <SelectItem key={d.id} value={d.value}>
+                                  {ar && d.valueAr
+                                    ? `${d.valueAr} (${d.value})`
+                                    : d.value}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        }
+                        enValue={form.department}
+                        arValue={form.departmentAr || ""}
+                        onEnChange={(v) => {
+                          set("department", v);
+                          if (!form.departmentAr) {
+                            set("departmentAr", translateDepartment(v, "ar"));
+                          }
+                        }}
+                        onArChange={(v) => {
+                          set("departmentAr", v);
+                          if (!form.department) {
+                            set("department", translateDepartment(v, "en"));
+                          }
+                        }}
+                        enPlaceholder={
+                          ar ? "القسم بالإنجليزي" : "Department in English"
+                        }
+                        arPlaceholder={
+                          ar
+                            ? "القسم بالعربي، مثال: المكاتب الأمامية"
+                            : "Department in Arabic"
+                        }
+                      />
                     </div>
 
-                    {/* Job Title (EN & AR) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <Label className="text-sm font-medium">
-                            {ar
-                              ? "المسمى الوظيفي (إنجليزي)"
-                              : "Job Title (English)"}
-                          </Label>
-                          {allJobTitles.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setIsManualJobTitle(!isManualJobTitle)
-                              }
-                              className="text-[11px] text-primary hover:underline font-medium"
-                            >
-                              {isManualJobTitle
-                                ? ar
-                                  ? "اختيار من القائمة"
-                                  : "Select from list"
-                                : ar
-                                  ? "كتابة يدوية"
-                                  : "Type manual"}
-                            </button>
-                          )}
-                        </div>
-                        {allJobTitles.length > 0 && !isManualJobTitle ? (
+                    <div className="sm:col-span-2">
+                      <BilingualLookupField
+                        ar={ar}
+                        label={ar ? "المسمى الوظيفي" : "Job Title"}
+                        required
+                        canPick={allJobTitles.length > 0}
+                        manual={isManualJobTitle}
+                        onToggleManual={() =>
+                          setIsManualJobTitle(!isManualJobTitle)
+                        }
+                        error={errors.jobTitle}
+                        picker={
                           <Select
                             value={form.jobTitle}
                             onValueChange={(v) => {
+                              if (!v) return;
                               const jt = allJobTitles.find(
                                 (t) => t.value === v,
                               );
@@ -1394,21 +1440,28 @@ export function ProfileDialog({
                               setForm((p) => ({
                                 ...p,
                                 jobTitle: v,
-                                jobTitleAr: arTitle || p.jobTitleAr || "",
+                                jobTitleAr: arTitle || "",
                                 level: jt?.extraValue || p.level,
                               }));
+                              if (errors.jobTitle)
+                                setErrors((p) => ({
+                                  ...p,
+                                  jobTitle: undefined,
+                                }));
                             }}
                             disabled={
                               !form.department && departments.length > 0
                             }
                           >
-                            <SelectTrigger className="h-9 w-full">
+                            <SelectTrigger
+                              className={`h-9 w-full ${errors.jobTitle ? "border-destructive" : ""}`}
+                            >
                               <SelectValue
                                 placeholder={
                                   !form.department && departments.length > 0
                                     ? ar
                                       ? "اختر القسم أولاً"
-                                      : "Select dept first"
+                                      : "Pick the department first"
                                     : ar
                                       ? "اختر المسمى..."
                                       : "Select job title..."
@@ -1425,44 +1478,55 @@ export function ProfileDialog({
                               ))}
                             </SelectContent>
                           </Select>
-                        ) : (
-                          <Input
-                            value={form.jobTitle}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              set("jobTitle", v);
-                              if (!form.jobTitleAr) {
-                                set("jobTitleAr", translateJobTitle(v, "ar"));
-                              }
-                            }}
-                            placeholder={
-                              ar ? "المسمى بالإنجليزي" : "Job Title (EN)"
-                            }
-                            className="h-9 w-full"
-                          />
-                        )}
-                      </div>
-
-                      <FormRow
-                        label={
-                          ar ? "المسمى الوظيفي (عربي)" : "Job Title (Arabic)"
                         }
-                      >
-                        <Input
-                          value={form.jobTitleAr || ""}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            set("jobTitleAr", v);
-                            if (!form.jobTitle) {
-                              set("jobTitle", translateJobTitle(v, "en"));
-                            }
-                          }}
-                          placeholder={
-                            ar ? "مثال: موظف استقبال" : "e.g. موظف استقبال"
+                        enValue={form.jobTitle}
+                        arValue={form.jobTitleAr || ""}
+                        onEnChange={(v) => {
+                          set("jobTitle", v);
+                          if (!form.jobTitleAr) {
+                            set("jobTitleAr", translateJobTitle(v, "ar"));
                           }
-                          dir="rtl"
-                          className="h-9"
-                        />
+                        }}
+                        onArChange={(v) => {
+                          set("jobTitleAr", v);
+                          if (!form.jobTitle) {
+                            set("jobTitle", translateJobTitle(v, "en"));
+                          }
+                        }}
+                        enPlaceholder={
+                          ar ? "المسمى بالإنجليزي" : "Job title in English"
+                        }
+                        arPlaceholder={
+                          ar
+                            ? "المسمى بالعربي، مثال: موظف استقبال"
+                            : "Job title in Arabic"
+                        }
+                      />
+                    </div>
+
+                    <div className="sm:col-span-1">
+                      <FormRow label={ar ? "الدرجة / المستوى" : "Level"}>
+                        <div className="space-y-1 w-full">
+                          <div className="relative">
+                            <Input
+                              value={form.level || ""}
+                              readOnly
+                              disabled
+                              placeholder={
+                                ar ? "يُسحب تلقائياً..." : "Auto-assigned..."
+                              }
+                              className={`h-9 bg-muted/60 font-semibold text-primary cursor-not-allowed select-none ${ar ? "pl-7 pr-3" : "pr-7 pl-3"}`}
+                            />
+                            <Lock
+                              className={`w-3.5 h-3.5 text-amber-500 absolute top-1/2 -translate-y-1/2 pointer-events-none ${ar ? "left-2.5" : "right-2.5"}`}
+                            />
+                          </div>
+                          <p className="text-[10px] text-muted-foreground font-medium">
+                            {ar
+                              ? "بيتحدد من المسمى الوظيفي"
+                              : "Set by the job title"}
+                          </p>
+                        </div>
                       </FormRow>
                     </div>
                   </div>
@@ -1578,8 +1642,8 @@ export function ProfileDialog({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t mt-4">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <StickyFormFooter>
+            <Button variant="outline" onClick={requestClose}>
               {ar ? "إلغاء" : "Cancel"}
             </Button>
             <Button
@@ -1702,9 +1766,19 @@ export function ProfileDialog({
                   ? "حفظ البروفايل"
                   : "Save Profile"}
             </Button>
-          </div>
+          </StickyFormFooter>
         </DialogContent>
       </Dialog>
+
+      <DiscardChangesDialog
+        open={confirmClose}
+        ar={ar}
+        onKeepEditing={() => setConfirmClose(false)}
+        onDiscard={() => {
+          setConfirmClose(false);
+          onOpenChange(false);
+        }}
+      />
 
       <DocumentPreviewModal
         doc={previewDoc}
