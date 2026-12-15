@@ -226,13 +226,17 @@ export async function withTenant<T>(
       "SELECT schema_name FROM public.properties WHERE id = $1",
       [pId],
     );
-    if (res.rows[0]?.schema_name) {
-      schemaName = String(res.rows[0].schema_name);
-      schemaCache.set(pId, schemaName);
-    } else {
-      schemaName = `prop_${pId}`; // Fallback in case schema_name is null
-      schemaCache.set(pId, schemaName);
+    const row = res.rows[0];
+    // No such hotel (wrong id, or deleted): refuse. Falling back to a made-up
+    // schema name would point search_path at a schema that does not exist,
+    // and the queries would then quietly run against the public.* tables.
+    // Nothing is cached, so a hotel created later is found on the next call.
+    if (!row) {
+      throw Object.assign(new Error("Property not found"), { status: 404 });
     }
+    // Older rows may have no schema_name: they use the prop_<id> convention.
+    schemaName = row.schema_name ? String(row.schema_name) : `prop_${pId}`;
+    schemaCache.set(pId, schemaName);
   }
 
   // باستخدام transaction، نضمن أن التعديل على search_path مؤقت وينتهي بانتهاء المعاملة

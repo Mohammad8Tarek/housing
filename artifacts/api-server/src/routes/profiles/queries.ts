@@ -16,10 +16,7 @@ import {
   ListProfilesQueryParams,
   GetProfileResponse,
 } from "@workspace/api-zod";
-import {
-  requirePermission,
-  hasPermission,
-} from "../../middlewares/permissions.js";
+import { requirePermission } from "../../middlewares/permissions.js";
 import { getTenantId, assertPropertyAccess } from "../../lib/request-utils.js";
 import {
   buildProfileSearchConditions,
@@ -29,6 +26,7 @@ import { resolveProfileTenant, filterSensitive } from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
 import { CommonListQuery, IdParams } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
+import { isRootUser } from "../../lib/user-access.js";
 
 const router: Router = Router();
 
@@ -204,37 +202,29 @@ router.get(
       return;
     }
 
-    const authUser = (req.session as any)?.user;
-    const sessionPid = (req.session as any)?.propertyId || authUser?.propertyId;
-    const userPropertyIds: number[] =
-      authUser?.propertyIds ?? (sessionPid ? [Number(sessionPid)] : []);
+    const authUser = (req as any).authUser;
 
     const properties = await db
       .select({ id: propertiesTable.id, name: propertiesTable.name })
       .from(propertiesTable);
     const propMap = Object.fromEntries(properties.map((p) => [p.id, p.name]));
 
+    // A single requested hotel was already checked against the user's
+    // hotels by the auth middleware. Without one (or with "all"), only a
+    // system admin searches every hotel; anyone else searches their own.
     let targetPropertyIds: number[] = [];
     const requestedPid = Number(propertyId);
 
-    if (requestedPid && !isNaN(requestedPid)) {
+    if (Number.isInteger(requestedPid) && requestedPid > 0) {
       targetPropertyIds = [requestedPid];
+    } else if (isRootUser(authUser)) {
+      targetPropertyIds = properties.map((p) => p.id);
     } else {
-      // If propertyId is omitted or "all", determine accessible properties
-      if (
-        (req.session as any)?.isSystemAdmin ||
-        authUser?.isSystemAdmin ||
-        hasPermission(authUser, "properties", "view") ||
-        hasPermission(authUser, "dashboard", "audit")
-      ) {
-        targetPropertyIds = properties.map((p) => p.id);
-      } else if (userPropertyIds.length > 0) {
-        targetPropertyIds = userPropertyIds;
-      } else if (sessionPid) {
-        targetPropertyIds = [Number(sessionPid)];
-      } else {
-        targetPropertyIds = properties.map((p) => p.id);
-      }
+      const own = [...(authUser?.propertyIds ?? []), authUser?.propertyId]
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
+      const known = new Set(properties.map((p) => p.id));
+      targetPropertyIds = [...new Set(own)].filter((id) => known.has(id));
     }
 
     const aggregated: any[] = [];

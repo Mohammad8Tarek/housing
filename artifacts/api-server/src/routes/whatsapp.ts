@@ -1,9 +1,9 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { pool } from "@workspace/db";
 import { getTenantId } from "../lib/request-utils.js";
 import { requireAnyPermission } from "../middlewares/permissions.js";
 import { validate } from "../middlewares/validate.js";
-import { safeSchemaName } from "../lib/pg-ident.js";
+import { tenantSchemaName } from "../lib/pg-ident.js";
 import {
   BroadcastPreviewBody,
   BroadcastSendBody,
@@ -34,13 +34,26 @@ import { logger } from "../lib/logger.js";
 
 const router = Router();
 
+/**
+ * The hotel a WhatsApp request acts on. There is no default hotel: a request
+ * that names none is answered 400 (it used to fall back to hotel 1, whose
+ * connection, settings and logs another hotel's user would then reach).
+ */
+function tenantOr400(req: Request, res: Response): number {
+  const id = getTenantId(req);
+  if (Number.isInteger(id) && id > 0) return id;
+  res.status(400).json({ success: false, error: "propertyId is required" });
+  return 0;
+}
+
 // GET /api/whatsapp/status - جلب حالة الاتصال الحالية والكود المربع
 router.get(
   "/status",
   requireAnyPermission(["whatsapp", "view"], ["settings", "view"]),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const session = await getWhatsAppSession(propertyId);
 
       // Also check DB for persisted config
@@ -126,7 +139,8 @@ router.post(
   requireAnyPermission(["whatsapp", "edit"], ["settings", "edit"]),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const result = await processOutboxQueue(propertyId);
       res.json({
         success: true,
@@ -145,7 +159,8 @@ router.post(
   requireAnyPermission(["whatsapp", "edit"], ["settings", "edit"]),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const rawIds = (req.body as any)?.ids;
       const ids = Array.isArray(rawIds)
         ? rawIds.map((x: any) => Number(x)).filter((n: number) => n > 0)
@@ -182,7 +197,8 @@ router.post(
   validate({ body: WhatsAppConnectBody }),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const rawPhone = req.body?.phoneNumber;
       const phoneNumber =
         typeof rawPhone === "string" && rawPhone.trim().length > 0
@@ -230,7 +246,8 @@ router.post(
   requireAnyPermission(["whatsapp", "edit"], ["settings", "edit"]),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       await disconnectPropertyWhatsApp(propertyId);
 
       res.json({
@@ -249,7 +266,8 @@ router.get(
   requireAnyPermission(["whatsapp", "view"], ["settings", "view"]),
   async (req, res): Promise<any> => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const dbRes = await pool.query(
         `SELECT * FROM public.property_whatsapp_configs WHERE property_id = $1`,
         [propertyId],
@@ -340,7 +358,8 @@ router.put(
   validate({ body: WhatsAppConfigBody }),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const {
         provider,
         metaAccessToken,
@@ -495,7 +514,8 @@ router.post(
   validate({ body: WhatsAppTestBody }),
   async (req, res): Promise<any> => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const { phone, message, language } = req.body;
 
       if (!phone || !phone.trim()) {
@@ -600,7 +620,8 @@ router.get(
   validate({ query: WhatsAppLogsQuery }),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const page = Math.max(1, parseInt(String(req.query.page || "1"), 10));
       const limit = Math.min(
         100,
@@ -645,7 +666,8 @@ router.post(
   validate({ body: BroadcastPreviewBody }),
   async (req, res) => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const { targetType, buildingId, floorId, roomIds, profileIds } = req.body;
 
       // Resolve tenant schema name
@@ -653,7 +675,14 @@ router.post(
         `SELECT schema_name, display_name, name FROM public.properties WHERE id = $1`,
         [propertyId],
       );
-      const schemaName = safeSchemaName(propRes.rows[0]?.schema_name);
+      if (!propRes.rows[0]) {
+        res.status(404).json({ success: false, error: "Property not found" });
+        return;
+      }
+      const schemaName = tenantSchemaName(
+        propertyId,
+        propRes.rows[0].schema_name,
+      );
 
       const whereConditions: string[] = [`a.status = 'ACTIVE'`];
       const params: any[] = [];
@@ -771,7 +800,8 @@ router.post(
   validate({ body: BroadcastSendBody }),
   async (req, res): Promise<any> => {
     try {
-      const propertyId = getTenantId(req) || 1;
+      const propertyId = tenantOr400(req, res);
+      if (!propertyId) return;
       const { recipients, messageText } = req.body;
 
       if (!messageText || !messageText.trim()) {
@@ -868,11 +898,14 @@ router.get(
         "SELECT schema_name FROM public.properties WHERE id = $1",
         [propertyId],
       );
-      const schemaName = safeSchemaName(propRes.rows[0]?.schema_name);
-      if (!schemaName) {
+      if (!propRes.rows[0]) {
         res.status(404).json({ success: false, message: "Property not found" });
         return;
       }
+      const schemaName = tenantSchemaName(
+        propertyId,
+        propRes.rows[0].schema_name,
+      );
 
       const residentsRes = await pool.query(
         `SELECT DISTINCT ON (p.id)

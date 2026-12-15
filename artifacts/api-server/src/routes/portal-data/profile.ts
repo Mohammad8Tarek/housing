@@ -14,6 +14,14 @@ import { logActivity } from "../../lib/activity-logger.js";
 import { validate } from "../../middlewares/validate.js";
 import { MyProfileBody } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
+import {
+  IMAGE_MIME_TYPES,
+  parseBase64DataUri,
+} from "../../lib/upload-validation.js";
+import { shrinkImageDataUrl } from "../../lib/image-resize.js";
+
+/** Same limit the portal app enforces before upload (2 MB). */
+export const MAX_PORTAL_PHOTO_BYTES = 2 * 1024 * 1024;
 
 const router: Router = Router();
 
@@ -147,7 +155,39 @@ router.patch(
     const updateData: Record<string, any> = {};
     if (phone !== undefined) updateData.phone = phone;
     if (address !== undefined) updateData.address = address;
-    if (photo !== undefined) updateData.photoUrl = photo;
+    if (photo !== undefined) {
+      // The app resends the current photo with every save, so an unchanged
+      // value is left alone. A new photo must be a PNG/JPEG/WEBP upload of
+      // at most 2 MB (as the app already checks); it is shrunk like
+      // maintenance photos before it is stored.
+      const [current] = await withTenant(sess.propertyId, (tenantDb) =>
+        tenantDb
+          .select({ photoUrl: profilesTable.photoUrl })
+          .from(profilesTable)
+          .where(eq(profilesTable.id, sess.profileDbId))
+          .limit(1),
+      );
+      if (photo === "") {
+        updateData.photoUrl = photo;
+      } else if (photo !== current?.photoUrl) {
+        const parsed = parseBase64DataUri(
+          photo,
+          IMAGE_MIME_TYPES,
+          MAX_PORTAL_PHOTO_BYTES,
+        );
+        if (!parsed.ok) {
+          res.status(400).json({
+            success: false,
+            message:
+              parsed.error === "size"
+                ? "يجب أن يكون حجم الصورة أقل من 2MB (Image must be under 2MB)"
+                : "الصورة يجب أن تكون PNG أو JPEG أو WEBP (Photo must be a PNG, JPEG or WEBP image)",
+          });
+          return;
+        }
+        updateData.photoUrl = await shrinkImageDataUrl(parsed.dataUri);
+      }
+    }
     if (email !== undefined) updateData.email = email;
     if (emergencyContact !== undefined)
       updateData.emergencyContact = emergencyContact;

@@ -14,6 +14,7 @@ import { logActivity } from "../../lib/activity-logger.js";
 import { logger } from "../../lib/logger.js";
 import {
   requirePermission,
+  requireAnyPermission,
   hasPermission,
 } from "../../middlewares/permissions.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
@@ -284,37 +285,18 @@ router.post(
         room.currentOccupancy ?? 0,
         activeAssignmentsInRoom.length,
       );
-      const authUser = (req as any).authUser || (req as any).user;
-      const sInfo = su(req);
-      const userRole = (
-        authUser?.roles?.[0] ||
-        sInfo.userRole ||
-        ""
-      ).toLowerCase();
-      const userPerms: string[] = Array.isArray(authUser?.permissions)
-        ? authUser.permissions
-        : [];
+      // Decided by permission only (hasPermission already grants admins
+      // everything and honours denied permissions); a role's name is not a
+      // grant, since anyone who may set roles could pick that name.
+      const authUser = (req as any).authUser;
       const hasOverridePerm =
-        [
-          "super_admin",
-          "system_admin",
-          "admin",
-          "housing_manager",
-          "manager",
-        ].includes(userRole) ||
-        userPerms.includes("accommodation.override_single_occupancy") ||
-        userPerms.includes("reservations.override_single_occupancy") ||
-        (authUser &&
-          (hasPermission(
-            authUser,
-            "accommodation",
-            "override_single_occupancy",
-          ) ||
-            hasPermission(
-              authUser,
-              "reservations",
-              "override_single_occupancy",
-            )));
+        !!authUser &&
+        (hasPermission(
+          authUser,
+          "accommodation",
+          "override_single_occupancy",
+        ) ||
+          hasPermission(authUser, "reservations", "override_single_occupancy"));
 
       if (room.capacity > 1 && effectiveOccupancy === 1 && !hasOverridePerm) {
         return {
@@ -395,28 +377,13 @@ router.post(
           }
 
           // شاغل السرير في إجازة رسمية: يتطلب صلاحية مدير السكن أو الآدمن أو صلاحية الاستثناء التفصيلية
-          const vacAuthUser = (req as any).authUser || (req as any).user;
-          const vacUserRole = (
-            vacAuthUser?.roles?.[0] ||
-            su(req).userRole ||
-            ""
-          ).toLowerCase();
-          const vacUserPerms: string[] = Array.isArray(vacAuthUser?.permissions)
-            ? vacAuthUser.permissions
-            : [];
+          // By permission only, not by role name (see the single-occupancy
+          // check above).
+          const vacAuthUser = (req as any).authUser;
           const isManagerOrAdmin =
-            ["super_admin", "system_admin", "admin", "manager"].includes(
-              vacUserRole,
-            ) ||
-            vacUserPerms.includes("accommodation.override_vacation") ||
-            vacUserPerms.includes("accommodation.edit") ||
-            (vacAuthUser &&
-              (hasPermission(
-                vacAuthUser,
-                "accommodation",
-                "override_vacation" as any,
-              ) ||
-                hasPermission(vacAuthUser, "accommodation", "edit")));
+            !!vacAuthUser &&
+            (hasPermission(vacAuthUser, "accommodation", "override_vacation") ||
+              hasPermission(vacAuthUser, "accommodation", "edit"));
 
           if (!isManagerOrAdmin) {
             return {
@@ -717,7 +684,10 @@ router.post(
 // ─── POST /assignments/:id/send-whatsapp ─────────────────────────────────
 router.post(
   "/assignments/:id/send-whatsapp",
-  requirePermission("accommodation", "view"),
+  // Messages the resident in the company's name: a write-level action, not
+  // something view access allows (same permissions the in-house menu shows
+  // the button for).
+  requireAnyPermission(["whatsapp", "create"], ["accommodation", "edit"]),
   validate({ params: IdParams }),
   validate({ body: SendWhatsAppBody }),
   async (req, res): Promise<void> => {

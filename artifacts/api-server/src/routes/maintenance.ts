@@ -192,6 +192,23 @@ async function applyRoomStatusAfterTicketDone(
 }
 
 /**
+ * The hotels to look a ticket id up in. Ticket ids are per hotel, so when the
+ * request names a hotel (query, body or session) only that hotel is searched:
+ * falling through to the user's other hotels would open or change another
+ * hotel's ticket that happens to have the same number. Only a request with no
+ * hotel at all (a system admin with none selected) searches every hotel the
+ * user may access.
+ */
+function ticketSearchProps<T extends { id: number }>(
+  accessibleProps: T[],
+  propertyId: number,
+): T[] {
+  return propertyId > 0
+    ? accessibleProps.filter((p) => p.id === propertyId)
+    : accessibleProps;
+}
+
+/**
  * جلب العقارات المصرح للمستخدم الوصول إليها
  */
 async function getAccessibleProperties(
@@ -1296,23 +1313,7 @@ router.get(
           ? parseInt(String(req.query.propertyId || req.body?.propertyId), 10)
           : getTenantId(req) || 0;
 
-      let targetPropList: typeof accessibleProps;
-      if (queryProp && queryProp > 0) {
-        targetPropList = [
-          ...accessibleProps.filter((p) => p.id === queryProp),
-          ...accessibleProps.filter((p) => p.id !== queryProp),
-        ];
-      } else {
-        const sessionProp = (req.session as any)?.propertyId;
-        if (sessionProp && sessionProp > 0) {
-          targetPropList = [
-            ...accessibleProps.filter((p) => p.id === sessionProp),
-            ...accessibleProps.filter((p) => p.id !== sessionProp),
-          ];
-        } else {
-          targetPropList = accessibleProps;
-        }
-      }
+      const targetPropList = ticketSearchProps(accessibleProps, queryProp);
 
       let foundRecord: any = null;
       let matchedProp: any = null;
@@ -1691,23 +1692,7 @@ router.patch(
           ? parseInt(String(req.body?.propertyId || req.query?.propertyId), 10)
           : getTenantId(req) || 0;
 
-      let targetPropList: typeof accessibleProps;
-      if (queryProp && queryProp > 0) {
-        targetPropList = [
-          ...accessibleProps.filter((p) => p.id === queryProp),
-          ...accessibleProps.filter((p) => p.id !== queryProp),
-        ];
-      } else {
-        const sessionProp = (req.session as any)?.propertyId;
-        if (sessionProp && sessionProp > 0) {
-          targetPropList = [
-            ...accessibleProps.filter((p) => p.id === sessionProp),
-            ...accessibleProps.filter((p) => p.id !== sessionProp),
-          ];
-        } else {
-          targetPropList = accessibleProps;
-        }
-      }
+      const targetPropList = ticketSearchProps(accessibleProps, queryProp);
 
       let targetPropertyId = queryProp;
       let existingRecord: any = null;
@@ -2038,23 +2023,7 @@ router.delete(
           ? parseInt(String(req.query?.propertyId || req.body?.propertyId), 10)
           : getTenantId(req) || 0;
 
-      let targetPropList: typeof accessibleProps;
-      if (queryProp && queryProp > 0) {
-        targetPropList = [
-          ...accessibleProps.filter((p) => p.id === queryProp),
-          ...accessibleProps.filter((p) => p.id !== queryProp),
-        ];
-      } else {
-        const sessionProp = (req.session as any)?.propertyId;
-        if (sessionProp && sessionProp > 0) {
-          targetPropList = [
-            ...accessibleProps.filter((p) => p.id === sessionProp),
-            ...accessibleProps.filter((p) => p.id !== sessionProp),
-          ];
-        } else {
-          targetPropList = accessibleProps;
-        }
-      }
+      const targetPropList = ticketSearchProps(accessibleProps, queryProp);
 
       let targetPropertyId = queryProp;
       let existingRecord: any = null;
@@ -2204,10 +2173,8 @@ router.get(
       const accessibleProps = await getAccessibleProperties(user);
       const queryProp = req.query?.propertyId
         ? parseInt(String(req.query.propertyId), 10)
-        : 0;
-      const targetPropList = queryProp
-        ? accessibleProps.filter((p) => p.id === queryProp)
-        : accessibleProps;
+        : getTenantId(req);
+      const targetPropList = ticketSearchProps(accessibleProps, queryProp);
 
       let subTickets: any[] = [];
 
@@ -2273,10 +2240,8 @@ router.post(
       const queryProp =
         req.body?.propertyId || req.query?.propertyId
           ? parseInt(String(req.body?.propertyId || req.query?.propertyId), 10)
-          : 0;
-      const targetPropList = queryProp
-        ? accessibleProps.filter((p) => p.id === queryProp)
-        : accessibleProps;
+          : getTenantId(req);
+      const targetPropList = ticketSearchProps(accessibleProps, queryProp);
 
       let targetPropertyId = queryProp;
       let parentRecord: any = null;

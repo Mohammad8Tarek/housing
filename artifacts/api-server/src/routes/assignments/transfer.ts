@@ -355,32 +355,18 @@ router.post(
             };
           }
 
-          const transAuthUser = (req as any).authUser || (req as any).user;
-          const transUserRole = (
-            transAuthUser?.roles?.[0] ||
-            su(req).userRole ||
-            ""
-          ).toLowerCase();
-          const transUserPerms: string[] = Array.isArray(
-            transAuthUser?.permissions,
-          )
-            ? transAuthUser.permissions
-            : [];
           // The route's own permission (transfer) is not enough: taking a
-          // vacationing resident's bed needs the dedicated override.
+          // vacationing resident's bed needs the dedicated override. Decided
+          // by permission only, not by role name.
+          const transAuthUser = (req as any).authUser;
           const isManagerOrAdmin =
-            ["super_admin", "system_admin", "admin", "manager"].includes(
-              transUserRole,
+            !!transAuthUser &&
+            (hasPermission(
+              transAuthUser,
+              "accommodation",
+              "override_vacation",
             ) ||
-            transUserPerms.includes("accommodation.override_vacation") ||
-            transUserPerms.includes("accommodation.edit") ||
-            (transAuthUser &&
-              (hasPermission(
-                transAuthUser,
-                "accommodation",
-                "override_vacation",
-              ) ||
-                hasPermission(transAuthUser, "accommodation", "edit")));
+              hasPermission(transAuthUser, "accommodation", "edit"));
 
           if (!isManagerOrAdmin) {
             return {

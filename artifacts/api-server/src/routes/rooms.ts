@@ -1169,31 +1169,14 @@ router.patch(
 
 router.patch(
   "/rooms/:id/status",
-  async (req, res, next) => {
-    // Custom permission check: allow if user has accommodation:edit OR housekeeping:edit
-    try {
-      const { loadAuthUser, hasPermission } =
-        await import("../middlewares/permissions.js");
-      const user = await loadAuthUser(req, res);
-      if (!user) return;
-      if (
-        !hasPermission(user, "accommodation", "edit") &&
-        !hasPermission(user, "housing", "edit") &&
-        !hasPermission(user, "housekeeping", "edit") &&
-        !hasPermission(user, "housekeeping", "view") &&
-        !hasPermission(user, "maintenance", "view_housekeeping")
-      ) {
-        res.status(403).json({
-          error:
-            "Permission denied. Requires accommodation, housing, or housekeeping permission",
-        });
-        return;
-      }
-      next();
-    } catch (err) {
-      next(err);
-    }
-  },
+  // Changing a room's status is a write: it needs an edit-level permission
+  // (there is no dedicated rooms.change_status permission). View-only
+  // housekeeping/maintenance access used to be enough.
+  requireAnyPermission(
+    ["accommodation", "edit"],
+    ["housing", "edit"],
+    ["housekeeping", "edit"],
+  ),
   validate({ params: IdParams }),
   validate({ body: RoomStatusBody }),
   async (req, res): Promise<void> => {
