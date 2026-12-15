@@ -1468,21 +1468,20 @@ export function enrichProfileBilingual(
   let tnAr = String(p.thirdNameAr || "").trim();
   let foAr = String(p.fourthNameAr || "").trim();
 
-  // If Arabic is missing or contains English letters -> translate from English
+  // If Arabic is missing or contains English letters -> translate from English.
+  // Only the Arabic parts that are missing or hold English are filled: a
+  // good Arabic name someone already saved is never replaced by a guess.
   const arNameNeedsFix = !fnAr || hasEnglish(fnAr) || !lnAr || hasEnglish(lnAr);
   if (arNameNeedsFix && (fnEn || lnEn)) {
-    if (hasArabic(fnEn)) {
-      // Default field has Arabic text
-      fnAr = fnEn;
-      lnAr = lnEn;
-      tnAr = tnEn;
-      foAr = foEn;
-    } else {
-      fnAr = transliterateName(fnEn, "ar");
-      lnAr = transliterateName(lnEn, "ar");
-      tnAr = tnEn ? transliterateName(tnEn, "ar") : "";
-      foAr = foEn ? transliterateName(foEn, "ar") : "";
-    }
+    // Default fields that already hold Arabic text are copied as they are.
+    const fromDefault = hasArabic(fnEn);
+    const derive = (en: string) =>
+      fromDefault ? en : en ? transliterateName(en, "ar") : "";
+    const keep = (ar: string) => Boolean(ar) && !hasEnglish(ar);
+    if (!keep(fnAr)) fnAr = derive(fnEn);
+    if (!keep(lnAr)) lnAr = derive(lnEn);
+    if (!keep(tnAr)) tnAr = derive(tnEn);
+    if (!keep(foAr)) foAr = derive(foEn);
   }
 
   // If English is missing but Arabic is provided

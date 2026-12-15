@@ -144,6 +144,9 @@ router.post(
         const errors: any[] = [];
         const warnings: any[] = [];
         const processedRoomIds: number[] = [];
+        // Inventory sync writes through its own connection, so it runs only
+        // after this import has committed (see below).
+        const inventorySyncs: { roomId: number; features: string[] }[] = [];
 
         for (let i = 0; i < rooms.length; i++) {
           const r = rooms[i];
@@ -164,216 +167,237 @@ router.post(
 
             const normRoomNumber = normalizeStr(rawRoomNumber);
 
-            // Resolve building for this room
-            let roomBuildingId = defaultBuildingId!;
-            // If user explicitly chose a building in the wizard, enforce it!
-            if (!reqBuildingId && r.building) {
-              const matchedBId = findExistingBuilding(r.building);
-              if (matchedBId) {
-                roomBuildingId = matchedBId;
-              } else {
-                // Only create new building if genuinely new and not matched
-                const [createdB] = await tenantDb
-                  .insert(buildingsTable)
+            // Each row runs in its own savepoint: a row that fails leaves
+            // nothing behind (no stray building, floor or beds) and the rows
+            // around it still import. The lookups and counters below are only
+            // updated once the row's savepoint has gone through.
+            const afterRow: Array<() => void> = [];
+            // Buildings this row created (counted like allBuildings below,
+            // which only gets them once the row has gone through).
+            let buildingsAddedInRow = 0;
+            await tenantDb.transaction(async (rowDb) => {
+              // Resolve building for this room
+              let roomBuildingId = defaultBuildingId!;
+              // If user explicitly chose a building in the wizard, enforce it!
+              if (!reqBuildingId && r.building) {
+                const matchedBId = findExistingBuilding(r.building);
+                if (matchedBId) {
+                  roomBuildingId = matchedBId;
+                } else {
+                  // Only create new building if genuinely new and not matched
+                  const [createdB] = await rowDb
+                    .insert(buildingsTable)
+                    .values({
+                      name: String(r.building).trim(),
+                      location: "",
+                      capacity: 50,
+                      status: "active",
+                    })
+                    .returning();
+                  roomBuildingId = createdB.id;
+                  buildingsAddedInRow++;
+                  afterRow.push(() => allBuildings.push(createdB));
+                }
+              }
+
+              // Resolve floor for this room
+              const cleanFloorNumber = String(r.floor || "1").trim();
+              const floorKey = `${roomBuildingId}_${normalizeStr(cleanFloorNumber)}`;
+              let roomFloorId = floorKeyMap.get(floorKey);
+
+              if (!roomFloorId) {
+                const [createdF] = await rowDb
+                  .insert(floorsTable)
                   .values({
-                    name: String(r.building).trim(),
-                    location: "",
-                    capacity: 50,
-                    status: "active",
+                    buildingId: roomBuildingId,
+                    floorNumber: cleanFloorNumber,
+                    description: `الدور ${cleanFloorNumber}`,
                   })
                   .returning();
-                roomBuildingId = createdB.id;
-                allBuildings.push(createdB);
+                roomFloorId = createdF.id;
+                afterRow.push(() => floorKeyMap.set(floorKey, createdF.id));
               }
-            }
 
-            // Resolve floor for this room
-            const cleanFloorNumber = String(r.floor || "1").trim();
-            const floorKey = `${roomBuildingId}_${normalizeStr(cleanFloorNumber)}`;
-            let roomFloorId = floorKeyMap.get(floorKey);
+              const roomKey = `${roomBuildingId}_${normRoomNumber}`;
 
-            if (!roomFloorId) {
-              const [createdF] = await tenantDb
-                .insert(floorsTable)
-                .values({
-                  buildingId: roomBuildingId,
-                  floorNumber: cleanFloorNumber,
-                  description: `الدور ${cleanFloorNumber}`,
-                })
-                .returning();
-              roomFloorId = createdF.id;
-              floorKeyMap.set(floorKey, createdF.id);
-            }
+              // Find existing room
+              let existingRoom = existingRoomByBuildingMap.get(roomKey);
 
-            const roomKey = `${roomBuildingId}_${normRoomNumber}`;
+              // If not found in building, check if it exists in another building in this property (or single building)
+              if (
+                !existingRoom &&
+                (allBuildings.length + buildingsAddedInRow <= 1 ||
+                  reqBuildingId)
+              ) {
+                existingRoom = existingRoomByNumberMap.get(normRoomNumber);
+                if (existingRoom) {
+                  // Room exists in property, update its buildingId if needed
+                  roomBuildingId =
+                    existingRoom.buildingId || defaultBuildingId!;
+                }
+              }
 
-            // Find existing room
-            let existingRoom = existingRoomByBuildingMap.get(roomKey);
+              // Also check if already processed in this batch to prevent intra-file duplicates
+              if (!existingRoom && batchProcessedRooms.has(roomKey)) {
+                existingRoom = batchProcessedRooms.get(roomKey);
+              }
 
-            // If not found in building, check if it exists in another building in this property (or single building)
-            if (!existingRoom && (allBuildings.length <= 1 || reqBuildingId)) {
-              existingRoom = existingRoomByNumberMap.get(normRoomNumber);
+              const capacity = Math.max(
+                1,
+                parseInt(String(r.capacity || 1), 10) || 1,
+              );
+              const roomType = String(r.roomType || "Standard").trim();
+
               if (existingRoom) {
-                // Room exists in property, update its buildingId if needed
-                roomBuildingId = existingRoom.buildingId || defaultBuildingId!;
-              }
-            }
+                // Existing Room Handling
+                if (importMode === "create_only") {
+                  // Skip existing rooms in Create Only mode
+                  warnings.push({
+                    rowNumber: rowNum,
+                    column: "Room Number",
+                    value: rawRoomNumber,
+                    warning: `الغرفة "${rawRoomNumber}" موجودة مسبقاً - تم تخطيها (وضع الإنشاء فقط)`,
+                  });
+                  return;
+                }
 
-            // Also check if already processed in this batch to prevent intra-file duplicates
-            if (!existingRoom && batchProcessedRooms.has(roomKey)) {
-              existingRoom = batchProcessedRooms.get(roomKey);
-            }
+                // Update existing room specifications
+                await rowDb
+                  .update(roomsTable)
+                  .set({
+                    roomType,
+                    capacity,
+                    floorId: roomFloorId,
+                    buildingId: roomBuildingId,
+                    view: r.view ? String(r.view).trim() : existingRoom.view,
+                    bedType: r.bedType
+                      ? String(r.bedType).trim()
+                      : existingRoom.bedType,
+                    classification: r.classification || roomType,
+                    separatorDoor:
+                      r.separatorDoor !== undefined
+                        ? !!r.separatorDoor
+                        : existingRoom.separatorDoor,
+                    size: r.size ? String(r.size).trim() : existingRoom.size,
+                    sizeSqm:
+                      r.sizeSqm !== undefined
+                        ? r.sizeSqm
+                        : existingRoom.sizeSqm,
+                    features: r.features
+                      ? String(r.features).trim()
+                      : existingRoom.features,
+                    featuresList: Array.isArray(r.featuresList)
+                      ? r.featuresList
+                      : existingRoom.featuresList,
+                    gender: r.gender
+                      ? String(r.gender).trim()
+                      : existingRoom.gender,
+                    isActive: true,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(roomsTable.id, existingRoom.id));
 
-            const capacity = Math.max(
-              1,
-              parseInt(String(r.capacity || 1), 10) || 1,
-            );
-            const roomType = String(r.roomType || "Standard").trim();
+                // Update physical beds if capacity increased
+                const existingBeds = await rowDb
+                  .select()
+                  .from(roomBedsTable)
+                  .where(eq(roomBedsTable.roomId, existingRoom.id));
 
-            if (existingRoom) {
-              // Existing Room Handling
-              if (importMode === "create_only") {
-                // Skip existing rooms in Create Only mode
-                warnings.push({
-                  rowNumber: rowNum,
-                  column: "Room Number",
-                  value: rawRoomNumber,
-                  warning: `الغرفة "${rawRoomNumber}" موجودة مسبقاً - تم تخطيها (وضع الإنشاء فقط)`,
+                if (existingBeds.length < capacity) {
+                  for (let b = existingBeds.length + 1; b <= capacity; b++) {
+                    await rowDb.insert(roomBedsTable).values({
+                      roomId: existingRoom.id,
+                      bedNumber: b,
+                      bedType: r.bedType || "Standard Bed",
+                      status: "AVAILABLE",
+                    });
+                  }
+                }
+
+                const featuresToSync = Array.isArray(r.featuresList)
+                  ? r.featuresList
+                  : existingRoom.featuresList;
+                afterRow.push(() => {
+                  updatedRows++;
+                  processedRoomIds.push(existingRoom.id);
+                  batchProcessedRooms.set(roomKey, existingRoom);
+                  if (
+                    Array.isArray(featuresToSync) &&
+                    featuresToSync.length > 0
+                  ) {
+                    inventorySyncs.push({
+                      roomId: existingRoom.id,
+                      features: featuresToSync,
+                    });
+                  }
                 });
-                continue;
-              }
+              } else {
+                // New Room Handling
+                if (importMode === "update_only") {
+                  // Skip new rooms in Update Only mode
+                  warnings.push({
+                    rowNumber: rowNum,
+                    column: "Room Number",
+                    value: rawRoomNumber,
+                    warning: `الغرفة "${rawRoomNumber}" غير مسجلة مسبقاً - تم تجاهلها (وضع التحديث فقط)`,
+                  });
+                  return;
+                }
 
-              // Update existing room specifications
-              await tenantDb
-                .update(roomsTable)
-                .set({
-                  roomType,
-                  capacity,
-                  floorId: roomFloorId,
-                  buildingId: roomBuildingId,
-                  view: r.view ? String(r.view).trim() : existingRoom.view,
-                  bedType: r.bedType
-                    ? String(r.bedType).trim()
-                    : existingRoom.bedType,
-                  classification: r.classification || roomType,
-                  separatorDoor:
-                    r.separatorDoor !== undefined
-                      ? !!r.separatorDoor
-                      : existingRoom.separatorDoor,
-                  size: r.size ? String(r.size).trim() : existingRoom.size,
-                  sizeSqm:
-                    r.sizeSqm !== undefined ? r.sizeSqm : existingRoom.sizeSqm,
-                  features: r.features
-                    ? String(r.features).trim()
-                    : existingRoom.features,
-                  featuresList: Array.isArray(r.featuresList)
-                    ? r.featuresList
-                    : existingRoom.featuresList,
-                  gender: r.gender
-                    ? String(r.gender).trim()
-                    : existingRoom.gender,
-                  isActive: true,
-                  updatedAt: new Date(),
-                })
-                .where(eq(roomsTable.id, existingRoom.id));
+                const [newRoom] = await rowDb
+                  .insert(roomsTable)
+                  .values({
+                    buildingId: roomBuildingId,
+                    floorId: roomFloorId,
+                    roomNumber: rawRoomNumber,
+                    roomType,
+                    capacity,
+                    currentOccupancy: 0,
+                    status: "available",
+                    gender: r.gender ? String(r.gender).trim() : null,
+                    view: r.view ? String(r.view).trim() : null,
+                    bedType: r.bedType ? String(r.bedType).trim() : null,
+                    classification: r.classification || roomType,
+                    separatorDoor: !!r.separatorDoor,
+                    size: r.size ? String(r.size).trim() : null,
+                    sizeSqm: r.sizeSqm !== undefined ? r.sizeSqm : null,
+                    features: r.features ? String(r.features).trim() : null,
+                    featuresList: Array.isArray(r.featuresList)
+                      ? r.featuresList
+                      : [],
+                    isActive: true,
+                  })
+                  .returning();
 
-              // Update physical beds if capacity increased
-              const existingBeds = await tenantDb
-                .select()
-                .from(roomBedsTable)
-                .where(eq(roomBedsTable.roomId, existingRoom.id));
-
-              if (existingBeds.length < capacity) {
-                for (let b = existingBeds.length + 1; b <= capacity; b++) {
-                  await tenantDb.insert(roomBedsTable).values({
-                    roomId: existingRoom.id,
+                // Insert physical bed records
+                for (let b = 1; b <= capacity; b++) {
+                  await rowDb.insert(roomBedsTable).values({
+                    roomId: newRoom.id,
                     bedNumber: b,
                     bedType: r.bedType || "Standard Bed",
                     status: "AVAILABLE",
                   });
                 }
-              }
 
-              updatedRows++;
-              processedRoomIds.push(existingRoom.id);
-              batchProcessedRooms.set(roomKey, existingRoom);
-
-              const featuresToSync = Array.isArray(r.featuresList)
-                ? r.featuresList
-                : existingRoom.featuresList;
-              if (Array.isArray(featuresToSync) && featuresToSync.length > 0) {
-                try {
-                  await syncRoomFeaturesToInventory(
-                    propertyId,
-                    existingRoom.id,
-                    featuresToSync,
-                  );
-                } catch {}
-              }
-            } else {
-              // New Room Handling
-              if (importMode === "update_only") {
-                // Skip new rooms in Update Only mode
-                warnings.push({
-                  rowNumber: rowNum,
-                  column: "Room Number",
-                  value: rawRoomNumber,
-                  warning: `الغرفة "${rawRoomNumber}" غير مسجلة مسبقاً - تم تجاهلها (وضع التحديث فقط)`,
-                });
-                continue;
-              }
-
-              const [newRoom] = await tenantDb
-                .insert(roomsTable)
-                .values({
-                  buildingId: roomBuildingId,
-                  floorId: roomFloorId,
-                  roomNumber: rawRoomNumber,
-                  roomType,
-                  capacity,
-                  currentOccupancy: 0,
-                  status: "available",
-                  gender: r.gender ? String(r.gender).trim() : null,
-                  view: r.view ? String(r.view).trim() : null,
-                  bedType: r.bedType ? String(r.bedType).trim() : null,
-                  classification: r.classification || roomType,
-                  separatorDoor: !!r.separatorDoor,
-                  size: r.size ? String(r.size).trim() : null,
-                  sizeSqm: r.sizeSqm !== undefined ? r.sizeSqm : null,
-                  features: r.features ? String(r.features).trim() : null,
-                  featuresList: Array.isArray(r.featuresList)
-                    ? r.featuresList
-                    : [],
-                  isActive: true,
-                })
-                .returning();
-
-              // Insert physical bed records
-              for (let b = 1; b <= capacity; b++) {
-                await tenantDb.insert(roomBedsTable).values({
-                  roomId: newRoom.id,
-                  bedNumber: b,
-                  bedType: r.bedType || "Standard Bed",
-                  status: "AVAILABLE",
+                afterRow.push(() => {
+                  createdRows++;
+                  processedRoomIds.push(newRoom.id);
+                  existingRoomByBuildingMap.set(roomKey, newRoom);
+                  existingRoomByNumberMap.set(normRoomNumber, newRoom);
+                  batchProcessedRooms.set(roomKey, newRoom);
+                  if (
+                    Array.isArray(r.featuresList) &&
+                    r.featuresList.length > 0
+                  ) {
+                    inventorySyncs.push({
+                      roomId: newRoom.id,
+                      features: r.featuresList,
+                    });
+                  }
                 });
               }
-
-              createdRows++;
-              processedRoomIds.push(newRoom.id);
-              existingRoomByBuildingMap.set(roomKey, newRoom);
-              existingRoomByNumberMap.set(normRoomNumber, newRoom);
-              batchProcessedRooms.set(roomKey, newRoom);
-
-              if (Array.isArray(r.featuresList) && r.featuresList.length > 0) {
-                try {
-                  await syncRoomFeaturesToInventory(
-                    propertyId,
-                    newRoom.id,
-                    r.featuresList,
-                  );
-                } catch {}
-              }
-            }
+            });
+            for (const apply of afterRow) apply();
           } catch (rowErr: any) {
             failedRows++;
             errors.push({
@@ -423,6 +447,7 @@ router.post(
           .returning();
 
         return {
+          inventorySyncs,
           success: true,
           importId: historyEntry?.id,
           totalRows: rooms.length,
@@ -433,6 +458,23 @@ router.post(
           warnings,
         };
       });
+
+      // Room features -> inventory, now that the rooms are committed.
+      const { inventorySyncs, ...response } = result;
+      for (const sync of inventorySyncs) {
+        try {
+          await syncRoomFeaturesToInventory(
+            propertyId,
+            sync.roomId,
+            sync.features,
+          );
+        } catch (err) {
+          logger.warn(
+            { err, roomId: sync.roomId },
+            "[Room Import] inventory sync failed",
+          );
+        }
+      }
 
       // Log Activity
       await logActivity({
@@ -447,7 +489,7 @@ router.post(
         details: `Universal Room Import: created ${result.createdRows}, updated ${result.updatedRows}, failed ${result.failedRows} from ${fileName}`,
       });
 
-      res.json(result);
+      res.json(response);
     } catch (err: any) {
       logger.error({ err }, "[Room Import] Error during execution");
       res.status(500).json({ error: "Failed to execute room import" });
