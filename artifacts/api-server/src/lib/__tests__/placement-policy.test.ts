@@ -43,16 +43,14 @@ describe("decidePolicy", () => {
       "POLICY_VIOLATION",
     ]);
   });
-  it("needs the approve permission", () => {
+  it("lets anyone who places people go ahead with a written reason", () => {
     const d: any = decidePolicy(
       req(["accommodation.create"]),
       { violations: v, requireApproval: true },
       { hasPolicyException: true, policyExceptionReason: "Urgent need" },
     );
-    expect([d.status, d.body.code]).toEqual([
-      403,
-      "POLICY_EXCEPTION_FORBIDDEN",
-    ]);
+    expect(d.ok).toBe(true);
+    expect(d.exception.approvedBy).toBe("sara");
   });
   it("needs a real reason", () => {
     const d: any = decidePolicy(

@@ -12,19 +12,18 @@ import { ShieldAlert, AlertTriangle } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { usePermission } from "@/hooks/use-permission";
 
 /** Shortest reason the server accepts for an exception. */
 export const MIN_EXCEPTION_REASON = 5;
 
-/** The signed-in user's name, recorded by the server as the approver. */
+/**
+ * The signed-in user's name, recorded by the server with the reason.
+ * Anyone who may place people can go ahead past a policy warning once they
+ * write why, so `canApprove` is always true (kept for the callers).
+ */
 export function useExceptionApprover(): { name: string; canApprove: boolean } {
   const { user } = useAuth();
-  const { can } = usePermission();
-  return {
-    name: String((user as any)?.username ?? ""),
-    canApprove: can("accommodation", "approve_policy_exception"),
-  };
+  return { name: String((user as any)?.username ?? ""), canApprove: true };
 }
 
 export interface PolicyViolationItem {
@@ -63,8 +62,8 @@ export function PolicyExceptionApprovalModal({
     if (reason.trim().length < MIN_EXCEPTION_REASON) {
       toast.error(
         ar
-          ? "اكتب سبب الاستثناء (5 أحرف على الأقل)"
-          : "Enter the reason for the exception (at least 5 characters)",
+          ? "اكتب سبب مخالفة السياسة (5 أحرف على الأقل)"
+          : "Enter why this breaks the policy (at least 5 characters)",
       );
       return;
     }
@@ -78,8 +77,8 @@ export function PolicyExceptionApprovalModal({
           <DialogTitle className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold">
             <ShieldAlert className="w-5 h-5" />
             {ar
-              ? titleAr || "اعتماد استثناء لسياسة الإسكان والتسكين"
-              : titleEn || "Housing Policy Exception Approval"}
+              ? titleAr || "التسكين مخالف لسياسة السكن"
+              : titleEn || "This placement breaks the housing policy"}
           </DialogTitle>
         </DialogHeader>
 
@@ -102,12 +101,12 @@ export function PolicyExceptionApprovalModal({
           {/* Approver: the signed-in user, recorded by the server */}
           {canApprove ? (
             <div className="text-xs rounded-lg border bg-muted/40 px-3 py-2">
-              {ar ? "المعتمِد: " : "Approved by: "}
+              {ar ? "هيتسجل باسم: " : "Recorded under: "}
               <span className="font-bold">{approvedBy}</span>
               <span className="text-muted-foreground">
                 {ar
-                  ? " — هيتسجل باسم حسابك في السجل"
-                  : " — recorded under your account"}
+                  ? "، مع السبب في الحجز وسجل النشاط"
+                  : ", with the reason, on the stay and in the activity log"}
               </span>
             </div>
           ) : (
@@ -122,13 +121,13 @@ export function PolicyExceptionApprovalModal({
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-foreground">
               {ar
-                ? "مسوغات الاستثناء والسبب الإداري *"
-                : "Administrative Justification & Reason *"}
+                ? "سبب مخالفة السياسة *"
+                : "Why this placement breaks the policy *"}
             </label>
             <Textarea
               placeholder={
                 ar
-                  ? "يرجى كتابة سبب الإجراء الاستثنائي ومبررات الإدارة..."
+                  ? "اكتب ليه هتسكّنه رغم مخالفة السياسة..."
                   : "Please state justification and operational background..."
               }
               value={reason}
@@ -183,7 +182,7 @@ export function PolicyExceptionApprovalModal({
             }
           >
             <ShieldAlert className="w-4 h-4" />
-            {ar ? "اعتماد الاستثناء وتأكيد التسكين" : "Approve & Confirm"}
+            {ar ? "تأكيد التسكين" : "Confirm Assignment"}
           </Button>
         </DialogFooter>
       </DialogContent>

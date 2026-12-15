@@ -46,13 +46,13 @@ export function PolicyExceptionDialog({
           <DialogTitle className="flex items-center gap-2 text-amber-600">
             <ShieldAlert className="w-5 h-5" />
             {ar
-              ? "اعتماد استثناء إداري لسياسة التسكين"
-              : "Approve Housing Policy Exception"}
+              ? "التسكين مخالف لسياسة السكن"
+              : "This placement breaks the housing policy"}
           </DialogTitle>
           <DialogDescription>
             {ar
-              ? "يتعارض هذا التسكين مع السياسات المعتمدة (فصل الجنسين / سكن العائلات / سعة الدرجة / فصل الأقسام). يتطلب إتمام العملية تسجيلاً رسمياً لمسوغات الاستثناء والجهة المعتمدة."
-              : "This allocation deviates from approved housing policies. Completing it requires recording justification and authorizing authority."}
+              ? "اكتب سبب المخالفة عشان تكمّل التسكين. السبب هيتسجل في الحجز وسجل النشاط."
+              : "Write why to complete the assignment. The reason is saved on the stay and in the activity log."}
           </DialogDescription>
         </DialogHeader>
 
@@ -75,13 +75,8 @@ export function PolicyExceptionDialog({
           {/* Approver: the signed-in user, recorded by the server */}
           {canApprove ? (
             <div className="text-xs rounded-lg border bg-muted/40 px-3 py-2">
-              {ar ? "المعتمِد: " : "Approved by: "}
+              {ar ? "هيتسجل باسم: " : "Recorded under: "}
               <span className="font-bold">{policyApprovedBy}</span>
-              <span className="text-muted-foreground">
-                {ar
-                  ? " — هيتسجل باسم حسابك في السجل"
-                  : " — recorded under your account"}
-              </span>
             </div>
           ) : (
             <div className="text-xs rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-destructive">
@@ -95,13 +90,13 @@ export function PolicyExceptionDialog({
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-foreground">
               {ar
-                ? "مسوغات الاستثناء والسبب الإداري *"
-                : "Administrative Justification & Reason *"}
+                ? "سبب مخالفة السياسة *"
+                : "Why this placement breaks the policy *"}
             </label>
             <Textarea
               placeholder={
                 ar
-                  ? "يرجى كتابة سبب التسكين الاستثنائي ومبررات الإدارة..."
+                  ? "اكتب ليه هتسكّنه رغم مخالفة السياسة..."
                   : "Please state justification and operational background..."
               }
               value={policyOverrideReason}
@@ -150,9 +145,7 @@ export function PolicyExceptionDialog({
             }
           >
             <CheckCircle2 className="w-4 h-4 mr-1.5 rtl:ml-1.5 rtl:mr-0" />
-            {ar
-              ? "اعتماد الاستثناء وإتمام التسكين"
-              : "Approve & Complete Assignment"}
+            {ar ? "تأكيد التسكين" : "Confirm Assignment"}
           </Button>
         </DialogFooter>
       </DialogContent>

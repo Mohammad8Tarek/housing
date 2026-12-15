@@ -1546,8 +1546,8 @@ export default function ReservationsPage() {
         onOpenChange={(open) =>
           setResPolicyModal((prev) => ({ ...prev, open }))
         }
-        titleAr="اعتماد استثناء لسياسة السكن"
-        titleEn="Approve Housing-Policy Exception"
+        titleAr="التسكين مخالف لسياسة السكن"
+        titleEn="This placement breaks the housing policy"
         violations={resPolicyModal.violations}
         isLoading={
           checkinMutation.isPending || createAssignmentMutation.isPending
