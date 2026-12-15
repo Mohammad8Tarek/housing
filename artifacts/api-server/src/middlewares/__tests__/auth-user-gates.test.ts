@@ -74,6 +74,19 @@ describe("loadAuthUser gates", () => {
     expect(res.body.code).toBe("PASSWORD_EXPIRED");
   });
 
+  it("lets a super admin through even if the session says expired", async () => {
+    state.row = { ...state.row, roles: ["super_admin"] };
+    const res = fakeRes();
+    const req = fakeReq({
+      userId: 5,
+      passwordExpired: true,
+      isSystemAdmin: true,
+    });
+    const user = await loadAuthUser(req, res);
+    expect(user?.id).toBe(5);
+    expect(req.session.passwordExpired).toBe(false);
+  });
+
   it.each(["disabled", "DISABLED", "suspended", "inactive", "locked"])(
     "refuses a %s account",
     async (status) => {

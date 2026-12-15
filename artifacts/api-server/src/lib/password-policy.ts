@@ -148,3 +148,18 @@ export async function isPasswordExpired(
   const diff = Date.now() - new Date(changedAt).getTime();
   return diff > policy.expiryDays * 24 * 60 * 60 * 1000;
 }
+
+/**
+ * Super / system admins are exempt from password expiry and from the account
+ * lockout after failed sign-ins (owner's decision, 2026-12-15). Everyone else
+ * keeps both.
+ */
+export function isPasswordRulesExempt(roles: unknown): boolean {
+  const list = Array.isArray(roles) ? roles : [];
+  return list.some((r) => {
+    const role = String(r ?? "")
+      .trim()
+      .toLowerCase();
+    return role === "super_admin" || role === "system_admin";
+  });
+}

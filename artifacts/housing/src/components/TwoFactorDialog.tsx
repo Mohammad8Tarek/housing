@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Badge } from "@/components/ui/badge";
 import { Copy, Download, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
@@ -343,8 +344,7 @@ export function TwoFactorDialog({
                       : "Enter your password and a code from the app (or a recovery code)."}
                 </div>
                 {mode === "disable" && (
-                  <Input
-                    type="password"
+                  <PasswordInput
                     autoComplete="current-password"
                     placeholder={ar ? "كلمة المرور" : "Password"}
                     value={password}

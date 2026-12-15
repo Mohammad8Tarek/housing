@@ -23,6 +23,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
@@ -517,9 +518,8 @@ function BackupTab({
         <Label htmlFor="pb-pass">
           {ar ? "كلمة سر الملف" : "File passphrase"}
         </Label>
-        <Input
+        <PasswordInput
           id="pb-pass"
-          type="password"
           autoComplete="new-password"
           value={pass}
           onChange={(e) => setPass(e.target.value)}
@@ -537,9 +537,8 @@ function BackupTab({
         <Label htmlFor="pb-pass2">
           {ar ? "اكتب كلمة السر تاني" : "Type the passphrase again"}
         </Label>
-        <Input
+        <PasswordInput
           id="pb-pass2"
-          type="password"
           autoComplete="new-password"
           value={pass2}
           onChange={(e) => setPass2(e.target.value)}
@@ -739,9 +738,8 @@ function RestoreTab({
         <Label htmlFor="pb-rpass">
           {ar ? "كلمة سر الملف" : "File passphrase"}
         </Label>
-        <Input
+        <PasswordInput
           id="pb-rpass"
-          type="password"
           autoComplete="off"
           value={pass}
           disabled={busy || Boolean(preview)}

@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { useLanguage } from "@/context/LanguageContext";
@@ -103,9 +103,8 @@ export function ChangePasswordDialog({
             <Label htmlFor="current">
               {ar ? "كلمة المرور الحالية" : "Current Password"}
             </Label>
-            <Input
+            <PasswordInput
               id="current"
-              type="password"
               placeholder="••••••••"
               value={form.currentPassword}
               onChange={(e) =>
@@ -119,9 +118,8 @@ export function ChangePasswordDialog({
             <Label htmlFor="new">
               {ar ? "كلمة المرور الجديدة" : "New Password"}
             </Label>
-            <Input
+            <PasswordInput
               id="new"
-              type="password"
               placeholder="••••••••"
               value={form.newPassword}
               onChange={(e) =>
@@ -135,9 +133,8 @@ export function ChangePasswordDialog({
             <Label htmlFor="confirm">
               {ar ? "تأكيد كلمة المرور" : "Confirm Password"}
             </Label>
-            <Input
+            <PasswordInput
               id="confirm"
-              type="password"
               placeholder="••••••••"
               value={form.confirmPassword}
               onChange={(e) =>
