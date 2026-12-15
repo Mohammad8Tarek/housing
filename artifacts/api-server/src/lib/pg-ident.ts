@@ -12,3 +12,18 @@ export function safeSchemaName(value: unknown): string {
   }
   return name;
 }
+
+/**
+ * The schema holding a hotel's data, from its public.properties row: the
+ * stored schema_name, or the prop_<id> convention when it is empty (the same
+ * rule withTenant uses). Never "public": a hotel's rows are never read from
+ * or written to the shared public.* tables.
+ */
+export function tenantSchemaName(
+  propertyId: number,
+  schemaName: unknown,
+): string {
+  const name = typeof schemaName === "string" ? schemaName.trim() : "";
+  if (!name) return `prop_${Math.trunc(Number(propertyId))}`;
+  return safeSchemaName(name);
+}
