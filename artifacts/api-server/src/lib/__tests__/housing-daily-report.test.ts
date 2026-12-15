@@ -85,3 +85,15 @@ describe("housing daily report: no gate activity section", () => {
     expect(lines[1]).toContain("2026-12-01 OUT");
   });
 });
+
+describe("housing daily report: room moves", () => {
+  it("reads only this property's moves from the shared log", async () => {
+    const { PgDialect } = await import("drizzle-orm/pg-core");
+    const { roomMovesForDaySql } = await import("../housing-daily-report");
+    const q = new PgDialect().sqlToQuery(roomMovesForDaySql(7, "2026-12-15"));
+    expect(q.sql).toContain("FROM public.room_moves");
+    expect(q.sql).toMatch(/WHERE property_id = \$1/);
+    expect(q.params[0]).toBe(7);
+    expect(q.params).toContain("2026-12-15");
+  });
+});
