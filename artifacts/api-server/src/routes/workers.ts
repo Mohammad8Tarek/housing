@@ -16,6 +16,29 @@ import {
 } from "../validation/schemas.js";
 import { getTenantId, su } from "../lib/request-utils.js";
 import { logger } from "../lib/logger.js";
+import { canViewSensitive, MASKED_VALUE } from "../lib/sensitive-fields.js";
+
+/**
+ * A worker's national ID is shown only to users who may see sensitive data
+ * or who manage workers (the edit dialog is filled from this record).
+ * Everyone else who can list workers (maintenance / housekeeping view) gets
+ * "***", as for profiles.
+ */
+function canSeeWorkerNationalId(req: Request): boolean {
+  const user = (req as any).authUser;
+  return (
+    canViewSensitive(req) ||
+    (!!user &&
+      (hasPermission(user, "workers", "edit") ||
+        hasPermission(user, "workers", "create")))
+  );
+}
+
+function maskWorkerNationalId<T extends { nationalId?: string | null }>(
+  worker: T,
+): T {
+  return worker.nationalId ? { ...worker, nationalId: MASKED_VALUE } : worker;
+}
 
 const router: Router = Router();
 
@@ -90,6 +113,8 @@ router.get(
         );
       const offset = (page - 1) * limit;
 
+      const showNationalId = canSeeWorkerNationalId(req);
+
       const result = await withTenant(propertyId, async (tenantDb) => {
         const conditions = [];
 
@@ -116,7 +141,10 @@ router.get(
             or(
               ilike(workersTable.name, `%${search}%`),
               ilike(workersTable.phone, `%${search}%`),
-              ilike(workersTable.nationalId, `%${search}%`),
+              // Searching by national ID only for those who may see it.
+              showNationalId
+                ? ilike(workersTable.nationalId, `%${search}%`)
+                : undefined,
               ilike(workersTable.companyName, `%${search}%`),
             ),
           );
@@ -171,7 +199,7 @@ router.get(
       res.json({
         success: true,
         data: result.rows.map((w) => ({
-          ...w,
+          ...(showNationalId ? w : maskWorkerNationalId(w)),
           activeTasksCount: Number(w.activeTasksCount || 0),
           totalTasksCount: Number(w.totalTasksCount || 0),
         })),
@@ -362,7 +390,12 @@ router.get(
         return;
       }
 
-      res.json({ success: true, data: result });
+      res.json({
+        success: true,
+        data: canSeeWorkerNationalId(req)
+          ? result
+          : { ...result, worker: maskWorkerNationalId(result.worker) },
+      });
     } catch (err: any) {
       logger.error({ err }, "[Workers Route] Error getting worker");
       res.status(500).json({
@@ -412,7 +445,11 @@ router.put(
 
       if (name !== undefined) updateData.name = String(name).trim();
       if (phone !== undefined) updateData.phone = String(phone).trim();
-      if (nationalId !== undefined)
+      // "***" is the masked placeholder, never a real ID: keep the stored one.
+      if (
+        nationalId !== undefined &&
+        String(nationalId).trim() !== MASKED_VALUE
+      )
         updateData.nationalId = String(nationalId).trim();
       if (specialty !== undefined) updateData.specialty = specialty;
       if (status !== undefined) updateData.status = status;
