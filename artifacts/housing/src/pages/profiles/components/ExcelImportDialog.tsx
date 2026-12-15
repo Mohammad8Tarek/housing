@@ -26,6 +26,13 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { loadXlsx } from "@/lib/lazy-xlsx";
+import {
+  changed,
+  codeError,
+  emailError,
+  nationalIdError,
+  phoneError,
+} from "@/lib/field-rules";
 
 /** Value the API returns for sensitive fields the user may not see. */
 const MASKED_VALUE = "***";
@@ -80,6 +87,50 @@ export interface AnalyzedRow {
   action: ProfileRowAction;
   statusReason: string;
   diffs: ProfileFieldDiff[];
+}
+
+/**
+ * The first field in an Excel row whose value has the wrong format, as a
+ * message that names the field. Fields equal to the saved record are skipped.
+ */
+function importRowFormatError(
+  profile: ProfileImportRow,
+  existing: Record<string, unknown> | null | undefined,
+  ar: boolean,
+): string | null {
+  const isNew = (field: keyof ProfileImportRow) => {
+    if (!existing) return true;
+    const old = existing[field];
+    if (old === MASKED_VALUE) return false;
+    return changed(old, profile[field]);
+  };
+  const checks: [
+    keyof ProfileImportRow,
+    string,
+    string,
+    () => string | null,
+  ][] = [
+    [
+      "profileId",
+      "كود الموظف",
+      "Employee code",
+      () => codeError(profile.profileId, ar),
+    ],
+    [
+      "nationalId",
+      "الرقم القومي / الباسبور",
+      "National ID / passport",
+      () => nationalIdError(profile.nationalId, ar, profile.nationality),
+    ],
+    ["phone", "التليفون", "Phone", () => phoneError(profile.phone, ar)],
+    ["email", "الإيميل", "Email", () => emailError(profile.email, ar)],
+  ];
+  for (const [field, labelAr, labelEn, check] of checks) {
+    if (!isNew(field)) continue;
+    const err = check();
+    if (err) return `${ar ? labelAr : labelEn}: ${err}`;
+  }
+  return null;
 }
 
 export interface SkippedItem {
@@ -816,6 +867,23 @@ export function ExcelImportDialog({
         (pId ? existingMaps.byProfileId.get(pId) : null) ||
         (nid ? existingMaps.byNationalId.get(nid) : null);
 
+      // Check 3: Wrong format (phone, ID, email, code, names). Only fields that
+      // differ from the saved record are checked, like the server does, so old
+      // data that is re-imported unchanged still goes through.
+      const formatError = importRowFormatError(profile, existing, ar);
+      if (formatError) {
+        return {
+          index,
+          raw,
+          profile,
+          action: "skip",
+          statusReason: ar
+            ? `${formatError} (لن ينزل)`
+            : `${formatError} (skipped)`,
+          diffs: [],
+        };
+      }
+
       if (existing) {
         // Employee exists in database -> Compare fields for updates
         const diffs: ProfileFieldDiff[] = [];
@@ -1286,9 +1354,7 @@ export function ExcelImportDialog({
       `skipped_duplicates_${new Date().toISOString().split("T")[0]}.xlsx`,
     );
     toast.success(
-      ar
-        ? "تم تنزيل تقرير السجلات المكررة بنجاح"
-        : "Downloaded duplicates report",
+      ar ? "تم تنزيل تقرير الصفوف المستبعدة" : "Downloaded skipped rows report",
     );
   };
 
@@ -1781,7 +1847,7 @@ export function ExcelImportDialog({
                 <span className="font-bold text-amber-700 dark:text-amber-400 font-mono">
                   {skipRows.length}
                 </span>{" "}
-                {ar ? "مكرر مستبعد" : "duplicates skipped"}
+                {ar ? "مستبعد" : "skipped"}
               </div>
             </div>
 
@@ -1809,8 +1875,8 @@ export function ExcelImportDialog({
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   {ar
-                    ? `تم إضافة ${importResult.created} موظف جديد، وتحديث بيانات ${importResult.updated} موظف، واستبعاد ${importResult.skipped} سجل مكرر ومطابق لمنع تكرار البيانات.`
-                    : `Created ${importResult.created} profiles, updated ${importResult.updated} profiles, and skipped ${importResult.skipped} duplicates.`}
+                    ? `تم إضافة ${importResult.created} موظف جديد، وتحديث بيانات ${importResult.updated} موظف، واستبعاد ${importResult.skipped} سجل (مكرر أو بياناته غلط، والسبب في الجدول تحت).`
+                    : `Created ${importResult.created} profiles, updated ${importResult.updated} profiles, and skipped ${importResult.skipped} rows (duplicates or wrong data, reasons below).`}
                 </p>
               </div>
             </div>
@@ -1852,7 +1918,7 @@ export function ExcelImportDialog({
                   className={`text-xs font-medium mb-1 flex items-center gap-1.5 ${importResult.skipped > 0 ? "text-amber-800 dark:text-amber-400" : "text-muted-foreground"}`}
                 >
                   <AlertTriangle className="w-4 h-4" />
-                  {ar ? "مكررات تم تخطيها" : "Duplicates Skipped"}
+                  {ar ? "صفوف تم تخطيها" : "Rows Skipped"}
                 </div>
                 <div
                   className={`text-3xl font-bold font-mono ${importResult.skipped > 0 ? "text-amber-800 dark:text-amber-400" : "text-muted-foreground"}`}
@@ -1860,9 +1926,7 @@ export function ExcelImportDialog({
                   {importResult.skipped}
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
-                  {ar
-                    ? "لم تنزل لمنع تكرار البيانات"
-                    : "Not added to prevent duplicates"}
+                  {ar ? "مكررة أو بياناتها غلط" : "Duplicates or wrong data"}
                 </div>
               </div>
             </div>
@@ -1877,8 +1941,8 @@ export function ExcelImportDialog({
                     className={`text-xs font-bold pb-1 transition-colors ${resultTab === "skipped" ? "text-primary border-b-2 border-primary" : "text-muted-foreground hover:text-foreground"}`}
                   >
                     {ar
-                      ? `المكررات المستبعدة (${importResult.skippedItems.length})`
-                      : `Skipped Duplicates (${importResult.skippedItems.length})`}
+                      ? `الصفوف المستبعدة (${importResult.skippedItems.length})`
+                      : `Skipped Rows (${importResult.skippedItems.length})`}
                   </button>
                   <button
                     type="button"

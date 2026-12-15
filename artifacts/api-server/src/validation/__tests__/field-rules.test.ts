@@ -190,3 +190,13 @@ describe("schemas", () => {
     ).toBe(false);
   });
 });
+
+describe("server name transliteration", () => {
+  it("folds accented Latin letters into Arabic", async () => {
+    const { transliterateNameToken } =
+      await import("../../lib/bilingual-translator.js");
+    for (const name of ["José", "Müller", "Søren", "Łukasz"]) {
+      expect(transliterateNameToken(name, "ar")).not.toMatch(/[A-Za-zÀ-ɏ]/);
+    }
+  });
+});

@@ -588,11 +588,31 @@ export function hasEnglishCharacters(text: string): boolean {
 }
 
 /**
+ * Turn accented Latin letters into plain ones (José -> jose, Müller -> muller)
+ * so the phonetic map below never leaves Latin letters in an Arabic name.
+ */
+function foldLatinAccents(word: string): string {
+  // Only touch accented Latin letters, so Arabic letters like أ stay as they are.
+  return word
+    .replace(/[\u00c0-\u024f]/g, (ch) =>
+      ch.normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
+    )
+    .replace(/\u00f8/g, "o")
+    .replace(/\u0142/g, "l")
+    .replace(/\u00df/g, "ss")
+    .replace(/\u00e6/g, "ae")
+    .replace(/\u0153/g, "oe")
+    .replace(/\u0111/g, "d")
+    .replace(/\u0131/g, "i")
+    .replace(/\u00fe/g, "th");
+}
+
+/**
  * Algorithmic Phonetic Transliteration Fallback: English -> Arabic
  */
 function phoneticEnToAr(word: string): string {
   if (!word) return "";
-  let w = word.toLowerCase().trim();
+  let w = foldLatinAccents(word.toLowerCase().trim());
 
   // Multi-character substitutions
   const multiSubs: [RegExp, string][] = [

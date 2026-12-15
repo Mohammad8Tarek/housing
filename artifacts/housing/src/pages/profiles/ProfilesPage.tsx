@@ -286,8 +286,8 @@ export function ProfilesPage() {
         const toastFn = data.success > 0 ? toast.success : toast.error;
         toastFn(
           ar
-            ? `تم استيراد ${data.success} ملف شخصي بنجاح${data.skipped > 0 ? ` (تم تخطي ${data.skipped} مكرر)` : ""}`
-            : `Imported ${data.success} profiles${data.skipped > 0 ? ` (${data.skipped} duplicates skipped)` : ""}`,
+            ? `تم استيراد ${data.success} ملف شخصي بنجاح${data.skipped > 0 ? ` (تم تخطي ${data.skipped} صف مكرر أو بياناته غلط)` : ""}`
+            : `Imported ${data.success} profiles${data.skipped > 0 ? ` (${data.skipped} duplicate or invalid rows skipped)` : ""}`,
         );
         return;
       }
