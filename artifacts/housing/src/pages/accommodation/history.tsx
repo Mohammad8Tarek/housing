@@ -1,5 +1,8 @@
 ﻿import { useState, useEffect } from "react";
-import { stayMovementLabel } from "@workspace/report-rows/stay-movement";
+import {
+  stayMovementLabel,
+  stayReasons,
+} from "@workspace/report-rows/stay-movement";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useListProfiles,
@@ -121,6 +124,12 @@ function ProfileMini({
       </div>
     </div>
   );
+}
+
+/** The reasons on one stay (policy, move, check-out), as the server sends them. */
+function historyReason(a: any, ar: boolean): string {
+  const fromServer = ar ? a?.reasonText : a?.reasonTextEn;
+  return String(fromServer ?? "").trim() || stayReasons(a, ar);
 }
 
 export default function HistoryPage() {
@@ -382,6 +391,7 @@ export default function HistoryPage() {
         "Check-in": formatDate(a.checkInDate, ""),
         "Check-out": formatDate(checkOutDate, ""),
         Days: daysStayed ?? "",
+        Reason: historyReason(a, ar),
         Notes: a.notes ?? "",
         Status: formatStatus(a.status, ar, a),
       };
@@ -685,6 +695,7 @@ export default function HistoryPage() {
       defaultVisible: true,
     },
     { key: "days", label: "Days", labelAr: "المدة", defaultVisible: true },
+    { key: "reason", label: "Reason", labelAr: "السبب", defaultVisible: true },
     { key: "notes", label: "Notes", labelAr: "ملاحظات", defaultVisible: false },
     { key: "status", label: "Status", labelAr: "الحالة", defaultVisible: true },
   ];
@@ -891,6 +902,11 @@ export default function HistoryPage() {
                     {ar ? "المدة" : "Days"}
                   </TableHead>
                 )}
+                {isHistVisible("reason") && (
+                  <TableHead className="font-semibold">
+                    {ar ? "السبب" : "Reason"}
+                  </TableHead>
+                )}
                 {isHistVisible("notes") && (
                   <TableHead className="font-semibold">
                     {ar ? "ملاحظات" : "Notes"}
@@ -1043,6 +1059,14 @@ export default function HistoryPage() {
                         ) : (
                           "—"
                         )}
+                      </TableCell>
+                    )}
+                    {isHistVisible("reason") && (
+                      <TableCell
+                        className="text-sm max-w-[220px] whitespace-normal break-words"
+                        title={historyReason(a, ar) || undefined}
+                      >
+                        {historyReason(a, ar) || "—"}
                       </TableCell>
                     )}
                     {isHistVisible("notes") && (

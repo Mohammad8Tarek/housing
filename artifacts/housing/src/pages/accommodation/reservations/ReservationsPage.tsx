@@ -882,13 +882,16 @@ export default function ReservationsPage() {
     if (
       bookingType === "direct" &&
       personMode === "existing" &&
-      selectedProfile?.accommodationRoom &&
-      !isCrossProperty
+      selectedProfile?.accommodationRoom
     ) {
       toast.error(
-        ar
-          ? `الموظف (${selectedProfile.firstName} ${selectedProfile.lastName}) مقيم بالفعل بالسكن في غرفة #${selectedProfile.accommodationRoom}. لا يمكن تسكينه مرتين؛ استخدم خيار (نقل الغرفة) لنقله.`
-          : `Employee is already residing in Room #${selectedProfile.accommodationRoom}. Use Room Move instead.`,
+        isCrossProperty
+          ? ar
+            ? `الموظف ساكن حالياً في ${selectedProfile.propertyName || "فندق تاني"}، غرفة ${selectedProfile.accommodationRoom}. اعمله خروج من هناك الأول وبعدين سكنه هنا.`
+            : `This employee is housed in ${selectedProfile.propertyName || "another hotel"}, room ${selectedProfile.accommodationRoom}. Check them out there first, then assign them here.`
+          : ar
+            ? `الموظف (${selectedProfile.firstName} ${selectedProfile.lastName}) مقيم بالفعل بالسكن في غرفة #${selectedProfile.accommodationRoom}. لا يمكن تسكينه مرتين؛ استخدم خيار (نقل الغرفة) لنقله.`
+            : `Employee is already residing in Room #${selectedProfile.accommodationRoom}. Use Room Move instead.`,
       );
       return;
     }
