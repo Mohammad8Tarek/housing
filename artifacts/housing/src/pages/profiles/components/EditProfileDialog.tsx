@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
+import { DocumentExpiryFields } from "./DocumentExpiryFields";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -160,6 +161,8 @@ export function EditProfileDialog({
     email: profile.email ?? "",
     emergencyContact: profile.emergencyContact ?? "",
     contractEndDate: profile.contractEndDate ?? "",
+    idExpiryDate: toIsoDay(profile.idExpiryDate) || "",
+    passportExpiryDate: toIsoDay(profile.passportExpiryDate) || "",
     openContract: profile.openContract ?? false,
     idDocuments: profile.idDocuments || [],
   });
@@ -1026,6 +1029,13 @@ export function EditProfileDialog({
                   )}
                 </FormRow>
               </div>
+
+              <DocumentExpiryFields
+                ar={ar}
+                idExpiryDate={form.idExpiryDate}
+                passportExpiryDate={form.passportExpiryDate}
+                onChange={(key, iso) => set(key, iso)}
+              />
 
               {/* Bilingual Name Inputs with Realtime Auto-Translation */}
               <div

@@ -16,6 +16,16 @@ import {
   absentResidentsCountSql,
   normalizeAbsenceDays,
 } from "../lib/gate-absence.js";
+import {
+  DOCUMENT_ALERT_DAYS_SETTING_SQL,
+  dueDocumentsCountSql,
+  dueDocumentsReportUrl,
+  normalizeDocumentAlertDays,
+} from "../lib/document-expiry.js";
+import {
+  isAllPropertiesRequest,
+  reportPropertyList,
+} from "../lib/report-property-list.js";
 
 const router: Router = Router();
 
@@ -33,6 +43,21 @@ router.get(
     const { propertyId } = req.query as Record<string, string>;
     const pid = propertyId ? parseInt(propertyId) : null;
     const authUser = (req as any).authUser;
+
+    // All Properties mode: only the document expiry alert, summed over every
+    // hotel the user may see profiles in (one hotel for a single-hotel user).
+    if (!pid && isAllPropertiesRequest(req)) {
+      try {
+        const notifications = can(authUser, "profiles", "view")
+          ? await allPropertiesDocumentAlert(req)
+          : [];
+        res.json({ count: notifications.length, notifications });
+      } catch (err) {
+        logger.error({ err }, "[notifications] all-properties failed");
+        res.json({ count: 0, notifications: [] });
+      }
+      return;
+    }
 
     if (!pid) {
       res.json({ count: 0, notifications: [] });
@@ -56,9 +81,6 @@ router.get(
       await withTenant(pid, async (tenantDb) => {
         const today = new Date().toISOString().split("T")[0];
         const threeDaysLater = new Date(Date.now() + 3 * 86400000)
-          .toISOString()
-          .split("T")[0];
-        const thirtyDaysLater = new Date(Date.now() + 30 * 86400000)
           .toISOString()
           .split("T")[0];
 
@@ -271,24 +293,12 @@ router.get(
           queryLabels.push("oosRooms");
         }
 
-        // 10. Profiles: Expiring contracts (within 30 days) — profiles.view required
+        // 10. Profiles: ID cards, passports and contracts of current
+        // residents that expired or expire within the property's
+        // document_expiry_alert_days (0 = off) — profiles.view required
         if (canViewProfiles) {
-          queries.push(
-            tenantDb
-              .execute(
-                sql`SELECT id, profile_id, first_name, last_name, contract_end_date 
-                  FROM profiles 
-                  WHERE status = 'ACTIVE' 
-                    AND contract_end_date IS NOT NULL 
-                    AND contract_end_date <> '' 
-                    AND contract_end_date <= ${thirtyDaysLater}
-                    AND contract_end_date >= ${today}
-                  ORDER BY contract_end_date ASC
-                  LIMIT 20`,
-              )
-              .catch(() => ({ rows: [] })),
-          );
-          queryLabels.push("expiringContracts");
+          queries.push(dueDocumentsForTenant(tenantDb));
+          queryLabels.push("dueDocuments");
         }
 
         // 11. Profiles: Active profiles with NO room assignment — profiles.view or accommodation.view required
@@ -622,24 +632,10 @@ router.get(
           });
         }
 
-        // Profiles: Expiring contracts
-        const expiringRows: any[] =
-          (byLabel.expiringContracts as any)?.rows ?? [];
-        if (expiringRows.length > 0) {
-          notifications.push({
-            id: `expiring-contracts-${expiringRows.length}`,
-            type: "EXPIRING_CONTRACT",
-            category: "profiles",
-            priority: "high",
-            title: `${expiringRows.length} Employee Contract(s) Expiring Soon`,
-            titleAr: `${expiringRows.length} عقد موظف ينتهي خلال 30 يوماً`,
-            description: `${expiringRows.length} employee contract(s) will expire soon. Please review.`,
-            descriptionAr: `يوجد ${expiringRows.length} موظف تشارف عقودهم على الانتهاء قريباً.`,
-            entityId: expiringRows[0].id,
-            entityType: "profile",
-            targetUrl: "/profiles",
-            createdAt: new Date().toISOString(),
-          });
+        // Profiles: expired / soon-expiring documents
+        const due = byLabel.dueDocuments as DueDocuments | undefined;
+        if (due && due.total > 0) {
+          notifications.push(dueDocumentsNotification(due, false));
         }
 
         // Profiles: Active with NO room assignment
@@ -757,5 +753,77 @@ router.get(
     }
   },
 );
+
+type DueDocuments = {
+  days: number;
+  total: number;
+  expired: number;
+  people: number;
+};
+
+/** Due-document counts for the tenant the query runs in. */
+async function dueDocumentsForTenant(tenantDb: any): Promise<DueDocuments> {
+  try {
+    const setting: any = await tenantDb.execute(
+      sql.raw(DOCUMENT_ALERT_DAYS_SETTING_SQL),
+    );
+    const days = normalizeDocumentAlertDays(setting?.rows?.[0]?.days);
+    if (days <= 0) return { days, total: 0, expired: 0, people: 0 };
+    const res: any = await tenantDb.execute(
+      sql.raw(dueDocumentsCountSql(days)),
+    );
+    const r = res?.rows?.[0] ?? {};
+    return {
+      days,
+      total: Number(r.total ?? 0),
+      expired: Number(r.expired ?? 0),
+      people: Number(r.people ?? 0),
+    };
+  } catch {
+    return { days: 0, total: 0, expired: 0, people: 0 };
+  }
+}
+
+/** One bell entry for due documents (one hotel, or summed over hotels). */
+export function dueDocumentsNotification(
+  due: DueDocuments,
+  allProperties: boolean,
+) {
+  // Hotels can set different windows; the summed alert names the widest.
+  const soon = due.total - due.expired;
+  const where = allProperties ? " across your hotels" : "";
+  const whereAr = allProperties ? " في كل الفنادق" : "";
+  return {
+    id: `due-documents-${allProperties ? "all-" : ""}${due.total}-${due.expired}-${due.days}`,
+    type: "EXPIRING_DOCUMENTS",
+    category: "profiles",
+    priority: (due.expired > 0 ? "high" : "medium") as "high" | "medium",
+    title: `${due.total} Resident Document(s) Expired or Expiring Within ${due.days} Days${where}`,
+    titleAr: `${due.total} مستند لمقيمين منتهي أو ينتهي خلال ${due.days} يوم${whereAr}`,
+    description: `${due.expired} expired and ${soon} expiring soon (ID cards, passports and contracts) for ${due.people} resident(s).`,
+    descriptionAr: `${due.expired} منتهي و${soon} ينتهي قريباً (بطاقات وجوازات سفر وعقود) لعدد ${due.people} مقيم.`,
+    entityId: 0,
+    entityType: "profile",
+    targetUrl: dueDocumentsReportUrl(due.days, allProperties),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+/** The due-documents alert summed over every hotel the user may see. */
+async function allPropertiesDocumentAlert(req: any) {
+  const props = await reportPropertyList(req, "profiles", "view");
+  const sum: DueDocuments = { days: 0, total: 0, expired: 0, people: 0 };
+  for (const p of props) {
+    const d = await withTenant(p.id, (tenantDb) =>
+      dueDocumentsForTenant(tenantDb),
+    ).catch(() => null);
+    if (!d || d.days <= 0) continue;
+    sum.days = Math.max(sum.days, d.days);
+    sum.total += d.total;
+    sum.expired += d.expired;
+    sum.people += d.people;
+  }
+  return sum.total > 0 ? [dueDocumentsNotification(sum, true)] : [];
+}
 
 export default router;

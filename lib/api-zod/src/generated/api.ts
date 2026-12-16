@@ -533,6 +533,8 @@ export const CreateProfileBody = zod.object({
   employmentType: zod.string().optional(),
   companyName: zod.string().optional(),
   contractEndDate: zod.string().nullish(),
+  idExpiryDate: zod.string().nullish(),
+  passportExpiryDate: zod.string().nullish(),
   idImage: zod.string().nullish(),
   idDocuments: zod
     .array(
@@ -574,6 +576,8 @@ export const GetProfileResponse = zod
     employmentType: zod.string().nullish(),
     companyName: zod.string().nullish(),
     contractEndDate: zod.string().nullish(),
+    idExpiryDate: zod.string().nullish(),
+    passportExpiryDate: zod.string().nullish(),
     idImage: zod.string().nullish(),
     vacationStartDate: zod.string().nullish(),
     vacationEndDate: zod.string().nullish(),
@@ -616,6 +620,8 @@ export const UpdateProfileBody = zod
     employmentType: zod.string().optional(),
     companyName: zod.string().optional(),
     contractEndDate: zod.string().nullish(),
+    idExpiryDate: zod.string().nullish(),
+    passportExpiryDate: zod.string().nullish(),
     vacationStartDate: zod.string().nullish(),
     vacationEndDate: zod.string().nullish(),
     vacationNotes: zod.string().nullish(),

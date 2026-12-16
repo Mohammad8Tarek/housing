@@ -29,6 +29,7 @@ import {
   Globe2,
   CalendarClock,
   History,
+  FileWarning,
 } from "lucide-react";
 import { Tab, TabConfig } from "./types";
 
@@ -134,6 +135,12 @@ export const TABS: TabConfig[] = [
     label: "Contract Expirations",
     labelAr: "انتهاء العقود",
     icon: <Clock className="w-4 h-4 text-amber-500" />,
+  },
+  {
+    id: "expiring_documents",
+    label: "Expiring Documents",
+    labelAr: "انتهاء المستندات",
+    icon: <FileWarning className="w-4 h-4 text-rose-500" />,
   },
   {
     id: "hostings",
@@ -324,6 +331,7 @@ export const REPORT_GROUPS: ReportGroup[] = [
     tabs: [
       "profiles",
       "expiring_contracts",
+      "expiring_documents",
       "vacations",
       "hostings",
       "birthdays",

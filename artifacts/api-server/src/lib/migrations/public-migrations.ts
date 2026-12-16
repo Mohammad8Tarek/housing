@@ -916,6 +916,14 @@ export const MIGRATIONS: Migration[] = [
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS open_contract BOOLEAN NOT NULL DEFAULT FALSE",
   },
   {
+    name: "public.profiles.id_expiry_date",
+    q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_expiry_date TEXT",
+  },
+  {
+    name: "public.profiles.passport_expiry_date",
+    q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS passport_expiry_date TEXT",
+  },
+  {
     name: "public.profiles.id_documents",
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_documents JSONB DEFAULT '[]'::jsonb",
   },

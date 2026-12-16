@@ -174,6 +174,11 @@ export const settingsTable = pgTable("settings", {
   // Days without any gate scan before an active resident is listed as
   // "no gate activity" (bed probably empty). 0 turns the check off.
   absenceAlertDays: integer("absence_alert_days").notNull().default(7),
+  // Days before an ID card, passport or contract runs out that housing staff
+  // are alerted (bell, report, nightly email). 0 turns the alert off.
+  documentExpiryAlertDays: integer("document_expiry_alert_days")
+    .notNull()
+    .default(30),
   housingRulesText: text("housing_rules_text").default(""),
   familyVisitPolicyText: text("family_visit_policy_text").default(""),
   housingPolicyText: text("housing_policy_text").default(""),

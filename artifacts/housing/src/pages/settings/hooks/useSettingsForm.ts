@@ -156,6 +156,7 @@ export const settingsSchema = z.object({
   // Days with no gate scan before a resident shows on the "no gate
   // activity" list and alert. 0 turns the check off.
   absenceAlertDays: z.coerce.number().int().min(0).max(90).default(7),
+  documentExpiryAlertDays: z.coerce.number().int().min(0).max(180).default(30),
   housingRulesText: z.string().default(""),
   familyVisitPolicyText: z.string().default(""),
   housingPolicyText: z.string().default(""),
@@ -322,6 +323,7 @@ export function useSettingsForm() {
       curfewEnabled: false,
       curfewTime: "23:00",
       absenceAlertDays: 7,
+      documentExpiryAlertDays: 30,
       housingRulesText: "",
       familyVisitPolicyText: "",
       housingPolicyText: "",

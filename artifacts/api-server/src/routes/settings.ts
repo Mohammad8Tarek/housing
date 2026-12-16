@@ -176,6 +176,7 @@ router.patch(
         "curfewEnabled",
         "curfewTime",
         "absenceAlertDays",
+        "documentExpiryAlertDays",
         "housingRulesText",
         "familyVisitPolicyText",
         "housingPolicyText",

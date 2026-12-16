@@ -106,6 +106,28 @@ export function renderRulesTab(s: PoliciesSectionState) {
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="documentExpiryAlertDays"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-xs font-semibold">
+                    {ar
+                      ? "التنبيه قبل انتهاء المستندات بـ (يوم)"
+                      : "Warn before documents expire (days)"}
+                  </FormLabel>
+                  <FormControl>
+                    <Input type="number" min={0} max={180} {...field} />
+                  </FormControl>
+                  <FormDescription className="text-[11px]">
+                    {ar
+                      ? "البطاقة والباسبور وعقد العمل للمقيمين: يظهر تنبيه في الجرس وفي التقرير الليلي قبل انتهائها بالمدة دي، ومعاها المنتهي فعلاً. القيمة 0 توقف التنبيه."
+                      : "Residents' ID card, passport and work contract: an alert shows in the bell and the nightly report this many days before they expire, along with any already expired. 0 turns it off."}
+                  </FormDescription>
+                </FormItem>
+              )}
+            />
           </div>
 
           <FormField

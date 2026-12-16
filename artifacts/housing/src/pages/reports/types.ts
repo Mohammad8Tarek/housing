@@ -13,6 +13,7 @@ export type Tab =
   | "housing"
   | "profiles"
   | "expiring_contracts"
+  | "expiring_documents"
   | "reservations"
   | "hostings"
   | "maintenance"

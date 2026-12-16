@@ -22,6 +22,7 @@ export const SERVER_ROW_TABS = new Set([
   "department_occupancy",
   "profiles",
   "expiring_contracts",
+  "expiring_documents",
   "hostings",
   "vacations",
   "birthdays",

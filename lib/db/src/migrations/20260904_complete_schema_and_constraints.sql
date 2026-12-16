@@ -1312,6 +1312,8 @@ BEGIN
       "company_name" TEXT,
       "contract_end_date" TEXT,
       "open_contract" BOOLEAN NOT NULL DEFAULT FALSE,
+      "id_expiry_date" TEXT,
+      "passport_expiry_date" TEXT,
       "id_documents" JSONB DEFAULT '[]'::jsonb,
       "previous_profile_id" TEXT DEFAULT ''::text
     );
@@ -1352,6 +1354,8 @@ BEGIN
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "company_name" TEXT;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "contract_end_date" TEXT;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "open_contract" BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "id_expiry_date" TEXT;
+    ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "passport_expiry_date" TEXT;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "id_documents" JSONB DEFAULT '[]'::jsonb;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "previous_profile_id" TEXT DEFAULT ''::text;
 
@@ -1901,6 +1905,8 @@ BEGIN
     ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "visit_require_national_id" BOOLEAN DEFAULT true;
     ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "curfew_enabled" BOOLEAN DEFAULT false;
     ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "curfew_time" TEXT DEFAULT '23:00';
+    ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "absence_alert_days" INTEGER NOT NULL DEFAULT 7;
+    ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "document_expiry_alert_days" INTEGER NOT NULL DEFAULT 30;
     ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "housing_rules_text" TEXT DEFAULT '';
     ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "family_visit_policy_text" TEXT DEFAULT '';
     ALTER TABLE "settings" ADD COLUMN IF NOT EXISTS "housing_policy_text" TEXT DEFAULT '';

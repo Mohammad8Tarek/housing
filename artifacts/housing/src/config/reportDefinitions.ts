@@ -590,6 +590,55 @@ export const CONTRACT_EXPIRATIONS_COLUMNS: ReportColumnDef[] = [
   },
 ];
 
+// 11b. RESIDENTS' EXPIRING DOCUMENTS (ID card, passport, contract)
+// Orientation: LANDSCAPE
+export const EXPIRING_DOCUMENTS_COLUMNS: ReportColumnDef[] = [
+  { key: "index", header: "#", headerAr: "#", type: "index" },
+  {
+    key: "profileCode",
+    header: "Staff ID",
+    headerAr: "كود الموظف",
+    type: "id",
+  },
+  {
+    key: "fullName",
+    header: "Full Name",
+    headerAr: "الاسم بالكامل",
+    type: "text",
+  },
+  {
+    key: "department",
+    header: "Department",
+    headerAr: "القسم",
+    type: "text-short",
+  },
+  {
+    key: "assignedRoom",
+    header: "Housing",
+    headerAr: "السكن",
+    type: "text-short",
+  },
+  {
+    key: "documentType",
+    header: "Document",
+    headerAr: "المستند",
+    type: "text-short",
+  },
+  {
+    key: "expiryDate",
+    header: "Expires",
+    headerAr: "تاريخ الانتهاء",
+    type: "date",
+  },
+  {
+    key: "daysRemaining",
+    header: "Days Left",
+    headerAr: "الأيام المتبقية",
+    type: "number",
+  },
+  { key: "expStatus", header: "Status", headerAr: "الحالة", type: "status" },
+];
+
 // 12. STAFF VACATIONS & HISTORICAL ARCHIVE
 // Orientation: LANDSCAPE — leave management
 export const STAFF_VACATIONS_COLUMNS: ReportColumnDef[] = [
@@ -1511,6 +1560,11 @@ export const SMART_REPORT_TABS: Record<
     columns: CONTRACT_EXPIRATIONS_COLUMNS,
     title: "Contract Expirations",
     titleAr: "انتهاء العقود",
+  },
+  expiring_documents: {
+    columns: EXPIRING_DOCUMENTS_COLUMNS,
+    title: "Residents' Expiring Documents",
+    titleAr: "انتهاء مستندات المقيمين",
   },
   reservations: {
     columns: RESERVATIONS_ARRIVALS_COLUMNS,

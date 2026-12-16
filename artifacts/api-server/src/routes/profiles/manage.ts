@@ -271,6 +271,8 @@ router.patch(
           "vacationNotes",
           "contractEndDate",
           "openContract",
+          "idExpiryDate",
+          "passportExpiryDate",
         ];
 
         const cleanProfileData: Record<string, any> = {};
@@ -292,6 +294,9 @@ router.patch(
         }
         if (cleanProfileData.contractEndDate === "")
           cleanProfileData.contractEndDate = null;
+        for (const k of ["idExpiryDate", "passportExpiryDate"]) {
+          if (cleanProfileData[k] === "") cleanProfileData[k] = null;
+        }
 
         // A vacation that ends before it starts is refused (only checked when
         // this edit sets one of the two dates).

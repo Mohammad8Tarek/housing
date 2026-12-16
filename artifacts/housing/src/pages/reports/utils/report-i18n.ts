@@ -92,6 +92,11 @@ export const REPORT_TAB_CONFIG: Record<
     showSignatures: false,
     orientation: "landscape",
   },
+  expiring_documents: {
+    showKpis: false,
+    showSignatures: false,
+    orientation: "landscape",
+  },
   reservations: {
     showKpis: false,
     showSignatures: false,
@@ -202,6 +207,7 @@ export const REPORT_OPERA_CODES: Record<string, string> = {
   housing: "room_inventory",
   profiles: "profile_dir",
   expiring_contracts: "contract_exp",
+  expiring_documents: "doc_exp",
   reservations: "res_manifest",
   hostings: "guest_hosting",
   maintenance: "mnt_tickets",

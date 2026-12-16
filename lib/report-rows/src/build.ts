@@ -51,6 +51,8 @@ export interface ReportFilters {
   dateTo: string;
   /** IANA zone for times shown in rows; the browser's own zone when omitted. */
   timeZone?: string;
+  /** YYYY-MM-DD that day counts start from (tests); today when omitted. */
+  today?: string;
 }
 
 export function buildReportMaps(

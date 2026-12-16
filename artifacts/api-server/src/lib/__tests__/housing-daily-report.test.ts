@@ -86,6 +86,77 @@ describe("housing daily report: no gate activity section", () => {
   });
 });
 
+const withDocuments: HousingDailyReport = {
+  ...base,
+  documents: {
+    days: 30,
+    total: 2,
+    expired: 1,
+    rows: [
+      {
+        name: "سارة",
+        nameEn: "Sara",
+        code: "E300",
+        room: "303",
+        building: "C",
+        kind: "passport",
+        expiryDate: "2026-12-03",
+        daysLeft: -10,
+      },
+      {
+        name: "كريم",
+        nameEn: "Karim",
+        code: "E400",
+        room: "—",
+        building: "",
+        kind: "id",
+        expiryDate: "2027-01-02",
+        daysLeft: 20,
+      },
+    ],
+  },
+};
+
+describe("housing daily report: expiring documents section", () => {
+  it("is left out when the alert is off or nothing is due", () => {
+    const html = renderHousingDailyHtml(base, "en");
+    expect(html).not.toContain("Documents due");
+    const none = renderHousingDailyHtml(
+      { ...base, documents: { days: 30, total: 0, expired: 0, rows: [] } },
+      "en",
+    );
+    expect(none).not.toContain("Documents expired or expiring");
+    expect(none).toContain("Documents due");
+  });
+
+  it("lists each document with its date and days (English)", () => {
+    const html = renderHousingDailyHtml(withDocuments, "en");
+    expect(html).toContain(
+      "Documents expired or expiring within 30 days (2, 1 expired)",
+    );
+    expect(html).toContain("03/12/2026 (expired 10 days ago)");
+    expect(html).toContain("02/01/2027 (20 days left)");
+    expect(html).toContain("Passport");
+  });
+
+  it("uses Arabic labels", () => {
+    const html = renderHousingDailyHtml(withDocuments, "ar");
+    expect(html).toContain(
+      "مستندات منتهية أو تنتهي خلال 30 يوم (2، منها 1 منتهي)",
+    );
+    expect(html).toContain("جواز السفر");
+    expect(html).toContain("باقي 20 يوم");
+  });
+
+  it("adds one CSV row per listed document", () => {
+    const csv = renderHousingDailyCsv(withDocuments, "en");
+    const lines = csv.split("\r\n").filter((l) => l.includes("Documents due"));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("Passport 2026-12-03");
+    expect(lines[1]).toContain("ID card 2027-01-02");
+  });
+});
+
 describe("housing daily report: room moves", () => {
   it("reads only this property's moves from the shared log", async () => {
     const { PgDialect } = await import("drizzle-orm/pg-core");

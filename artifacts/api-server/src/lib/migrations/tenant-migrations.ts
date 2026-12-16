@@ -838,6 +838,14 @@ export const TENANT_MIGRATIONS: Migration[] = [
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS open_contract BOOLEAN NOT NULL DEFAULT FALSE",
   },
   {
+    name: "profiles.id_expiry_date",
+    q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_expiry_date TEXT",
+  },
+  {
+    name: "profiles.passport_expiry_date",
+    q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS passport_expiry_date TEXT",
+  },
+  {
     name: "profiles.id_documents",
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_documents JSONB DEFAULT '[]'::jsonb",
   },
@@ -1619,5 +1627,15 @@ We wish you a safe trip and a pleasant stay! ✨';`,
     name: "tenant.settings.absence_alert_days",
     q: `ALTER TABLE settings ADD COLUMN IF NOT EXISTS absence_alert_days INTEGER NOT NULL DEFAULT 7;
         CREATE INDEX IF NOT EXISTS idx_tenant_gate_logs_profile_scanned ON gate_logs (profile_id, scanned_at);`,
+  },
+  {
+    // ID card / passport / contract expiry alerts (lib/document-expiry.ts):
+    // how many days ahead to warn (0 = off). The profile columns are added
+    // above (profiles.id_expiry_date, profiles.passport_expiry_date); repeated
+    // here so a tenant that already ran those names still gets them.
+    name: "tenant.settings.document_expiry_alert_days",
+    q: `ALTER TABLE settings ADD COLUMN IF NOT EXISTS document_expiry_alert_days INTEGER NOT NULL DEFAULT 30;
+        ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_expiry_date TEXT;
+        ALTER TABLE profiles ADD COLUMN IF NOT EXISTS passport_expiry_date TEXT;`,
   },
 ];

@@ -94,6 +94,22 @@ export function normalizeProfileDigits(body: Record<string, unknown>): void {
   normalizeDigitFields(body, ["profileId", "nationalId", "phone"]);
 }
 
+/** Empty (not recorded) or a real calendar date as YYYY-MM-DD. */
+export function isExpiryDateValue(v: unknown): boolean {
+  if (v === null || v === undefined || v === "") return true;
+  if (typeof v !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return (
+    d.getUTCFullYear() === +m[1] &&
+    d.getUTCMonth() === +m[2] - 1 &&
+    d.getUTCDate() === +m[3] &&
+    +m[1] >= 1900 &&
+    +m[1] <= 2200
+  );
+}
+
 /**
  * The first profile field that breaks its format rule. On edit, `previous`
  * is the stored row: unchanged fields are skipped so old records still save.
@@ -117,6 +133,18 @@ export function profileFieldIssue(
   if (changed("dateOfBirth")) {
     const dob = birthDateIssue(body.dateOfBirth);
     if (dob) return dob;
+  }
+  for (const [field, ar, en] of [
+    ["idExpiryDate", "تاريخ انتهاء البطاقة", "ID card expiry date"],
+    ["passportExpiryDate", "تاريخ انتهاء جواز السفر", "Passport expiry date"],
+  ] as const) {
+    if (changed(field) && !isExpiryDateValue(body[field])) {
+      return {
+        field,
+        ar: `${ar} لازم يكون تاريخ صحيح (يوم/شهر/سنة)`,
+        en: `${en} must be a valid date`,
+      };
+    }
   }
   if (changed("contractEndDate") || changed("hireDate")) {
     const hire =

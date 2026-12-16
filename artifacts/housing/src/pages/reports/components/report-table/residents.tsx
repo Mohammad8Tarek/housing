@@ -268,6 +268,78 @@ export function ExpiringContractsCells(c: ReportRowCtx) {
   );
 }
 
+export function ExpiringDocumentsHeader(c: ReportTableCtx) {
+  const { ar, H } = c;
+  return (
+    <>
+      {H("fullName", ar ? "الموظف" : "Employee")}
+      {H("department", ar ? "القسم والوظيفة" : "Dept & Title")}
+      {H("assignedRoom", ar ? "السكن الحالي" : "Current Housing")}
+      {H("documentType", ar ? "المستند" : "Document")}
+      {H("expiryIso", ar ? "تاريخ الانتهاء" : "Expiry Date")}
+      {H(
+        "daysRemaining",
+        ar ? "الأيام المتبقية" : "Days Remaining",
+        "text-center",
+      )}
+      {H("expStatus", ar ? "الحالة" : "Status")}
+    </>
+  );
+}
+
+export function ExpiringDocumentsCells(c: ReportRowCtx) {
+  const { ar, row } = c;
+  const days = Number(row.daysRemaining);
+  return (
+    <>
+      <TableCell>
+        <div>
+          <p className="font-bold text-sm text-foreground">{row.fullName}</p>
+          <p className="text-xs text-muted-foreground font-mono">
+            {row.profileCode}
+          </p>
+        </div>
+      </TableCell>
+      <TableCell>
+        <p className="text-xs font-medium">{row.department}</p>
+        <p className="text-[11px] text-muted-foreground">{row.jobTitle}</p>
+      </TableCell>
+      <TableCell className="text-xs font-medium">{row.assignedRoom}</TableCell>
+      <TableCell className="text-xs font-semibold">
+        {row.documentType}
+      </TableCell>
+      <TableCell>
+        <Badge
+          variant="outline"
+          className="bg-amber-50 text-amber-900 border-amber-400 font-mono font-bold text-xs"
+        >
+          {row.expiryDate}
+        </Badge>
+      </TableCell>
+      <TableCell className="text-center">
+        <span
+          className={`font-bold text-xs px-2 py-1 rounded-full ${
+            days < 0
+              ? "bg-rose-100 text-rose-800"
+              : row.expStatus === (ar ? "ساري" : "Valid")
+                ? "bg-emerald-100 text-emerald-800"
+                : "bg-amber-100 text-amber-800"
+          }`}
+        >
+          {days < 0
+            ? ar
+              ? `منتهي منذ ${Math.abs(days)} يوم`
+              : `Expired ${Math.abs(days)}d ago`
+            : ar
+              ? `متبقي ${days} يوم`
+              : `${days} days left`}
+        </span>
+      </TableCell>
+      <TableCell className="text-xs font-medium">{row.expStatus}</TableCell>
+    </>
+  );
+}
+
 export function ReservationsHeader(c: ReportTableCtx) {
   const { ar, H } = c;
   return (

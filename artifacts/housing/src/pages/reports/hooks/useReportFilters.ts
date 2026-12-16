@@ -9,12 +9,20 @@ function tabFromUrl(): Tab {
   return TABS.some((x) => x.id === t) ? (t as Tab) : "analytics";
 }
 
+/** A status filter named in the address (?status=...), e.g. from the bell. */
+function statusFromUrl(): string {
+  if (typeof window === "undefined") return "all";
+  const params = new URLSearchParams(window.location.search);
+  const s = params.get("status");
+  return params.get("tab") && s && /^[a-z0-9_]{1,40}$/i.test(s) ? s : "all";
+}
+
 export function useReportFilters() {
   const [activeTab, setActiveTab] = useState<Tab>(tabFromUrl);
   const [filterProperty, setFilterProperty] = useState<string>("all");
   const [filterBuilding, setFilterBuilding] = useState<string>("all");
   const [filterFloor, setFilterFloor] = useState<string>("all");
-  const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [filterStatus, setFilterStatus] = useState<string>(statusFromUrl);
   const [filterRoomType, setFilterRoomType] = useState<string>("all");
   const [filterEmploymentType, setFilterEmploymentType] =
     useState<string>("all");
