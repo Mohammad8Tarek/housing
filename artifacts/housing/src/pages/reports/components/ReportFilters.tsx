@@ -300,6 +300,37 @@ export function ReportFilters({
           },
           { value: "active", label: "Active", labelAr: "سارٍ" },
         ];
+      case "expiring_documents":
+        return [
+          { value: "expired", label: "Expired", labelAr: "منتهي" },
+          {
+            value: "due_30",
+            label: "Expired or due in 30 days",
+            labelAr: "منتهي أو ينتهي خلال 30 يوم",
+          },
+          {
+            value: "due_60",
+            label: "Expired or due in 60 days",
+            labelAr: "منتهي أو ينتهي خلال 60 يوم",
+          },
+          {
+            value: "due_90",
+            label: "Expired or due in 90 days",
+            labelAr: "منتهي أو ينتهي خلال 90 يوم",
+          },
+          { value: "valid", label: "Still valid", labelAr: "لسه ساري" },
+          // The bell links here with the property's own alert window.
+          ...(/^due_\d+$/.test(String(filterStatus)) &&
+          !["due_30", "due_60", "due_90"].includes(String(filterStatus))
+            ? [
+                {
+                  value: String(filterStatus),
+                  label: `Expired or due in ${String(filterStatus).slice(4)} days`,
+                  labelAr: `منتهي أو ينتهي خلال ${String(filterStatus).slice(4)} يوم`,
+                },
+              ]
+            : []),
+        ];
       case "hostings":
         return [
           { value: "pending", label: "Pending", labelAr: "قيد الانتظار" },
@@ -458,6 +489,7 @@ export function ReportFilters({
     "reservations",
     "hostings",
     "expiring_contracts",
+    "expiring_documents",
     "policy_exceptions",
     "vacations",
     "water_distribution",
@@ -469,6 +501,7 @@ export function ReportFilters({
     "assignments",
     "profiles",
     "expiring_contracts",
+    "expiring_documents",
     "vacations",
     "water_distribution",
     "department_occupancy",
@@ -477,11 +510,13 @@ export function ReportFilters({
     "assignments",
     "profiles",
     "expiring_contracts",
+    "expiring_documents",
     "vacations",
     "water_distribution",
     "department_occupancy",
   ].includes(activeTab);
   const showCategory =
+    activeTab === "expiring_documents" ||
     activeTab === "maintenance" ||
     activeTab === "equipment_inventory" ||
     activeTab === "policy_exceptions";
@@ -896,17 +931,21 @@ export function ReportFilters({
         {showCategory && (
           <div className="space-y-1">
             <Label className="text-[11px] font-bold text-muted-foreground">
-              {activeTab === "equipment_inventory"
+              {activeTab === "expiring_documents"
                 ? ar
-                  ? "تصنيف المعدات"
-                  : "Equipment Category"
-                : activeTab === "policy_exceptions"
+                  ? "نوع المستند"
+                  : "Document"
+                : activeTab === "equipment_inventory"
                   ? ar
-                    ? "نوع المخالفة / السياسة"
-                    : "Violation / Policy Type"
-                  : ar
-                    ? "فئة الصيانة"
-                    : "Category"}
+                    ? "تصنيف المعدات"
+                    : "Equipment Category"
+                  : activeTab === "policy_exceptions"
+                    ? ar
+                      ? "نوع المخالفة / السياسة"
+                      : "Violation / Policy Type"
+                    : ar
+                      ? "فئة الصيانة"
+                      : "Category"}
             </Label>
             <Select value={filterCategory} onValueChange={setFilterCategory}>
               <SelectTrigger className="h-9 text-xs">
@@ -936,7 +975,19 @@ export function ReportFilters({
                         ? "كل الفئات"
                         : "All Categories"}
                 </SelectItem>
-                {activeTab === "equipment_inventory" ? (
+                {activeTab === "expiring_documents" ? (
+                  <>
+                    <SelectItem value="id">
+                      {ar ? "البطاقة / الهوية" : "ID card"}
+                    </SelectItem>
+                    <SelectItem value="passport">
+                      {ar ? "جواز السفر" : "Passport"}
+                    </SelectItem>
+                    <SelectItem value="contract">
+                      {ar ? "عقد العمل" : "Contract"}
+                    </SelectItem>
+                  </>
+                ) : activeTab === "equipment_inventory" ? (
                   <>
                     <SelectItem value="appliances">
                       {ar

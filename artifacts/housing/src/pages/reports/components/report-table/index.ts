@@ -32,6 +32,8 @@ import {
   ProfilesCells,
   ExpiringContractsHeader,
   ExpiringContractsCells,
+  ExpiringDocumentsHeader,
+  ExpiringDocumentsCells,
   ReservationsHeader,
   ReservationsCells,
   HostingsHeader,
@@ -124,6 +126,10 @@ export const REPORT_TABLE_COLUMNS: Partial<
   expiring_contracts: {
     header: ExpiringContractsHeader,
     cells: ExpiringContractsCells,
+  },
+  expiring_documents: {
+    header: ExpiringDocumentsHeader,
+    cells: ExpiringDocumentsCells,
   },
   reservations: { header: ReservationsHeader, cells: ReservationsCells },
   hostings: { header: HostingsHeader, cells: HostingsCells },

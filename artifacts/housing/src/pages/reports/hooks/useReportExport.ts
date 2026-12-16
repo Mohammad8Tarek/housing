@@ -326,6 +326,19 @@ export function useReportExport({
           [ar ? "حالة العقد" : "Contract Status"]: c.expStatus,
         }));
 
+      case "expiring_documents":
+        return data.map((d: any) => ({
+          [ar ? "كود الموظف" : "Employee Code"]: d.profileCode,
+          [ar ? "اسم الموظف" : "Employee Name"]: d.fullName,
+          [ar ? "القسم" : "Department"]: d.department,
+          [ar ? "الوظيفة" : "Job Title"]: d.jobTitle,
+          [ar ? "السكن الحالي" : "Current Housing"]: d.assignedRoom,
+          [ar ? "المستند" : "Document"]: d.documentType,
+          [ar ? "تاريخ الانتهاء" : "Expiry Date"]: d.expiryDate,
+          [ar ? "الأيام المتبقية" : "Days Remaining"]: d.daysRemaining,
+          [ar ? "الحالة" : "Status"]: d.expStatus,
+        }));
+
       case "reservations":
         return data.map((r: any) => ({
           [ar ? "اسم الضيف" : "Guest Name"]: r.guestName,

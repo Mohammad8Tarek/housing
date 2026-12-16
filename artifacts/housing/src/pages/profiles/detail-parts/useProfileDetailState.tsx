@@ -928,6 +928,16 @@ export function buildProfileDetailView(
               : null,
     },
     {
+      icon: <Clock className="w-4 h-4 text-rose-500" />,
+      label: ar ? "تاريخ انتهاء البطاقة / الهوية" : "ID Card Expiry",
+      value: expiryText(emp.idExpiryDate, ar),
+    },
+    {
+      icon: <Clock className="w-4 h-4 text-rose-500" />,
+      label: ar ? "تاريخ انتهاء جواز السفر" : "Passport Expiry",
+      value: expiryText(emp.passportExpiryDate, ar),
+    },
+    {
       icon: <MapPin className="w-4 h-4" />,
       label: ar ? "العنوان" : "Address",
       value: emp.address,
@@ -947,3 +957,19 @@ export function buildProfileDetailView(
 }
 
 export type ProfileDetailView = ReturnType<typeof buildProfileDetailView>;
+
+/** "DD/MM/YYYY", plus "expired" or the days left when it is close. */
+function expiryText(date: unknown, ar: boolean): string | null {
+  const iso = String(date ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round(
+    (Date.parse(`${iso}T00:00:00Z`) - today) / 86_400_000,
+  );
+  const shown = formatDate(iso);
+  if (days < 0) return ar ? `${shown} (منتهي)` : `${shown} (expired)`;
+  if (days <= 90)
+    return ar ? `${shown} (باقي ${days} يوم)` : `${shown} (${days} days left)`;
+  return shown;
+}

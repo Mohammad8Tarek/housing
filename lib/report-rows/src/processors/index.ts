@@ -31,6 +31,7 @@ import {
   processWaterDistribution,
 } from "./services";
 import { processGateLogs, processPoliceReport } from "./security";
+import { processExpiringDocuments } from "./documents";
 import { processPolicyExceptions } from "./policy-exceptions";
 import {
   processCompanyRoster,
@@ -69,6 +70,7 @@ export const REPORT_PROCESSORS: Partial<
   housing_map: processHousingMap,
   profiles: processProfiles,
   expiring_contracts: processExpiringContracts,
+  expiring_documents: processExpiringDocuments,
   reservations: processReservations,
   hostings: processHostings,
   vacations: processVacations,

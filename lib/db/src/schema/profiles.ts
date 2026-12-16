@@ -49,6 +49,11 @@ export const profilesTable = pgTable(
     // Open-ended contract (عقد مفتوح): no fixed end date by design. When true,
     // contractEndDate is expected to be null and expiry alerts skip this profile.
     openContract: boolean("open_contract").notNull().default(false),
+    // Expiry of the ID card (or of the document whose number is in
+    // nationalId) and of the passport, YYYY-MM-DD. Empty/null when unknown.
+    // Housing staff are alerted before they run out (lib/document-expiry.ts).
+    idExpiryDate: text("id_expiry_date"),
+    passportExpiryDate: text("passport_expiry_date"),
     previousProfileId: text("previous_profile_id").default(""),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

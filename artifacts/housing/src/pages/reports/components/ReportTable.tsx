@@ -160,6 +160,7 @@ export function ReportTable({
     "water_distribution",
     "policy_exceptions",
     "expiring_contracts",
+    "expiring_documents",
   ].includes(activeTab);
 
   return (

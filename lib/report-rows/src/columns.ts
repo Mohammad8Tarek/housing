@@ -295,6 +295,24 @@ export const REPORT_COLUMNS: Record<string, ReportColumnDef[]> = {
     },
     { key: "expStatus", label: "Contract Status", labelAr: "حالة العقد" },
   ],
+  expiring_documents: [
+    {
+      key: "fullName",
+      label: "Employee & Code",
+      labelAr: "الموظف والكود",
+      fixed: true,
+    },
+    { key: "department", label: "Dept & Job Title", labelAr: "القسم والوظيفة" },
+    { key: "assignedRoom", label: "Current Housing", labelAr: "السكن الحالي" },
+    { key: "documentType", label: "Document", labelAr: "المستند" },
+    { key: "expiryDate", label: "Expiry Date", labelAr: "تاريخ الانتهاء" },
+    {
+      key: "daysRemaining",
+      label: "Days Remaining",
+      labelAr: "الأيام المتبقية",
+    },
+    { key: "expStatus", label: "Status", labelAr: "الحالة" },
+  ],
   reservations: [
     {
       key: "guestName",
@@ -810,6 +828,10 @@ export const REPORT_TITLES: Record<string, { ar: string; en: string }> = {
   expiring_contracts: {
     ar: "كشف العقود المنتهية والمشرفة على الانتهاء",
     en: "Expiring Contracts & Renewal Audit",
+  },
+  expiring_documents: {
+    ar: "كشف مستندات المقيمين المنتهية والمشرفة على الانتهاء",
+    en: "Residents' Expiring Documents (ID, Passport, Contract)",
   },
   reservations: {
     ar: "سجل الحجوزات والتسكين المستقبلي",

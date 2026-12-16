@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
+import { DocumentExpiryFields } from "./DocumentExpiryFields";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -967,6 +968,13 @@ export function ProfileDialog({
                   ) : null}
                 </FormRow>
               </div>
+
+              <DocumentExpiryFields
+                ar={ar}
+                idExpiryDate={form.idExpiryDate}
+                passportExpiryDate={form.passportExpiryDate}
+                onChange={(key, iso) => set(key, iso)}
+              />
 
               {/* Bilingual Name Inputs with Realtime Auto-Translation */}
               <div

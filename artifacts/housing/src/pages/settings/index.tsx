@@ -175,6 +175,8 @@ export default function Settings() {
         curfewEnabled: (settings as any).curfewEnabled ?? false,
         curfewTime: (settings as any).curfewTime ?? "23:00",
         absenceAlertDays: (settings as any).absenceAlertDays ?? 7,
+        documentExpiryAlertDays:
+          (settings as any).documentExpiryAlertDays ?? 30,
         housingRulesText: (settings as any).housingRulesText ?? "",
         familyVisitPolicyText: (settings as any).familyVisitPolicyText ?? "",
         housingPolicyText: (settings as any).housingPolicyText ?? "",

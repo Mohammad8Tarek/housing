@@ -147,7 +147,7 @@ function NotificationIcon({ type }: { type: string }) {
     return <Sparkles className="w-4 h-4 text-orange-500 flex-shrink-0" />;
   if (type === "OUT_OF_SERVICE_ROOMS")
     return <AlertCircle className="w-4 h-4 text-slate-500 flex-shrink-0" />;
-  if (type === "EXPIRING_CONTRACT")
+  if (type === "EXPIRING_CONTRACT" || type === "EXPIRING_DOCUMENTS")
     return <FileWarning className="w-4 h-4 text-rose-500 flex-shrink-0" />;
   if (type === "UNASSIGNED_PROFILES")
     return <Users className="w-4 h-4 text-amber-500 flex-shrink-0" />;
@@ -1000,14 +1000,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                       ? "/housing"
                                       : n.type === "EXPIRING_CONTRACT"
                                         ? "/profiles"
-                                        : n.type === "UNASSIGNED_PROFILES"
-                                          ? "/accommodation/in-house"
-                                          : n.type === "EXPIRED_KEYS"
-                                            ? "/housing"
-                                            : n.type === "UNREAD_PORTAL_CHAT" ||
-                                                n.type === "PENDING_EVALUATION"
-                                              ? "/portal"
-                                              : "/dashboard");
+                                        : n.type === "EXPIRING_DOCUMENTS"
+                                          ? "/reports?tab=expiring_documents"
+                                          : n.type === "UNASSIGNED_PROFILES"
+                                            ? "/accommodation/in-house"
+                                            : n.type === "EXPIRED_KEYS"
+                                              ? "/housing"
+                                              : n.type ===
+                                                    "UNREAD_PORTAL_CHAT" ||
+                                                  n.type ===
+                                                    "PENDING_EVALUATION"
+                                                ? "/portal"
+                                                : "/dashboard");
                       return (
                         <DropdownMenuItem
                           key={n.id}

@@ -4,8 +4,10 @@
 // the housing policy (same engine the screens use), flagging whether each
 // breach has an approved exception, and stays kept past their expected
 // check-out date, and residents with no gate scan for the number of days set
-// in policies (their bed may really be free). Sent as a bilingual HTML email
-// with a CSV attachment.
+// in policies (their bed may really be free), and residents' documents (ID
+// card, passport, work contract) that are expired or expire within the
+// window set in policies. Sent as a bilingual HTML email with a CSV
+// attachment.
 import cron from "node-cron";
 import { sql } from "drizzle-orm";
 import { db, propertiesTable, settingsTable, withTenant } from "@workspace/db";
@@ -33,9 +35,19 @@ import {
   daysSince,
   normalizeAbsenceDays,
 } from "./gate-absence.js";
+import {
+  DOCUMENT_LABELS,
+  daysUntil,
+  dueDocumentsCountSql,
+  dueDocumentsListSql,
+  normalizeDocumentAlertDays,
+  type DocumentKind,
+} from "./document-expiry.js";
 
 /** Most no-gate-activity rows listed in the email (the CSV gets the same). */
 const NO_GATE_EMAIL_ROWS = 50;
+/** Most expiring-document rows listed in the email (the CSV gets the same). */
+const DOCUMENT_EMAIL_ROWS = 50;
 
 export interface MovementRow {
   name: string;
@@ -69,6 +81,17 @@ export interface NoGateRow {
   direction: string | null; // 'IN' | 'OUT'
 }
 
+export interface DocumentRow {
+  name: string;
+  nameEn: string;
+  code: string;
+  room: string;
+  building: string;
+  kind: DocumentKind;
+  expiryDate: string; // YYYY-MM-DD
+  daysLeft: number; // negative once expired
+}
+
 export interface HousingDailyReport {
   propertyName: string;
   date: string; // YYYY-MM-DD (Cairo)
@@ -81,6 +104,16 @@ export interface HousingDailyReport {
    * when the check is off (0 days); `total` can exceed `rows.length`.
    */
   noGate?: { days: number; total: number; rows: NoGateRow[] };
+  /**
+   * Residents' documents expired or expiring within `days` (policies
+   * setting). Absent when the alert is off (0 days).
+   */
+  documents?: {
+    days: number;
+    total: number;
+    expired: number;
+    rows: DocumentRow[];
+  };
   summary: {
     checkIns: number;
     transfers: number;
@@ -239,7 +272,56 @@ export async function buildHousingDailyReport(
       }
     }
 
-    return { checkIns, transfers, checkOuts, active, settings, noGate };
+    // Documents running out: ID cards, passports and contracts of current
+    // residents that are expired or expire within the policies window.
+    const docDays = normalizeDocumentAlertDays(
+      settings?.documentExpiryAlertDays,
+    );
+    let documents: {
+      days: number;
+      total: number;
+      expired: number;
+      list: any[];
+    } | null = null;
+    if (docDays > 0) {
+      try {
+        const [count] = rows(
+          await tenantDb.execute(sql.raw(dueDocumentsCountSql(docDays, date))),
+        );
+        const total = Number(count?.total ?? 0);
+        const list = total
+          ? rows(
+              await tenantDb.execute(
+                sql.raw(
+                  dueDocumentsListSql(docDays, date, DOCUMENT_EMAIL_ROWS),
+                ),
+              ),
+            )
+          : [];
+        documents = {
+          days: docDays,
+          total,
+          expired: Number(count?.expired ?? 0),
+          list,
+        };
+      } catch (err) {
+        // The rest of the report still goes out if this section fails.
+        logger.warn(
+          { err, propertyId },
+          "housing report: documents section failed",
+        );
+      }
+    }
+
+    return {
+      checkIns,
+      transfers,
+      checkOuts,
+      active,
+      settings,
+      noGate,
+      documents,
+    };
   });
 
   // Shared shapes for the policy engine (built once).
@@ -397,6 +479,30 @@ export async function buildHousingDailyReport(
           },
         }
       : {}),
+    ...(data.documents
+      ? {
+          documents: {
+            days: data.documents.days,
+            total: data.documents.total,
+            expired: data.documents.expired,
+            rows: data.documents.list.map(
+              (r: any): DocumentRow => ({
+                name: fullName(
+                  `${r.first_name_ar ?? ""} ${r.last_name_ar ?? ""}`.trim(),
+                  `${r.first_name ?? ""} ${r.last_name ?? ""}`,
+                ),
+                nameEn: fullName(`${r.first_name ?? ""} ${r.last_name ?? ""}`),
+                code: r.code ?? "",
+                room: r.room_number ?? "—",
+                building: r.building_name ?? "",
+                kind: r.kind as DocumentKind,
+                expiryDate: String(r.expiry_date ?? "").slice(0, 10),
+                daysLeft: daysUntil(String(r.expiry_date ?? ""), date),
+              }),
+            ),
+          },
+        }
+      : {}),
     summary: {
       checkIns: data.checkIns.length,
       transfers: data.transfers.length,
@@ -460,6 +566,9 @@ const HSG_T = {
     ar: "لم يمر منذ التسكين",
     en: "Not since check-in",
   },
+  documentsDue: { ar: "مستندات تنتهي", en: "Documents due" },
+  document: { ar: "المستند", en: "Document" },
+  expiresOn: { ar: "تاريخ الانتهاء", en: "Expires" },
   dirIn: { ar: "دخول", en: "in" },
   dirOut: { ar: "خروج", en: "out" },
   approved: { ar: "معتمد", en: "Approved" },
@@ -568,6 +677,41 @@ export function renderHousingDailyHtml(
       )}</p>`
     : "";
 
+  const docs = r.documents;
+  const docWhen = (x: DocumentRow) => {
+    const [yy, mm, dd] = x.expiryDate.split("-");
+    const on = `${dd}/${mm}/${yy}`;
+    if (x.daysLeft < 0)
+      return ar
+        ? `${on} (منتهي منذ ${-x.daysLeft} يوم)`
+        : `${on} (expired ${-x.daysLeft} days ago)`;
+    return ar
+      ? `${on} (باقي ${x.daysLeft} يوم)`
+      : `${on} (${x.daysLeft} days left)`;
+  };
+  const documentsSection =
+    docs && docs.total > 0
+      ? `<h3 style="font-size:14px;margin:18px 0 6px">🪪 ${esc(
+          ar
+            ? `مستندات منتهية أو تنتهي خلال ${docs.days} يوم (${docs.total}، منها ${docs.expired} منتهي)`
+            : `Documents expired or expiring within ${docs.days} days (${docs.total}, ${docs.expired} expired)`,
+        )}</h3>
+      <table style="border-collapse:collapse;font-size:12px;width:100%;margin-bottom:4px">
+        <tr>${th(tl("name"))}${th(tl("code"))}${th(tl("room"))}${th(tl("building"))}${th(tl("document"))}${th(tl("expiresOn"))}</tr>
+        ${docs.rows
+          .map(
+            (x) =>
+              `<tr style="${x.daysLeft < 0 ? "background:#fef2f2" : ""}">${td(ar ? x.name : x.nameEn)}${td(x.code)}${td(x.room)}${td(x.building)}${td(DOCUMENT_LABELS[x.kind]?.[lang] ?? x.kind)}${td(docWhen(x))}</tr>`,
+          )
+          .join("")}
+      </table>
+      <p style="font-size:11px;color:#6b7280;margin:0 0 8px">${esc(
+        ar
+          ? `يُرجى متابعة التجديد مع الموظفين.${docs.total > docs.rows.length ? ` يظهر أول ${docs.rows.length} فقط، والقائمة كاملة في التقارير ← انتهاء المستندات.` : ""}`
+          : `Please follow up renewals with the staff.${docs.total > docs.rows.length ? ` Showing the first ${docs.rows.length}; the full list is in Reports → Expiring Documents.` : ""}`,
+      )}</p>`
+      : "";
+
   return `<!doctype html><html dir="${dir}"><body style="margin:0;background:#f3f4f6;font-family:Tahoma,Arial,sans-serif;color:#111827;direction:${dir}">
   <div style="max-width:1100px;margin:0 auto;padding:20px">
     <div style="background:#0F2A44;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0">
@@ -583,6 +727,7 @@ export function renderHousingDailyHtml(
         ${card("violations", r.summary.violations, r.summary.violations ? "#dc2626" : "#059669")}
         ${card("notApproved", r.summary.unapprovedViolations, r.summary.unapprovedViolations ? "#dc2626" : "#059669")}
         ${ng ? card("noGate", ng.total, ng.total ? "#ea580c" : "#059669") : ""}
+        ${docs ? card("documentsDue", docs.total, docs.expired ? "#dc2626" : docs.total ? "#ea580c" : "#059669") : ""}
       </tr></table>
 
       <h3 style="font-size:14px;margin:18px 0 6px">🟢 ${tl("checkedInToday")}</h3>
@@ -600,6 +745,7 @@ export function renderHousingDailyHtml(
         ${violRows}
       </table>
       ${noGateSection}
+      ${documentsSection}
       <p style="font-size:11px;color:#9ca3af;margin-top:16px">${tl("footer")}</p>
     </div>
   </div></body></html>`;
@@ -627,6 +773,7 @@ export function renderHousingDailyCsv(
     notApproved: ar ? "بدون اعتماد" : "NOT APPROVED",
     byWord: ar ? "بواسطة" : "by",
     noGate: HSG_T.noGate[lang],
+    document: HSG_T.documentsDue[lang],
   };
   const header = [
     C.type,
@@ -637,7 +784,7 @@ export function renderHousingDailyCsv(
     C.detail,
     C.byApproval,
   ];
-  const nm = (x: MovementRow | ViolationRow | NoGateRow) =>
+  const nm = (x: MovementRow | ViolationRow | NoGateRow | DocumentRow) =>
     ar ? x.name : x.nameEn;
   const lines: string[] = [];
   for (const x of r.checkIns)
@@ -685,6 +832,20 @@ export function renderHousingDailyCsv(
         x.lastScanAt
           ? `${x.lastScanAt.slice(0, 10)}${x.direction ? ` ${x.direction}` : ""}`
           : HSG_T.neverScanned[lang],
+        "",
+      ]
+        .map(cell)
+        .join(","),
+    );
+  for (const x of r.documents?.rows ?? [])
+    lines.push(
+      [
+        C.document,
+        nm(x),
+        x.code,
+        x.room,
+        x.building,
+        `${DOCUMENT_LABELS[x.kind]?.[lang] ?? x.kind} ${x.expiryDate}`,
         "",
       ]
         .map(cell)

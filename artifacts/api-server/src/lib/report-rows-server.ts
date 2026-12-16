@@ -44,6 +44,7 @@ export const REPORT_SOURCES: Record<
   department_occupancy: [...BASE, "assignments", "profiles"],
   profiles: [...BASE, "profiles", "assignments"],
   expiring_contracts: [...BASE, "profiles", "assignments"],
+  expiring_documents: [...BASE, "profiles", "assignments", "settings"],
   hostings: [...BASE, "hostings", "profiles"],
   vacations: [...BASE, "vacations", "profiles"],
   birthdays: [...BASE, "profiles", "assignments"],

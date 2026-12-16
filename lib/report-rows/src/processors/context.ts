@@ -20,6 +20,8 @@ export interface ReportProcessorContext {
   dateFrom: any;
   dateTo: any;
   timeZone?: string;
+  /** YYYY-MM-DD to count days from (tests); defaults to today. */
+  today?: string;
   buildings: any;
   floors: any;
   rooms: any;
