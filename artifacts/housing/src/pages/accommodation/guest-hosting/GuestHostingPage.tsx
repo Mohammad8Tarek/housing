@@ -26,6 +26,7 @@ import { useGuestHostingState } from "./parts/useGuestHostingState";
 import { renderHostingBulkBar } from "./parts/HostingBulkBar";
 import { renderHostingsTable } from "./parts/HostingsTable";
 import { renderEditHostingDialog } from "./parts/EditHostingDialog";
+import { renderExtendHostingDialog } from "./parts/ExtendHostingDialog";
 import { renderIssueAccessCardsDialog } from "./parts/IssueAccessCardsDialog";
 import { resolveApiUrl } from "@/lib/api-origin";
 
@@ -127,6 +128,9 @@ export default function GuestHosting() {
 
       {/* Edit Hosting Dialog */}
       {renderEditHostingDialog(s)}
+
+      {/* Extend Hosting Dialog */}
+      {renderExtendHostingDialog(s)}
 
       {/* Guest Companions Detail Modal */}
       {companionsDetailHostingId &&

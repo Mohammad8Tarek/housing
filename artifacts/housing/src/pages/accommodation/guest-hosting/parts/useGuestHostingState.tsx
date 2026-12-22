@@ -56,6 +56,7 @@ export function useGuestHostingState() {
     open: boolean;
     hosting: any | null;
   }>({ open: false, hosting: null });
+  const [extendHosting, setExtendHosting] = useState<any | null>(null);
   const [editForm, setEditForm] = useState({
     expectedFrom: "",
     expectedTo: "",
@@ -1082,6 +1083,8 @@ export function useGuestHostingState() {
     setProfileEmpId,
     editDialog,
     setEditDialog,
+    extendHosting,
+    setExtendHosting,
     editForm,
     setEditForm,
     roomSearch,
