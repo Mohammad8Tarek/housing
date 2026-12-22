@@ -1678,7 +1678,7 @@ router.post(
         },
       });
       broadcastToProperty(propertyId, {
-        module: "hostings",
+        module: "accommodation",
         action: "updated",
         entityId: id,
       });
