@@ -10,7 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/date-utils";
-import { LogIn, Pencil, Key, ArrowRightLeft } from "lucide-react";
+import { LogIn, Pencil, Key, ArrowRightLeft, CalendarPlus } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,6 +39,7 @@ export function renderHostingsTable(s: GuestHostingState) {
     checkinMutation,
     checkoutMutation,
     openEdit,
+    setExtendHosting,
     selectedRows,
     pagedHostings,
     allHostPageSelected,
@@ -379,6 +380,17 @@ export function renderHostingsTable(s: GuestHostingState) {
                                 )}
                               </>
                             )}
+                            {["APPROVED", "ACTIVE", "CHECKED_IN"].includes(
+                              h.status,
+                            ) &&
+                              can("guest_hosting", "edit") && (
+                                <DropdownMenuItem
+                                  onClick={() => setExtendHosting(h)}
+                                >
+                                  <CalendarPlus className="w-4 h-4 mr-2 rtl:ml-2 rtl:mr-0" />
+                                  {ar ? "تمديد الاستضافة" : "Extend"}
+                                </DropdownMenuItem>
+                              )}
                             {can("guest_hosting", "edit") && (
                               <DropdownMenuItem onClick={() => openEdit(h)}>
                                 <Pencil className="w-4 h-4 mr-2 rtl:ml-2 rtl:mr-0" />

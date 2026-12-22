@@ -7,6 +7,8 @@ import {
   roomsTable,
   buildingsTable,
   floorsTable,
+  assignmentsTable,
+  settingsTable,
 } from "@workspace/db";
 import {
   eq,
@@ -37,7 +39,27 @@ import {
   requirePermission,
   requireAnyPermission,
 } from "../middlewares/permissions.js";
-import { getTenantId, su, assertPropertyAccess } from "../lib/request-utils.js";
+import {
+  getTenantId,
+  getCheckedPropertyId,
+  su,
+  assertPropertyAccess,
+} from "../lib/request-utils.js";
+import { broadcastToProperty } from "../lib/websocket.js";
+import { toDay } from "../lib/date-range.js";
+import {
+  EXTENDABLE_STATUSES,
+  bookingInExtraNights,
+  bookingPeriod,
+  dmy,
+  extensionDateIssue,
+  linkedHostingRequest,
+  loadHostHostings,
+  loadRoomBookings,
+  nightsBetween,
+  roomClash,
+  type BilingualText,
+} from "../lib/hosting-extension.js";
 import { findHostingAcrossAllProperties } from "../lib/cross-property-service.js";
 import { roomStatusAfterCheckIn } from "../lib/room-status.js";
 import { validate } from "../middlewares/validate.js";
@@ -51,6 +73,7 @@ import {
   IdParams,
   IdCompanionIdParams,
   CompanionBody,
+  HostingExtendBody,
 } from "../validation/schemas.js";
 
 import {
@@ -59,6 +82,8 @@ import {
   normalizeDigits,
   dateRangeIssue,
   sendFieldIssue,
+  cairoToday,
+  parseDay,
 } from "../validation/field-rules.js";
 
 const router: Router = Router();
@@ -1391,6 +1416,277 @@ router.post(
     } catch (error: any) {
       logger.error({ err: error }, "[Checkout API] Error");
       res.status(500).json({ error: "Failed to checkout hosting" });
+    }
+  },
+);
+
+// POST /hostings/:id/extend — Push the end date back. Takes effect at once, with
+// no approval step. The room (and the host) must be free in the extra nights;
+// the old and new dates and the reason go to the activity log and the
+// hosting's notes. The hosting request it came from is signed, so it keeps
+// the dates that were approved.
+router.post(
+  "/hostings/:id/extend",
+  requirePermission("guest_hosting", "edit"),
+  validate({ params: IdParams, body: HostingExtendBody }),
+  async (req, res): Promise<void> => {
+    const refuse = (
+      status: number,
+      code: string,
+      text: BilingualText,
+      extra: Record<string, unknown> = {},
+    ) => {
+      res.status(status).json({
+        error: `${text.ar} (${text.en})`,
+        messageAr: text.ar,
+        messageEn: text.en,
+        code,
+        ...extra,
+      });
+    };
+
+    try {
+      const propertyId = getCheckedPropertyId(req);
+      if (!propertyId) {
+        res.status(400).json({ error: "propertyId is required" });
+        return;
+      }
+      if (!assertPropertyAccess(req, res, propertyId)) return;
+
+      const id = Number(req.params.id);
+      const reason = String(req.body.reason).trim();
+      const newEnd = parseDay(req.body.expectedTo);
+      if (!newEnd || newEnd === "invalid") {
+        sendFieldIssue(res, {
+          field: "expectedTo",
+          ar: "تاريخ النهاية مش صحيح",
+          en: "End date is not a valid date",
+        });
+        return;
+      }
+
+      const [before] = await withTenant(propertyId, (tenantDb) =>
+        tenantDb
+          .select()
+          .from(hostingsTable)
+          .where(eq(hostingsTable.id, id))
+          .limit(1),
+      );
+      if (!before) {
+        res.status(404).json({ error: "Hosting not found" });
+        return;
+      }
+      if (!EXTENDABLE_STATUSES.includes(before.status.toUpperCase())) {
+        refuse(409, "NOT_EXTENDABLE", {
+          ar: "التمديد متاح بس للاستضافة الموافق عليها أو اللي ضيوفها موجودين دلوقتي",
+          en: "Only an approved hosting or one with guests staying now can be extended",
+        });
+        return;
+      }
+
+      const today = cairoToday();
+      const oldEnd = toDay(before.expectedTo);
+      if (!oldEnd) {
+        refuse(409, "NO_END_DATE", {
+          ar: "الاستضافة ملهاش تاريخ نهاية صحيح. صحّحه الأول من شاشة التعديل",
+          en: "This hosting has no valid end date. Correct it in Edit first",
+        });
+        return;
+      }
+      const dateIssue = extensionDateIssue(oldEnd, newEnd, today);
+      if (dateIssue) {
+        sendFieldIssue(res, { field: "expectedTo", ...dateIssue });
+        return;
+      }
+
+      // The host's hotel limits the nights of a visit when the request is
+      // made. An extension past that limit has to be confirmed knowingly.
+      const request = await linkedHostingRequest(propertyId, before);
+      const start = toDay(before.expectedFrom);
+      const nights = start ? nightsBetween(start, newEnd) : 0;
+      let maxNights = 0;
+      if (request) {
+        const [policy] = await withTenant(
+          Number(request.property_id),
+          (tenantDb) =>
+            tenantDb
+              .select({ maxNights: settingsTable.visitMaxNights })
+              .from(settingsTable)
+              .limit(1),
+        );
+        maxNights = Number(policy?.maxNights ?? 0) || 0;
+      }
+      const overMaxNights = maxNights > 0 && nights > maxNights;
+      if (overMaxNights && req.body.overMaxNights !== true) {
+        refuse(
+          409,
+          "OVER_MAX_NIGHTS",
+          {
+            ar: `الإقامة هتبقى ${nights} ليلة، والحد المسموح للزيارة ${maxNights} ليلة`,
+            en: `The stay would be ${nights} nights; the visit limit is ${maxNights} nights`,
+          },
+          { nights, maxNights },
+        );
+        return;
+      }
+
+      // Legacy hostings sit in the host's hotel while their room is in the
+      // visit hotel, so the room is looked up there.
+      const visitHotelId = Number(
+        request?.visit_hotel_id || request?.property_id || propertyId,
+      );
+      const roomPropertyId =
+        request && Number(request.assigned_room_id) === before.roomId
+          ? visitHotelId
+          : propertyId;
+
+      type Outcome =
+        | { refused: { code: string; text: BilingualText } }
+        | { updated: typeof hostingsTable.$inferSelect };
+      const result = await withTenant<Outcome>(propertyId, async (tenantDb) => {
+        const roomId = before.roomId;
+        // Lock the room, then the hosting: two extensions (or a reservation
+        // made at the same moment) are checked one after the other.
+        const [room] =
+          roomId && roomPropertyId === propertyId
+            ? await tenantDb
+                .select({ capacity: roomsTable.capacity })
+                .from(roomsTable)
+                .where(eq(roomsTable.id, roomId))
+                .for("update")
+            : [];
+        const [current] = await tenantDb
+          .select()
+          .from(hostingsTable)
+          .where(eq(hostingsTable.id, id))
+          .for("update");
+        if (
+          !current ||
+          current.status !== before.status ||
+          current.roomId !== before.roomId ||
+          current.expectedTo !== before.expectedTo
+        ) {
+          return {
+            refused: {
+              code: "HOSTING_CHANGED",
+              text: {
+                ar: "الاستضافة اتغيرت من مستخدم تاني. حدّث الصفحة وجرّب تاني",
+                en: "Someone else changed this hosting. Refresh and try again",
+              },
+            },
+          };
+        }
+
+        if (roomId) {
+          const bookings =
+            roomPropertyId === propertyId
+              ? await loadRoomBookings(tenantDb, propertyId, roomId, id)
+              : await withTenant(roomPropertyId, (visitDb) =>
+                  loadRoomBookings(visitDb, roomPropertyId, roomId, null),
+                );
+          const [{ residents }] = await tenantDb
+            .select({ residents: count() })
+            .from(assignmentsTable)
+            .where(
+              and(
+                eq(assignmentsTable.roomId, roomId),
+                eq(assignmentsTable.status, "ACTIVE"),
+              ),
+            );
+          const clash = roomClash(bookings, {
+            currentEnd: oldEnd,
+            newEnd,
+            today,
+            hostingType: current.hostingType,
+            guestsCount: current.guestsCount,
+            residents: Number(residents),
+            capacity: room?.capacity ?? 0,
+          });
+          if (clash) {
+            const period = bookingPeriod(clash);
+            return {
+              refused: {
+                code: "ROOM_BOOKED",
+                text: {
+                  ar: `الغرفة محجوزة في الأيام الزيادة: ${clash.who.ar} ${period.ar}`,
+                  en: `The room is booked in the extra days: ${clash.who.en} ${period.en}`,
+                },
+              },
+            };
+          }
+        }
+
+        const hostClash = bookingInExtraNights(
+          await loadHostHostings(tenantDb, current.profileId, id),
+          oldEnd,
+          newEnd,
+          today,
+        );
+        if (hostClash) {
+          const period = bookingPeriod(hostClash);
+          return {
+            refused: {
+              code: "HOST_BUSY",
+              text: {
+                ar: `الموظف عنده استضافة تانية في الأيام الزيادة: ${hostClash.who.ar} ${period.ar}`,
+                en: `The host has another hosting in the extra days: ${hostClash.who.en} ${period.en}`,
+              },
+            },
+          };
+        }
+
+        const note = `[تمديد من ${dmy(oldEnd)} إلى ${dmy(newEnd)}: ${reason}]`;
+        const [updated] = await tenantDb
+          .update(hostingsTable)
+          .set({
+            // Same format the edit screen stores.
+            expectedTo: `${newEnd}T00:00:00.000Z`,
+            notes: [current.notes, note].filter(Boolean).join("\n"),
+          })
+          .where(eq(hostingsTable.id, id))
+          .returning();
+        return { updated };
+      });
+
+      if ("refused" in result) {
+        refuse(409, result.refused.code, result.refused.text);
+        return;
+      }
+
+      const { updated } = result;
+      const s = su(req);
+      await logActivity({
+        req,
+        propertyId,
+        username: s.username,
+        userId: s.userId,
+        userRole: s.userRole,
+        action: `تمديد الاستضافة #${id} من ${dmy(oldEnd)} إلى ${dmy(newEnd)}`,
+        actionType: "UPDATE",
+        module: "accommodation",
+        entityType: "hosting",
+        entityId: id,
+        details: {
+          summary: `تمديد من ${dmy(oldEnd)} إلى ${dmy(newEnd)}. السبب: ${reason}${
+            overMaxNights
+              ? ` (${nights} ليلة، أكتر من الحد المسموح ${maxNights})`
+              : ""
+          }`,
+          previousEnd: oldEnd,
+          newEnd,
+          reason,
+        },
+      });
+      broadcastToProperty(propertyId, {
+        module: "accommodation",
+        action: "updated",
+        entityId: id,
+      });
+
+      res.json({ ...fmtHosting(updated), propertyId });
+    } catch (error: any) {
+      logger.error({ err: error }, "[Extend Hosting API] Error");
+      res.status(500).json({ error: "Failed to extend hosting" });
     }
   },
 );

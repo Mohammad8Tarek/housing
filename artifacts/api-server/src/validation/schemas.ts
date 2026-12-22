@@ -765,6 +765,13 @@ export const CompanionBody = body({
   documentFileName: o(bText(300)),
   documentImage: o(bDataUrl),
 });
+export const HostingExtendBody = z.object({
+  propertyId: bId,
+  expectedTo: bDate,
+  reason: z.string().trim().min(1).max(500),
+  // Sent after the user saw that the stay passes the hotel's max nights.
+  overMaxNights: o(z.boolean()),
+});
 // hotek / smart locks
 export const PropertyScopedBody = body({ propertyId: o(bId) });
 export const LockUpdateBody = body({
