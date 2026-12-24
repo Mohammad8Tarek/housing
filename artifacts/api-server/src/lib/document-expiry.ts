@@ -53,6 +53,38 @@ export function daysUntil(date: string, today: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
+export interface DocumentDates {
+  idExpiryDate: string | null;
+  passportExpiryDate: string | null;
+  contractEndDate: string | null;
+  openContract: boolean;
+}
+
+/**
+ * The document dates for someone's profile in the hotel they move to.
+ * `existing` is the profile that hotel already has of them, if any: a date the
+ * old hotel never entered keeps what is there. The contract end and the
+ * open-contract flag go together, since an open contract has no end date.
+ */
+export function documentDatesForMove(
+  source: DocumentDates,
+  existing?: DocumentDates | null,
+): DocumentDates {
+  const contract =
+    source.openContract || source.contractEndDate || !existing
+      ? source
+      : existing;
+  return {
+    idExpiryDate: source.idExpiryDate || existing?.idExpiryDate || null,
+    passportExpiryDate:
+      source.passportExpiryDate || existing?.passportExpiryDate || null,
+    openContract: contract.openContract,
+    contractEndDate: contract.openContract
+      ? null
+      : contract.contractEndDate || null,
+  };
+}
+
 function assertDate(v: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error(`Bad date: ${v}`);
   return v;

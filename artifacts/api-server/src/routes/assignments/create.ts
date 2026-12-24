@@ -18,11 +18,15 @@ import {
   hasPermission,
 } from "../../middlewares/permissions.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
-import { notifyResidentStay } from "../../lib/resident-notify.js";
+import {
+  notifyResidentHotelChange,
+  notifyResidentStay,
+} from "../../lib/resident-notify.js";
 import {
   getTenantId,
   su,
   assertPropertyAccess,
+  hasPropertyAccess,
 } from "../../lib/request-utils.js";
 import { roomStatusAfterCheckIn } from "../../lib/room-status.js";
 import {
@@ -33,6 +37,7 @@ import {
 } from "../../lib/cross-property-service.js";
 import {
   findActiveStayInOtherProperty,
+  findProfilesInOtherProperties,
   stayElsewhereRefusal,
 } from "../../lib/stay-elsewhere.js";
 import {
@@ -47,7 +52,11 @@ import {
   exceptionColumns,
   isDuplicateActiveStay,
 } from "../../lib/placement-policy.js";
-import { profileHousingBlock } from "./eligibility.js";
+import {
+  isTransferredAway,
+  profileHousingBlock,
+  returnToOldHotel,
+} from "./eligibility.js";
 import { validate } from "../../middlewares/validate.js";
 import { IdParams, SendWhatsAppBody } from "../../validation/schemas.js";
 
@@ -94,6 +103,7 @@ router.post(
     let resolvedProfileId = parsed.data.profileId;
     let crossPropertyNoteTag = "";
     let closeSourceAfterCreate: { targetName: string } | null = null;
+    let newHotelName = "";
 
     // Check if the profile exists locally in the target tenant schema
     const localProfile = await withTenant(propertyId, async (tenantDb) => {
@@ -106,6 +116,10 @@ router.post(
     }).catch(() => null);
 
     let effectiveSourcePropId = sourcePropertyId;
+    // The person's profile row in the source hotel.
+    let sourceProfileId = parsed.data.profileId;
+    // This hotel's TRANSFERRED profile may be used again: the person came back.
+    let returning = false;
 
     // If profile does not exist in target property, auto-discover which property owns it
     if (!localProfile && !effectiveSourcePropId) {
@@ -140,6 +154,33 @@ router.post(
       }
     }
 
+    // Someone who was transferred away and came back, picked by the old
+    // profile this hotel still has of them.
+    if (
+      localProfile &&
+      isTransferredAway(localProfile.status) &&
+      (!effectiveSourcePropId || effectiveSourcePropId === propertyId)
+    ) {
+      const back = returnToOldHotel(
+        await findProfilesInOtherProperties(propertyId, {
+          nationalId: localProfile.nationalId,
+          staffCode: localProfile.profileId,
+        }),
+      );
+      if ("block" in back) {
+        const { status, ...body } = back.block;
+        res.status(status).json(body);
+        return;
+      }
+      returning = true;
+      // Bring the latest details from the hotel they left, and close their
+      // profile there, when this user works in that hotel too.
+      if (back.from && hasPropertyAccess(req, back.from.propertyId)) {
+        effectiveSourcePropId = back.from.propertyId;
+        sourceProfileId = back.from.id;
+      }
+    }
+
     if (effectiveSourcePropId && effectiveSourcePropId !== propertyId) {
       // Tenant isolation: pulling a profile out of another hotel (reading its
       // PII and, with the default flags, checking out / archiving the resident
@@ -149,14 +190,26 @@ router.post(
       if (!assertPropertyAccess(req, res, effectiveSourcePropId)) return;
 
       try {
-        const { targetProfile, targetName, srcName } =
+        const { targetProfile, sourceProfile, targetName, srcName } =
           await syncProfileAcrossProperties({
             sourcePropertyId: effectiveSourcePropId,
             targetPropertyId: propertyId,
-            sourceProfileId: parsed.data.profileId,
+            sourceProfileId,
             transferType,
           });
         resolvedProfileId = targetProfile.id;
+        newHotelName = targetName;
+        // Picked from the other hotel, with an old profile here: what counts
+        // is whether the profile they come from may be housed.
+        if (isTransferredAway(targetProfile.status)) {
+          const block = profileHousingBlock(sourceProfile.status);
+          if (block) {
+            const { status, ...body } = block;
+            res.status(status).json(body);
+            return;
+          }
+          returning = true;
+        }
         crossPropertyNoteTag =
           transferType === "TASK_FORCE"
             ? `[انتداب مؤقت من ${srcName}]`
@@ -215,8 +268,12 @@ router.post(
         .from(profilesTable)
         .where(eq(profilesTable.id, resolvedProfileId))
         .limit(1);
-      // A checked-out resident (LEFT) may come back; the new stay sets ACTIVE.
-      const block = person ? profileHousingBlock(person.status) : null;
+      // A checked-out resident (LEFT) may come back, and so may one who
+      // returned from another hotel; the new stay sets ACTIVE.
+      const block =
+        person && !(returning && isTransferredAway(person.status))
+          ? profileHousingBlock(person.status)
+          : null;
       if (block) return block;
       const requestedBed = parsed.data.bedNumber;
       if (
@@ -634,7 +691,7 @@ router.post(
     if (closeSourceAfterCreate && effectiveSourcePropId) {
       await closeSourceAssignmentOnTransfer(
         effectiveSourcePropId,
-        parsed.data.profileId,
+        sourceProfileId,
         closeSourceAfterCreate.targetName,
         archiveSourceProfile,
       ).catch((e) =>
@@ -658,11 +715,24 @@ router.post(
     broadcastToProperty(propertyId, { module: "dashboard", action: "sync" });
 
     // Push to the resident's own opted-in devices (never blocks the response).
-    void notifyResidentStay(propertyId, result.assignment!.profileId, {
+    const stayEvent = {
       kind: "check_in",
       roomNumber: roomNum,
       bedNumber: result.assignment!.bedNumber,
-    });
+    } as const;
+    if (effectiveSourcePropId && effectiveSourcePropId !== propertyId) {
+      void notifyResidentHotelChange(
+        { propertyId: effectiveSourcePropId, profileId: sourceProfileId },
+        { propertyId, profileId: result.assignment!.profileId },
+        { ...stayEvent, hotelName: newHotelName },
+      );
+    } else {
+      void notifyResidentStay(
+        propertyId,
+        result.assignment!.profileId,
+        stayEvent,
+      );
+    }
 
     if (
       effectiveSourcePropId &&
@@ -671,7 +741,7 @@ router.post(
     ) {
       await deleteSourceProfileOnTransfer(
         effectiveSourcePropId,
-        parsed.data.profileId,
+        sourceProfileId,
         undefined,
         true,
       ).catch((delErr) => {

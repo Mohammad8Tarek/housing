@@ -377,6 +377,8 @@ async function dispatch(
   propertyId: number,
   payload: PushPayload,
   profileIds?: number[],
+  /** Devices already sent to; they are skipped, and new ones are added. */
+  seen: Set<string> = new Set(),
 ): Promise<void> {
   const webReady = await isWebPushReady();
   if (!webReady && !isFcmConfigured()) return;
@@ -397,7 +399,7 @@ async function dispatch(
           )
         : eq(deviceTokensTable.propertyId, propertyId);
 
-      const [subs, tokens] = await Promise.all([
+      const [allSubs, allTokens] = await Promise.all([
         webReady
           ? tenantDb.select().from(pushSubscriptionsTable).where(subWhere)
           : Promise.resolve([]),
@@ -405,6 +407,10 @@ async function dispatch(
           ? tenantDb.select().from(deviceTokensTable).where(tokenWhere)
           : Promise.resolve([]),
       ]);
+      const isNew = (device: string) =>
+        !seen.has(device) && Boolean(seen.add(device));
+      const subs = allSubs.filter((s) => isNew(s.endpoint));
+      const tokens = allTokens.filter((t) => isNew(t.token));
 
       const [web, native] = await Promise.all([
         deliverWebPush(tenantDb, subs, payload),
@@ -439,6 +445,20 @@ export async function sendPushToProfiles(
   payload: PushPayload,
 ): Promise<void> {
   await dispatch(propertyId, payload, profileIds);
+}
+
+/**
+ * Send to one person who has a profile in several hotels. Their phone is
+ * registered under the hotel they signed in at, and may be under more than
+ * one: each device gets the message once.
+ */
+export async function sendPushToPerson(
+  places: { propertyId: number; profileId: number }[],
+  payload: PushPayload,
+): Promise<void> {
+  const seen = new Set<string>();
+  for (const { propertyId, profileId } of places)
+    await dispatch(propertyId, payload, [profileId], seen);
 }
 
 export default router;
