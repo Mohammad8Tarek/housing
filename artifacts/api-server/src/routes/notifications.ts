@@ -682,7 +682,8 @@ router.get(
 
         // Accommodation: residents with no gate activity for N days
         const absent = byLabel.absentResidents as
-          { days: number; count: number } | undefined;
+          | { days: number; count: number }
+          | undefined;
         if (absent && absent.count > 0) {
           notifications.push({
             id: `no-gate-activity-${absent.count}-${absent.days}`,
