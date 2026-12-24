@@ -260,6 +260,9 @@ function fmtListCompanion(c: Record<string, any>) {
   return out;
 }
 
+/** Why a change to a hosting was not saved. */
+type HostingRefusal = { refused: { code: string; text: BilingualText } };
+
 const HOSTING_CHANGED: BilingualText = {
   ar: "الاستضافة اتغيرت من مستخدم تاني. حدّث الصفحة وجرّب تاني",
   en: "Someone else changed this hosting. Refresh and try again",
@@ -963,7 +966,7 @@ router.patch(
           if (current.roomId !== before.roomId) {
             return {
               refused: { code: "HOSTING_CHANGED", text: HOSTING_CHANGED },
-            } as const;
+            } as HostingRefusal;
           }
           const nights = addedNights(
             roomId === current.roomId
@@ -999,7 +1002,7 @@ router.patch(
                     en: `The room is booked on these dates: ${clash.who.en} ${period.en}`,
                   },
                 },
-              } as const;
+              } as HostingRefusal;
             }
           }
         }

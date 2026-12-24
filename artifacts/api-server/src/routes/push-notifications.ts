@@ -402,10 +402,10 @@ async function dispatch(
       const [allSubs, allTokens] = await Promise.all([
         webReady
           ? tenantDb.select().from(pushSubscriptionsTable).where(subWhere)
-          : Promise.resolve([]),
+          : ([] as (typeof pushSubscriptionsTable.$inferSelect)[]),
         isFcmConfigured()
           ? tenantDb.select().from(deviceTokensTable).where(tokenWhere)
-          : Promise.resolve([]),
+          : ([] as (typeof deviceTokensTable.$inferSelect)[]),
       ]);
       const isNew = (device: string) =>
         !seen.has(device) && Boolean(seen.add(device));
