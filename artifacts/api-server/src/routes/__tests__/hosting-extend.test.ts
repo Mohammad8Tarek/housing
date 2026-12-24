@@ -1,5 +1,5 @@
 /**
- * POST /hostings/:id/extend over HTTP against a throwaway Postgres database.
+ * POST /hostings/:id/extend and PATCH /hostings/:id over HTTP against a throwaway Postgres database.
  * Self-skips unless PROPERTY_BACKUP_TEST_DATABASE_URL is set (CI sets it).
  * Never point it at production.
  */
@@ -39,7 +39,7 @@ const day = (n: number) => {
 };
 const dmy = (n: number) => day(n).split("-").reverse().join("/");
 
-describe.skipIf(!ADMIN_URL)("extend a hosting", () => {
+describe.skipIf(!ADMIN_URL)("change a hosting's stay", () => {
   let server: Server;
   let base: string;
   let admin: any;
@@ -54,6 +54,29 @@ describe.skipIf(!ADMIN_URL)("extend a hosting", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ propertyId: 1, reason: "طلب الضيف", ...body }),
+    });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+
+  /** Save the edit screen; dates are days from today. */
+  const edit = async (
+    id: number,
+    {
+      from,
+      to,
+      ...rest
+    }: { from?: number; to?: number; roomId?: number | null; notes?: string },
+  ) => {
+    const r = await fetch(`${base}/api/hostings/${id}?propertyId=1`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...rest,
+        ...(from === undefined
+          ? {}
+          : { expectedFrom: `${day(from)}T00:00:00.000Z` }),
+        ...(to === undefined ? {} : { expectedTo: `${day(to)}T00:00:00.000Z` }),
+      }),
     });
     return { status: r.status, body: (await r.json()) as any };
   };
@@ -247,5 +270,58 @@ describe.skipIf(!ADMIN_URL)("extend a hosting", () => {
       "SELECT to_date::text AS to_date, consumed_days FROM public.hosting_requests WHERE request_number = 'T-2'",
     );
     expect(req).toEqual({ to_date: day(3), consumed_days: 5 });
+  });
+
+  it("edit: refuses new nights that someone else has booked", async () => {
+    const id = await addHosting(9);
+    await addHosting(9, { status: "APPROVED", profileId: 92, from: 5, to: 8 });
+    const r = await edit(id, { from: -2, to: 6 });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe("ROOM_BOOKED");
+    expect(r.body.messageAr).toContain(dmy(5));
+    expect(await endOf(id)).toBe(`${day(3)}T00:00:00.000Z`);
+    expect((await edit(id, { from: -2, to: 5 })).status).toBe(200);
+    expect(await endOf(id)).toBe(`${day(5)}T00:00:00.000Z`);
+  });
+
+  it("edit: checks an earlier start too", async () => {
+    const id = await addHosting(10, { status: "APPROVED", from: 4, to: 6 });
+    await q(
+      `INSERT INTO taal_housing.reservations
+         (room_id, first_name, last_name, check_in_date, check_out_date, status)
+       VALUES (10, 'Mona', 'Ali', $1, $2, 'UPCOMING')`,
+      [day(1), day(3)],
+    );
+    const r = await edit(id, { from: 2, to: 6 });
+    expect(r.body.code).toBe("ROOM_BOOKED");
+    expect(r.body.messageAr).toContain("Mona Ali");
+    expect((await edit(id, { from: 3, to: 6 })).status).toBe(200);
+  });
+
+  it("edit: notes and a shorter stay save even when two hostings already overlap", async () => {
+    const id = await addHosting(11);
+    await addHosting(11, { profileId: 93 });
+    const r = await edit(id, { from: -2, to: 3, notes: "ملاحظة" });
+    expect(r.status).toBe(200);
+    expect(r.body.notes).toBe("ملاحظة");
+    expect((await edit(id, { from: -2, to: 2 })).status).toBe(200);
+  });
+
+  it("edit: a new room must be free for the whole stay", async () => {
+    const id = await addHosting(12, { status: "APPROVED", from: 1, to: 4 });
+    await addHosting(13, { status: "APPROVED", from: 3, to: 7 });
+    const r = await edit(id, { from: 1, to: 4, roomId: 13 });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe("ROOM_BOOKED");
+    const ok = await edit(id, { from: 1, to: 4, roomId: 14 });
+    expect(ok.status).toBe(200);
+    expect(ok.body.roomId).toBe(14);
+    expect((await edit(id, { roomId: null })).status).toBe(200);
+  });
+
+  it("edit: a finished hosting's dates can still be corrected", async () => {
+    const id = await addHosting(15, { status: "COMPLETED", from: -5, to: 0 });
+    await addHosting(15, { profileId: 94, from: 0, to: 4 });
+    expect((await edit(id, { from: -5, to: 1 })).status).toBe(200);
   });
 });

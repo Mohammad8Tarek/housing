@@ -15,6 +15,7 @@ import {
 import { eq, and, or, sql, not, count } from "drizzle-orm";
 import { broadcastToProperty } from "./websocket.js";
 import { logActivity } from "./activity-logger.js";
+import { documentDatesForMove } from "./document-expiry.js";
 import { su } from "./request-utils.js";
 import { completeStayReservationInTx } from "./stay-checkout.js";
 import { hasPermission } from "../middlewares/permissions.js";
@@ -130,8 +131,7 @@ export async function syncProfileAcrossProperties(options: SyncProfileOptions) {
           idImage: sourceProfile.idImage || existing.idImage,
           emergencyContact:
             sourceProfile.emergencyContact || existing.emergencyContact,
-          contractEndDate:
-            sourceProfile.contractEndDate || existing.contractEndDate,
+          ...documentDatesForMove(sourceProfile, existing),
         })
         .where(eq(profilesTable.id, existing.id))
         .returning();
@@ -176,7 +176,7 @@ export async function syncProfileAcrossProperties(options: SyncProfileOptions) {
         email: sourceProfile.email || "",
         emergencyContact: sourceProfile.emergencyContact || "",
         dateOfBirth: sourceProfile.dateOfBirth || "",
-        contractEndDate: sourceProfile.contractEndDate,
+        ...documentDatesForMove(sourceProfile),
       })
       .returning();
 
@@ -965,6 +965,11 @@ export async function executeCrossPropertyTransfer(
     updated: createdInTarget.newAssignment,
     oldRoom,
     newRoom,
+    newBuildingName: await buildingName(
+      targetPropertyId,
+      newRoom.buildingId,
+    ).catch(() => null),
+    targetName,
     targetProfile,
     sourcePropertyId,
     targetPropertyId,

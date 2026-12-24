@@ -9,12 +9,16 @@ vi.mock("../../routes/push-notifications.js", () => ({
     calls.push(args);
     if (failWith) throw failWith;
   },
+  sendPushToPerson: async (...args: unknown[]) => {
+    calls.push(args);
+    if (failWith) throw failWith;
+  },
 }));
 vi.mock("../logger.js", () => ({
   logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
-const { buildStayNotification, notifyResidentStay } =
+const { buildStayNotification, notifyResidentHotelChange, notifyResidentStay } =
   await import("../resident-notify.js");
 
 describe("buildStayNotification", () => {
@@ -53,6 +57,21 @@ describe("buildStayNotification", () => {
     });
     expect(p.title).toBe("Your bed changed");
     expect(p.titleAr).toBe("تم تغيير سريرك");
+  });
+
+  it("a move to another hotel names the hotel, even for the same room number", () => {
+    const p = buildStayNotification(7, {
+      kind: "transfer",
+      hotelName: "Hotel B",
+      roomNumber: "201",
+      bedNumber: 1,
+      fromRoomNumber: "201",
+    });
+    expect(p.title).toBe("You moved to another hotel");
+    expect(p.titleAr).toBe("تم نقلك لفندق تاني");
+    expect(p.body).toBe("You now stay in Hotel B, Room 201, bed 1.");
+    expect(p.bodyAr).toBe("سكنك الجديد: Hotel B، غرفة 201، سرير 1.");
+    expect(p.url).toBe("/dashboard");
   });
 
   it("check-out names the room", () => {
@@ -107,5 +126,31 @@ describe("notifyResidentStay", () => {
       notifyResidentStay(3, 42, { kind: "check_out" }),
     ).resolves.toBeUndefined();
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("notifyResidentHotelChange", () => {
+  const from = { propertyId: 1, profileId: 5 };
+  const to = { propertyId: 2, profileId: 9 };
+  beforeEach(() => {
+    calls.length = 0;
+    failWith = null;
+  });
+
+  it("tries the old hotel's devices, then the new one's", async () => {
+    await notifyResidentHotelChange(from, to, {
+      kind: "transfer",
+      hotelName: "Hotel B",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toEqual([from, to]);
+    expect((calls[0][1] as { tag?: string }).tag).toBe("stay-9");
+  });
+
+  it("never throws when delivery fails", async () => {
+    failWith = new Error("push down");
+    await expect(
+      notifyResidentHotelChange(from, to, { kind: "check_in" }),
+    ).resolves.toBeUndefined();
   });
 });

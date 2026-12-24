@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@workspace/db", () => ({ pool: { query: vi.fn() } }));
 
 const {
+  addedNights,
   bookingInExtraNights,
   bookingPeriod,
   extensionDateIssue,
+  holdsRoom,
   nightsBetween,
   roomClash,
 } = await import("../hosting-extension");
@@ -88,6 +90,50 @@ describe("roomClash", () => {
     expect(roomClash([incoming, incoming], shared)).toBe(incoming);
     const wholeRoom = booking("2026-12-26", "2026-12-27", Infinity);
     expect(roomClash([wholeRoom], shared)).toBe(wholeRoom);
+  });
+});
+
+describe("addedNights", () => {
+  const today = "2026-12-22";
+  const before = { from: "2026-12-24", to: "2026-12-26T00:00:00.000Z" };
+  const added = (from: string, to: string) =>
+    addedNights(before, { from, to }, today);
+
+  it("is empty for the same or a shorter stay", () => {
+    expect(added("2026-12-24", "2026-12-26")).toEqual([]);
+    expect(added("2026-12-25", "2026-12-26")).toEqual([]);
+  });
+  it("finds nights before and after the old stay", () => {
+    expect(added("2026-12-23", "2026-12-28")).toEqual([
+      { start: "2026-12-23", end: "2026-12-24" },
+      { start: "2026-12-26", end: "2026-12-28" },
+    ]);
+  });
+  it("counts the whole stay when it moves away or changes room", () => {
+    expect(added("2026-12-28", "2026-12-30")).toEqual([
+      { start: "2026-12-28", end: "2026-12-30" },
+    ]);
+    expect(added("2026-12-22", "2026-12-23")).toEqual([
+      { start: "2026-12-22", end: "2026-12-23" },
+    ]);
+    expect(addedNights(null, before, today)).toEqual([
+      { start: "2026-12-24", end: "2026-12-26" },
+    ]);
+  });
+  it("leaves out nights that already passed", () => {
+    expect(added("2026-12-10", "2026-12-26")).toEqual([
+      { start: "2026-12-22", end: "2026-12-24" },
+    ]);
+    expect(
+      addedNights(null, { from: "2026-12-10", to: "2026-12-12" }, today),
+    ).toEqual([]);
+  });
+});
+
+describe("holdsRoom", () => {
+  it("is false only for a finished or refused hosting", () => {
+    expect(["PENDING", "APPROVED", "ACTIVE"].every(holdsRoom)).toBe(true);
+    expect(["COMPLETED", "rejected", "CANCELLED"].some(holdsRoom)).toBe(false);
   });
 });
 

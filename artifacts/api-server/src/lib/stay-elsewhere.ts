@@ -130,3 +130,53 @@ export async function findActiveStayInOtherProperty(
   }
   return null;
 }
+
+export interface ProfileElsewhere {
+  propertyId: number;
+  propertyName: string;
+  /** Profile row id inside `propertyId`. */
+  id: number;
+  status: string;
+}
+
+/** The person's profiles in every property other than `currentPropertyId`. */
+export async function findProfilesInOtherProperties(
+  currentPropertyId: number,
+  keys: Pick<PersonKeys, "nationalId" | "staffCode">,
+): Promise<ProfileElsewhere[]> {
+  const nationalId = clean(keys.nationalId);
+  const staffCode = clean(keys.staffCode);
+  const conds = [
+    ...(nationalId ? [eq(profilesTable.nationalId, nationalId)] : []),
+    ...(staffCode ? [eq(profilesTable.profileId, staffCode)] : []),
+  ];
+  if (conds.length === 0) return [];
+  const properties = await db
+    .select({ id: propertiesTable.id, name: propertiesTable.name })
+    .from(propertiesTable)
+    .where(ne(propertiesTable.id, currentPropertyId));
+  const found: ProfileElsewhere[] = [];
+  for (const prop of properties) {
+    try {
+      const rows = await withTenant(prop.id, (tenantDb) =>
+        tenantDb
+          .select({ id: profilesTable.id, status: profilesTable.status })
+          .from(profilesTable)
+          .where(or(...conds)),
+      );
+      for (const r of rows)
+        found.push({
+          propertyId: prop.id,
+          propertyName: prop.name || `Hotel #${prop.id}`,
+          id: Number(r.id),
+          status: String(r.status ?? ""),
+        });
+    } catch (err) {
+      logger.warn(
+        { err, propertyId: prop.id },
+        "[stay-elsewhere] could not look for the profile in property",
+      );
+    }
+  }
+  return found;
+}
