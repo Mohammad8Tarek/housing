@@ -18,6 +18,7 @@ import {
   closeHousedEntries,
   loadWaitingList,
   waitingName,
+  waitingStatusBlock,
   type BedMatch,
   type WaitBlock,
 } from "../lib/bed-waiting-list.js";
@@ -42,7 +43,6 @@ import {
   BedWaitingListQuery,
   IdParams,
 } from "../validation/schemas.js";
-import { profileHousingBlock } from "./assignments/eligibility.js";
 
 const router: Router = Router();
 
@@ -230,17 +230,17 @@ router.post(
       });
       return;
     }
-    const block = profileHousingBlock(person.status);
-    if (block) {
-      res.status(block.status).json(block);
-      return;
-    }
     const elsewhere = await findActiveStayInOtherProperty(propertyId, {
       nationalId: person.nationalId,
       staffCode: person.profileId,
     });
     if (elsewhere) {
       res.status(409).json(stayElsewhereRefusal(elsewhere));
+      return;
+    }
+    const block = await waitingStatusBlock(propertyId, person);
+    if (block) {
+      res.status(block.status).json(block);
       return;
     }
 

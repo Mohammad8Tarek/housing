@@ -277,4 +277,30 @@ describe.skipIf(!ADMIN_URL)("bed waiting list", () => {
     const [last] = (await list("propertyId=1&status=CLOSED")).data;
     expect(last).toMatchObject({ status: "CANCELLED", closedBy: "t" });
   });
+
+  it("accepts someone back from another hotel, by the assignment rule", async () => {
+    const back = await person("BACK", { status: "TRANSFERRED" });
+    const other = await person("BACK", {
+      schema: "el_waha_new",
+      status: "ACTIVE",
+    });
+    expect((await add(back)).body.code).toBe("PROFILE_IN_OTHER_PROPERTY");
+    const setOther = (status: string) =>
+      q("UPDATE el_waha_new.profiles SET status = $1 WHERE id = $2", [
+        status,
+        other,
+      ]);
+    // Checked out of the other hotel's housing.
+    await setOther("LEFT");
+    expect(await add(back)).toMatchObject({
+      status: 201,
+      body: { block: null },
+    });
+    expect((await list()).data[0]).toMatchObject({
+      profileCode: "BACK",
+      block: null,
+    });
+    await setOther("DEPARTED");
+    expect((await list()).data[0].block.en).toContain("left the company");
+  });
 });

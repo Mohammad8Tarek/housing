@@ -46,7 +46,11 @@ function run(input: {
   settings?: any;
 }) {
   const results = matchWaitingList({
-    waiting: input.people.map((profile) => ({ entryId: profile.id, profile })),
+    waiting: input.people.map(({ statusBlock = null, ...profile }) => ({
+      entryId: profile.id,
+      profile,
+      statusBlock,
+    })),
     rooms: input.rooms,
     stays: input.stays ?? [],
     occupants: input.occupants ?? [],
@@ -177,7 +181,7 @@ describe("matchWaitingList", () => {
     const at = run({
       people: [
         person(1, { contractEndDate: "2020-01-01" }),
-        person(2, { status: "TRANSFERRED" }),
+        person(2, { statusBlock: { ar: "منقول", en: "transferred" } }),
         person(3),
       ],
       ...threeOfFour,

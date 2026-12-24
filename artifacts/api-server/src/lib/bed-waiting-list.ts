@@ -33,10 +33,16 @@ import {
   checkPolicyCompliance,
   recommendBestRooms,
 } from "@workspace/report-rows";
-import { profileHousingBlock } from "../routes/assignments/eligibility.js";
+import {
+  isTransferredAway,
+  profileHousingBlock,
+  returnToOldHotel,
+  type HousingBlock,
+} from "../routes/assignments/eligibility.js";
 import { cairoToday } from "../validation/field-rules.js";
 import { reservationBed } from "./date-range.js";
 import { isDirtyRoomStatus } from "./room-status.js";
+import { findProfilesInOtherProperties } from "./stay-elsewhere.js";
 import type { TenantDb } from "./stay-checkout.js";
 
 export interface BedMatch {
@@ -59,6 +65,8 @@ export interface WaitBlock {
 export interface WaitingPerson {
   entryId: number;
   profile: any;
+  /** From waitingStatusBlock: their status stops any placement. */
+  statusBlock: WaitBlock | null;
 }
 
 export interface OpenStay {
@@ -150,11 +158,29 @@ function buildRoomStates(
   return states;
 }
 
-/** Why this person cannot be housed anywhere, or null. */
-function personBlock(profile: any, policySettings: any): WaitBlock | null {
-  const status = profileHousingBlock(profile.status);
-  if (status) return { ar: status.error, en: status.errorEn };
-  // The contract rule does not depend on the room.
+/**
+ * Why the person's status keeps them from being housed, or null: the same
+ * rule POST /assignments applies, including for someone back in a hotel they
+ * were transferred away from. Reads the other hotels for that case, so never
+ * call it inside a tenant transaction.
+ */
+export async function waitingStatusBlock(
+  propertyId: number,
+  profile: { status: string; nationalId: string; profileId: string },
+): Promise<HousingBlock | null> {
+  if (!isTransferredAway(profile.status))
+    return profileHousingBlock(profile.status);
+  const back = returnToOldHotel(
+    await findProfilesInOtherProperties(propertyId, {
+      nationalId: profile.nationalId,
+      staffCode: profile.profileId,
+    }),
+  );
+  return "block" in back ? back.block : null;
+}
+
+/** The expired-contract rule, which does not depend on the room. */
+function contractBlock(profile: any, policySettings: any): WaitBlock | null {
   const contract = checkPolicyCompliance({
     profile,
     room: {},
@@ -186,8 +212,8 @@ export function matchWaitingList(input: {
   }));
   const profiles = [...input.occupants];
 
-  for (const { entryId, profile } of waiting) {
-    const block = personBlock(profile, policySettings);
+  for (const { entryId, profile, statusBlock } of waiting) {
+    const block = statusBlock ?? contractBlock(profile, policySettings);
     if (block) {
       results.set(entryId, { match: null, block });
       continue;
@@ -348,7 +374,7 @@ export type WaitingRow = {
 export async function loadWaitingList(
   propertyId: number,
 ): Promise<WaitingRow[]> {
-  return withTenant(propertyId, async (tenantDb) => {
+  const loaded = await withTenant(propertyId, async (tenantDb) => {
     // The bell calls this every few seconds: with nobody waiting it must cost
     // one small query.
     const [first] = await tenantDb
@@ -356,7 +382,7 @@ export async function loadWaitingList(
       .from(bedWaitingListTable)
       .where(eq(bedWaitingListTable.status, "WAITING"))
       .limit(1);
-    if (!first) return [];
+    if (!first) return null;
     await closeHousedEntries(tenantDb);
 
     const waiting = await tenantDb
@@ -368,7 +394,7 @@ export async function loadWaitingList(
       )
       .where(eq(bedWaitingListTable.status, "WAITING"))
       .orderBy(asc(bedWaitingListTable.createdAt), asc(bedWaitingListTable.id));
-    if (waiting.length === 0) return [];
+    if (waiting.length === 0) return null;
 
     const [policySettings] = await tenantDb
       .select()
@@ -421,22 +447,31 @@ export async function loadWaitingList(
           .where(inArray(profilesTable.id, occupantIds))
       : [];
 
-    const results = matchWaitingList({
-      waiting: waiting.map((w) => ({
-        entryId: w.entry.id,
-        profile: w.profile,
-      })),
+    return {
+      waiting,
       rooms,
       stays,
       occupants,
       holds: await loadRoomHolds(tenantDb, propertyId),
       policySettings: policySettings ?? {},
-    });
-    return waiting.map((w) => ({
-      ...w,
-      ...(results.get(w.entry.id) ?? { match: null, block: null }),
-    }));
+    };
   });
+  if (!loaded) return [];
+
+  const people: WaitingPerson[] = [];
+  for (const { entry, profile } of loaded.waiting) {
+    const block = await waitingStatusBlock(propertyId, profile);
+    people.push({
+      entryId: entry.id,
+      profile,
+      statusBlock: block && { ar: block.error, en: block.errorEn },
+    });
+  }
+  const results = matchWaitingList({ ...loaded, waiting: people });
+  return loaded.waiting.map((w) => ({
+    ...w,
+    ...(results.get(w.entry.id) ?? { match: null, block: null }),
+  }));
 }
 
 /** Two-part name for a list or an alert. */
