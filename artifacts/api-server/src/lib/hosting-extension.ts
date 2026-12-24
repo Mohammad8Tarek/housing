@@ -1,8 +1,9 @@
-// Extending a guest hosting (POST /hostings/:id/extend): the date rules, and
-// who else holds the room in the extra nights.
+// Changing a guest hosting's dates or room (POST /hostings/:id/extend and
+// PATCH /hostings/:id): the date rules, and who else holds the room in the
+// nights the change adds.
 import { pool } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import { staysOverlap, toDay } from "./date-range.js";
+import { stayNights, staysOverlap, toDay } from "./date-range.js";
 import {
   pickLinkedRequest,
   type LinkedRequestRow,
@@ -10,6 +11,21 @@ import {
 
 /** Hosting statuses whose end date can still be pushed back. */
 export const EXTENDABLE_STATUSES = ["APPROVED", "ACTIVE", "CHECKED_IN"];
+
+/** Hosting statuses that no longer hold a room. */
+const CLOSED_STATUSES = [
+  "CANCELLED",
+  "CANCELED",
+  "REJECTED",
+  "CHECKED_OUT",
+  "COMPLETED",
+  "LEFT",
+];
+
+/** Whether a hosting in this status still holds its room. */
+export function holdsRoom(status: string | null | undefined): boolean {
+  return !CLOSED_STATUSES.includes(String(status ?? "").toUpperCase());
+}
 
 /** A typed year like 2062 is a mistake, not a stay. */
 export const MAX_EXTENSION_DAYS = 366;
@@ -91,18 +107,45 @@ export function bookingInExtraNights(
   );
 }
 
+/** Nights as [start, end) days. */
+export interface Nights {
+  start: string;
+  end: string;
+}
+
 /**
- * The booking that stops the room from taking the extension, or null. A
- * hosting with a room of its own needs the room free. Guests staying in the
+ * The nights still to come that a changed stay holds and the stay before the
+ * change did not. `before` is null when the stay is new to the room.
+ */
+export function addedNights(
+  before: { from: unknown; to: unknown } | null,
+  after: { from: unknown; to: unknown },
+  today: string,
+): Nights[] {
+  const next = stayNights(after.from, after.to);
+  if (!next) return [];
+  const start = next.start > today ? next.start : today;
+  const { end } = next;
+  const held = before && stayNights(before.from, before.to);
+  const added = held
+    ? [
+        { start, end: end < held.start ? end : held.start },
+        { start: start > held.end ? start : held.end, end },
+      ]
+    : [{ start, end }];
+  return added.filter((n) => n.start < n.end);
+}
+
+/**
+ * The booking that stops the room from taking a hosting on `nights`, or null.
+ * A hosting with a room of its own needs the room free. Guests staying in the
  * host's own room (SAME_ROOM) share it, so there a booking only stops them
  * when everyone together would not fit.
  */
-export function roomClash(
+export function clashOnNights(
   bookings: readonly RoomBooking[],
+  nights: readonly Nights[],
   stay: {
-    currentEnd: string;
-    newEnd: string;
-    today: string;
     hostingType: string;
     guestsCount: number;
     /** Residents living in the room now. */
@@ -110,15 +153,34 @@ export function roomClash(
     capacity: number;
   },
 ): RoomBooking | null {
-  const { currentEnd, newEnd, today } = stay;
-  const clash = bookingInExtraNights(bookings, currentEnd, newEnd, today);
+  const clashes = bookings.filter((b) =>
+    nights.some((n) =>
+      staysOverlap(
+        { checkIn: b.from, checkOut: b.to },
+        { checkIn: n.start, checkOut: n.end },
+      ),
+    ),
+  );
+  const clash = clashes[0] ?? null;
   if (!clash || stay.hostingType !== "SAME_ROOM") return clash;
-  const incoming = bookings
-    .filter((b) => bookingInExtraNights([b], currentEnd, newEnd, today))
-    .reduce((sum, b) => sum + b.people, 0);
+  const incoming = clashes.reduce((sum, b) => sum + b.people, 0);
   return stay.residents + stay.guestsCount + incoming > stay.capacity
     ? clash
     : null;
+}
+
+/** The booking that stops the room from taking an extension, or null. */
+export function roomClash(
+  bookings: readonly RoomBooking[],
+  stay: {
+    currentEnd: string;
+    newEnd: string;
+    today: string;
+  } & Parameters<typeof clashOnNights>[2],
+): RoomBooking | null {
+  const start = stay.currentEnd > stay.today ? stay.currentEnd : stay.today;
+  if (start >= stay.newEnd) return null;
+  return clashOnNights(bookings, [{ start, end: stay.newEnd }], stay);
 }
 
 /** "من 20/12/2026 إلى 25/12/2026" for a booking's nights. */
@@ -131,8 +193,10 @@ export function bookingPeriod(b: RoomBooking): BilingualText {
   };
 }
 
-const OPEN_HOSTING = sql`UPPER(h.status) NOT IN
-  ('CANCELLED','CANCELED','REJECTED','CHECKED_OUT','COMPLETED','LEFT')`;
+const OPEN_HOSTING = sql`UPPER(h.status) NOT IN (${sql.join(
+  CLOSED_STATUSES.map((s) => sql`${s}`),
+  sql`, `,
+)})`;
 
 function hostingBooking(r: any): RoomBooking {
   const host = [r.first_name, r.last_name].filter(Boolean).join(" ").trim();
@@ -149,7 +213,7 @@ function hostingBooking(r: any): RoomBooking {
 
 /**
  * Everything that holds a room of `propertyId`, apart from the hosting being
- * extended: other hostings, open reservations, and hosting requests that
+ * changed: other hostings, open reservations, and hosting requests that
  * picked the room but have no hosting yet (still being signed).
  */
 export async function loadRoomBookings(

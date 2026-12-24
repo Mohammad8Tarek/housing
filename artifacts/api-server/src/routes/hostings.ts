@@ -49,10 +49,13 @@ import { broadcastToProperty } from "../lib/websocket.js";
 import { toDay } from "../lib/date-range.js";
 import {
   EXTENDABLE_STATUSES,
+  addedNights,
   bookingInExtraNights,
   bookingPeriod,
+  clashOnNights,
   dmy,
   extensionDateIssue,
+  holdsRoom,
   linkedHostingRequest,
   loadHostHostings,
   loadRoomBookings,
@@ -255,6 +258,74 @@ function fmtListCompanion(c: Record<string, any>) {
   const out = fmtCompanion(c);
   if (linked) out.documentImage = c.documentImage;
   return out;
+}
+
+/** Why a change to a hosting was not saved. */
+type HostingRefusal = { refused: { code: string; text: BilingualText } };
+
+const HOSTING_CHANGED: BilingualText = {
+  ar: "الاستضافة اتغيرت من مستخدم تاني. حدّث الصفحة وجرّب تاني",
+  en: "Someone else changed this hosting. Refresh and try again",
+};
+
+/**
+ * The hotel a hosting's room is in. Legacy hostings sit in the host's hotel
+ * while their room is in the visit hotel, so the room is looked up there.
+ */
+function hostingRoomProperty(
+  propertyId: number,
+  roomId: number | null,
+  request: Awaited<ReturnType<typeof linkedHostingRequest>>,
+): number {
+  return request && Number(request.assigned_room_id) === roomId
+    ? Number(request.visit_hotel_id || request.property_id || propertyId)
+    : propertyId;
+}
+
+/**
+ * Locks the room for the rest of the transaction, so two date changes (or a
+ * reservation made at the same moment) are checked one after the other.
+ * Returns its capacity; 0 for a room in another hotel, which is not locked.
+ */
+async function lockRoomCapacity(
+  tenantDb: any,
+  propertyId: number,
+  roomPropertyId: number,
+  roomId: number,
+): Promise<number> {
+  if (roomPropertyId !== propertyId) return 0;
+  const [room] = await tenantDb
+    .select({ capacity: roomsTable.capacity })
+    .from(roomsTable)
+    .where(eq(roomsTable.id, roomId))
+    .for("update");
+  return room?.capacity ?? 0;
+}
+
+/** Who has the room booked besides this hosting, and who lives in it now. */
+async function loadRoomUse(
+  tenantDb: any,
+  propertyId: number,
+  roomPropertyId: number,
+  roomId: number,
+  hostingId: number,
+) {
+  const bookings =
+    roomPropertyId === propertyId
+      ? await loadRoomBookings(tenantDb, propertyId, roomId, hostingId)
+      : await withTenant(roomPropertyId, (visitDb) =>
+          loadRoomBookings(visitDb, roomPropertyId, roomId, null),
+        );
+  const [{ residents }] = await tenantDb
+    .select({ residents: count() })
+    .from(assignmentsTable)
+    .where(
+      and(
+        eq(assignmentsTable.roomId, roomId),
+        eq(assignmentsTable.status, "ACTIVE"),
+      ),
+    );
+  return { bookings, residents: Number(residents) };
 }
 
 async function fetchCompanions(tenantDb: any, hostingId: number) {
@@ -795,16 +866,16 @@ router.patch(
 
       // A new start or end date must keep the stay in order (end on or
       // after start), checked against the stored date it is paired with.
-      if (
+      const changesStay =
         parsed.data.expectedFrom !== undefined ||
-        parsed.data.expectedTo !== undefined
-      ) {
+        parsed.data.expectedTo !== undefined ||
+        parsed.data.roomId !== undefined;
+      let before: typeof hostingsTable.$inferSelect | undefined;
+      let roomPropertyId = propertyId;
+      if (changesStay) {
         const [cur] = await withTenant(propertyId, (tenantDb) =>
           tenantDb
-            .select({
-              expectedFrom: hostingsTable.expectedFrom,
-              expectedTo: hostingsTable.expectedTo,
-            })
+            .select()
             .from(hostingsTable)
             .where(eq(hostingsTable.id, params.data.id))
             .limit(1),
@@ -817,6 +888,15 @@ router.patch(
         if (issue) {
           sendFieldIssue(res, issue);
           return;
+        }
+        before = cur;
+        // A room picked on this screen is one of this hotel's rooms.
+        if (cur?.roomId && (parsed.data.roomId ?? cur.roomId) === cur.roomId) {
+          roomPropertyId = hostingRoomProperty(
+            propertyId,
+            cur.roomId,
+            await linkedHostingRequest(propertyId, cur),
+          );
         }
       }
 
@@ -859,6 +939,74 @@ router.patch(
           }
         }
 
+        // The room must be free in the nights this edit adds: a longer or
+        // moved stay, or every night left when the room itself changes.
+        // Nights the hosting already held are not checked again, so notes and
+        // a shorter stay can always be saved.
+        if (before) {
+          const roomId =
+            parsed.data.roomId === undefined
+              ? before.roomId
+              : parsed.data.roomId;
+          // Lock the room, then the hosting (same order as extend).
+          const capacity = roomId
+            ? await lockRoomCapacity(
+                tenantDb,
+                propertyId!,
+                roomPropertyId!,
+                roomId,
+              )
+            : 0;
+          const [current] = await tenantDb
+            .select()
+            .from(hostingsTable)
+            .where(eq(hostingsTable.id, params.data.id))
+            .for("update");
+          if (!current) return { updated: undefined } as const;
+          if (current.roomId !== before.roomId) {
+            return {
+              refused: { code: "HOSTING_CHANGED", text: HOSTING_CHANGED },
+            } as HostingRefusal;
+          }
+          const nights = addedNights(
+            roomId === current.roomId
+              ? { from: current.expectedFrom, to: current.expectedTo }
+              : null,
+            {
+              from: parsed.data.expectedFrom ?? current.expectedFrom,
+              to: parsed.data.expectedTo ?? current.expectedTo,
+            },
+            cairoToday(),
+          );
+          if (roomId && nights.length > 0 && holdsRoom(current.status)) {
+            const { bookings, residents } = await loadRoomUse(
+              tenantDb,
+              propertyId!,
+              roomPropertyId!,
+              roomId,
+              current.id,
+            );
+            const clash = clashOnNights(bookings, nights, {
+              hostingType: current.hostingType,
+              guestsCount: current.guestsCount,
+              residents,
+              capacity,
+            });
+            if (clash) {
+              const period = bookingPeriod(clash);
+              return {
+                refused: {
+                  code: "ROOM_BOOKED",
+                  text: {
+                    ar: `الغرفة محجوزة في التواريخ دي: ${clash.who.ar} ${period.ar}`,
+                    en: `The room is booked on these dates: ${clash.who.en} ${period.en}`,
+                  },
+                },
+              } as HostingRefusal;
+            }
+          }
+        }
+
         const [updated] =
           Object.keys(editable).length === 0
             ? await tenantDb
@@ -886,6 +1034,17 @@ router.patch(
 
       if ("conflict" in result) {
         res.status(409).json({ error: result.customError });
+        return;
+      }
+
+      if ("refused" in result) {
+        const { code, text } = result.refused;
+        res.status(409).json({
+          error: `${text.ar} (${text.en})`,
+          messageAr: text.ar,
+          messageEn: text.en,
+          code,
+        });
         return;
       }
 
@@ -1530,31 +1689,21 @@ router.post(
         return;
       }
 
-      // Legacy hostings sit in the host's hotel while their room is in the
-      // visit hotel, so the room is looked up there.
-      const visitHotelId = Number(
-        request?.visit_hotel_id || request?.property_id || propertyId,
+      const roomPropertyId = hostingRoomProperty(
+        propertyId,
+        before.roomId,
+        request,
       );
-      const roomPropertyId =
-        request && Number(request.assigned_room_id) === before.roomId
-          ? visitHotelId
-          : propertyId;
 
       type Outcome =
         | { refused: { code: string; text: BilingualText } }
         | { updated: typeof hostingsTable.$inferSelect };
       const result = await withTenant<Outcome>(propertyId, async (tenantDb) => {
         const roomId = before.roomId;
-        // Lock the room, then the hosting: two extensions (or a reservation
-        // made at the same moment) are checked one after the other.
-        const [room] =
-          roomId && roomPropertyId === propertyId
-            ? await tenantDb
-                .select({ capacity: roomsTable.capacity })
-                .from(roomsTable)
-                .where(eq(roomsTable.id, roomId))
-                .for("update")
-            : [];
+        // Lock the room, then the hosting (same order as the edit screen).
+        const capacity = roomId
+          ? await lockRoomCapacity(tenantDb, propertyId, roomPropertyId, roomId)
+          : 0;
         const [current] = await tenantDb
           .select()
           .from(hostingsTable)
@@ -1567,40 +1716,26 @@ router.post(
           current.expectedTo !== before.expectedTo
         ) {
           return {
-            refused: {
-              code: "HOSTING_CHANGED",
-              text: {
-                ar: "الاستضافة اتغيرت من مستخدم تاني. حدّث الصفحة وجرّب تاني",
-                en: "Someone else changed this hosting. Refresh and try again",
-              },
-            },
+            refused: { code: "HOSTING_CHANGED", text: HOSTING_CHANGED },
           };
         }
 
         if (roomId) {
-          const bookings =
-            roomPropertyId === propertyId
-              ? await loadRoomBookings(tenantDb, propertyId, roomId, id)
-              : await withTenant(roomPropertyId, (visitDb) =>
-                  loadRoomBookings(visitDb, roomPropertyId, roomId, null),
-                );
-          const [{ residents }] = await tenantDb
-            .select({ residents: count() })
-            .from(assignmentsTable)
-            .where(
-              and(
-                eq(assignmentsTable.roomId, roomId),
-                eq(assignmentsTable.status, "ACTIVE"),
-              ),
-            );
+          const { bookings, residents } = await loadRoomUse(
+            tenantDb,
+            propertyId,
+            roomPropertyId,
+            roomId,
+            id,
+          );
           const clash = roomClash(bookings, {
             currentEnd: oldEnd,
             newEnd,
             today,
             hostingType: current.hostingType,
             guestsCount: current.guestsCount,
-            residents: Number(residents),
-            capacity: room?.capacity ?? 0,
+            residents,
+            capacity,
           });
           if (clash) {
             const period = bookingPeriod(clash);

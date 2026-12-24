@@ -57,6 +57,18 @@ export function su(req: any) {
   };
 }
 
+/** Whether the caller may act on this hotel's records (no response sent). */
+export function hasPropertyAccess(req: any, propertyId: number): boolean {
+  const authUser = req?.authUser;
+  return !(
+    authUser &&
+    !authUser.isSystemAdmin &&
+    Array.isArray(authUser.propertyIds) &&
+    authUser.propertyIds.length > 0 &&
+    !authUser.propertyIds.includes(Number(propertyId))
+  );
+}
+
 /**
  * Block a non-system-admin from acting on a record that lives in a hotel they
  * are not a member of. Handlers that resolve the owning property from a record
@@ -73,14 +85,7 @@ export function assertPropertyAccess(
   res: any,
   propertyId: number,
 ): boolean {
-  const authUser = req?.authUser;
-  if (
-    authUser &&
-    !authUser.isSystemAdmin &&
-    Array.isArray(authUser.propertyIds) &&
-    authUser.propertyIds.length > 0 &&
-    !authUser.propertyIds.includes(Number(propertyId))
-  ) {
+  if (!hasPropertyAccess(req, propertyId)) {
     res.status(403).json({ error: "Access denied to this hotel's data" });
     return false;
   }

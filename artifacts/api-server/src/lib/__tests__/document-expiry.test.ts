@@ -12,10 +12,12 @@ import {
   DOCUMENT_ALERT_DAYS_SETTING_SQL,
   daysAfter,
   daysUntil,
+  documentDatesForMove,
   dueDocumentsCountSql,
   dueDocumentsListSql,
   dueDocumentsReportUrl,
   normalizeDocumentAlertDays,
+  type DocumentDates,
 } from "../document-expiry.js";
 
 describe("normalizeDocumentAlertDays", () => {
@@ -160,5 +162,42 @@ describe.skipIf(!ADMIN_URL)("due documents (Postgres)", () => {
     // A wider window picks up E5.
     const [wide] = await q(dueDocumentsCountSql(31, today));
     expect(wide.total).toBe(4);
+  });
+});
+
+const dates = (over: Partial<DocumentDates>) => ({
+  idExpiryDate: null,
+  passportExpiryDate: null,
+  contractEndDate: null,
+  openContract: false,
+  ...over,
+});
+
+describe("documentDatesForMove", () => {
+  it("copies every date to a new profile", () => {
+    const source = dates({
+      idExpiryDate: "2027-01-01",
+      passportExpiryDate: "2028-01-01",
+      contractEndDate: "2029-01-01",
+    });
+    expect(documentDatesForMove(source)).toEqual(source);
+  });
+
+  it("keeps a date only the target hotel has", () => {
+    const existing = dates({
+      idExpiryDate: "2026-01-01",
+      passportExpiryDate: "2026-02-01",
+      contractEndDate: "2026-03-01",
+    });
+    expect(
+      documentDatesForMove(dates({ idExpiryDate: "2030-01-01" }), existing),
+    ).toEqual({ ...existing, idExpiryDate: "2030-01-01" });
+  });
+
+  it("moves an open contract without the old end date, and back", () => {
+    const open = dates({ openContract: true });
+    const ended = dates({ contractEndDate: "2026-03-01" });
+    expect(documentDatesForMove(open, ended)).toEqual(open);
+    expect(documentDatesForMove(ended, open)).toEqual(ended);
   });
 });
