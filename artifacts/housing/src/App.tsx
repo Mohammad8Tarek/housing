@@ -36,6 +36,7 @@ const InHouse = lazy(() => import("@/pages/accommodation/in-house"));
 const RoomAssignment = lazy(
   () => import("@/pages/accommodation/room-assignment"),
 );
+const WaitingList = lazy(() => import("@/pages/accommodation/waiting-list"));
 const GuestHosting = lazy(() => import("@/pages/accommodation/guest-hosting"));
 const History = lazy(() => import("@/pages/accommodation/history"));
 const GateScanner = lazy(() => import("@/pages/gate-scanner/index"));
@@ -216,6 +217,11 @@ const APP_ROUTES: AppRouteDef[] = [
     path: "/accommodation/room-assignment",
     module: "accommodation",
     component: RoomAssignment,
+  },
+  {
+    path: "/accommodation/waiting-list",
+    module: "accommodation",
+    component: WaitingList,
   },
   {
     path: "/accommodation/guest-hosting",

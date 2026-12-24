@@ -34,6 +34,7 @@ export * from "./room_inventory";
 export * from "./whatsapp";
 export * from "./workers";
 export * from "./gate_logs";
+export * from "./bed_waiting_list";
 export * from "./gate-devices";
 export * from "./reports";
 export * from "./property_housing_ratings";

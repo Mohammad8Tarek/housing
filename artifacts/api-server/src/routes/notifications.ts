@@ -7,7 +7,11 @@ import {
   withTenant,
 } from "@workspace/db";
 import { eq, and, lte, gte, isNull, sql } from "drizzle-orm";
-import { requireAuth, hasPermission } from "../middlewares/permissions.js";
+import {
+  requireAuth,
+  hasPermission,
+  scopeAllowsProperty,
+} from "../middlewares/permissions.js";
 import { validate } from "../middlewares/validate.js";
 import { CommonListQuery } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
@@ -22,6 +26,10 @@ import {
   dueDocumentsReportUrl,
   normalizeDocumentAlertDays,
 } from "../lib/document-expiry.js";
+import {
+  loadWaitingList,
+  waitingBedNotifications,
+} from "../lib/bed-waiting-list.js";
 import {
   isAllPropertiesRequest,
   reportPropertyList,
@@ -44,13 +52,19 @@ router.get(
     const pid = propertyId ? parseInt(propertyId) : null;
     const authUser = (req as any).authUser;
 
-    // All Properties mode: only the document expiry alert, summed over every
-    // hotel the user may see profiles in (one hotel for a single-hotel user).
+    // All Properties mode: beds ready for people on the waiting lists, and the
+    // document expiry alert summed over every hotel the user may see profiles
+    // in (one hotel for a single-hotel user).
     if (!pid && isAllPropertiesRequest(req)) {
       try {
-        const notifications = can(authUser, "profiles", "view")
-          ? await allPropertiesDocumentAlert(req)
-          : [];
+        const notifications = [
+          ...(can(authUser, "accommodation", "view")
+            ? await allPropertiesWaitingBeds(req)
+            : []),
+          ...(can(authUser, "profiles", "view")
+            ? await allPropertiesDocumentAlert(req)
+            : []),
+        ];
         res.json({ count: notifications.length, notifications });
       } catch (err) {
         logger.error({ err }, "[notifications] all-properties failed");
@@ -77,6 +91,14 @@ router.get(
     const isSystemAdmin = authUser?.isSystemAdmin ?? false;
     const userRoles: string[] = authUser?.roles ?? [];
 
+    // Beds ready for people on the waiting list. Read before (not inside) the
+    // transaction below, so one request never holds two connections.
+    const waitingBeds =
+      canViewAccommodation &&
+      scopeAllowsProperty(authUser, "accommodation", "view", pid)
+        ? await waitingBedsForProperty({ id: pid })
+        : [];
+
     try {
       await withTenant(pid, async (tenantDb) => {
         const today = new Date().toISOString().split("T")[0];
@@ -97,7 +119,7 @@ router.get(
           entityType: string;
           targetUrl: string;
           createdAt: string;
-        }> = [];
+        }> = [...waitingBeds];
 
         const queries: Promise<any>[] = [];
         const queryLabels: string[] = [];
@@ -660,8 +682,7 @@ router.get(
 
         // Accommodation: residents with no gate activity for N days
         const absent = byLabel.absentResidents as
-          | { days: number; count: number }
-          | undefined;
+          { days: number; count: number } | undefined;
         if (absent && absent.count > 0) {
           notifications.push({
             id: `no-gate-activity-${absent.count}-${absent.days}`,
@@ -807,6 +828,37 @@ export function dueDocumentsNotification(
     targetUrl: dueDocumentsReportUrl(due.days, allProperties),
     createdAt: new Date().toISOString(),
   };
+}
+
+/** Waiting-list alerts of one hotel; none when the list cannot be read. */
+async function waitingBedsForProperty(property: {
+  id: number;
+  name?: string;
+  allProperties?: boolean;
+}) {
+  try {
+    return waitingBedNotifications(
+      await loadWaitingList(property.id),
+      property,
+    );
+  } catch (err) {
+    logger.warn(
+      { err, propertyId: property.id },
+      "[notifications] waiting list failed",
+    );
+    return [];
+  }
+}
+
+/** Waiting-list alerts of every hotel the user may see, each named. */
+async function allPropertiesWaitingBeds(req: any) {
+  const props = await reportPropertyList(req, "accommodation", "view");
+  const alerts = [];
+  for (const p of props)
+    alerts.push(
+      ...(await waitingBedsForProperty({ ...p, allProperties: true })),
+    );
+  return alerts;
 }
 
 /** The due-documents alert summed over every hotel the user may see. */

@@ -48,6 +48,7 @@ import {
   Laptop,
   QrCode,
   Map as MapIcon,
+  ListOrdered,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLogout, useGetSettings } from "@workspace/api-client-react";
@@ -127,6 +128,8 @@ function playNotificationSound() {
 function NotificationIcon({ type }: { type: string }) {
   if (type === "OVERDUE_CHECKOUT")
     return <AlertTriangle className="w-4 h-4 text-red-500 flex-shrink-0" />;
+  if (type === "WAITING_BED_READY")
+    return <BedDouble className="w-4 h-4 text-emerald-600 flex-shrink-0" />;
   if (type === "UPCOMING_CHECKOUT")
     return <Clock className="w-4 h-4 text-amber-500 flex-shrink-0" />;
   if (type === "RESERVATION_CHECKIN")
@@ -383,6 +386,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       href: "/accommodation/in-house",
       label: ar ? "المقيمون حالياً" : "In-House",
       icon: BedDouble,
+      permissionModule: "accommodation",
+    },
+    {
+      href: "/accommodation/waiting-list",
+      label: ar ? "قائمة الانتظار" : "Waiting List",
+      icon: ListOrdered,
       permissionModule: "accommodation",
     },
     {

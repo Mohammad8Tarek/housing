@@ -1638,4 +1638,22 @@ We wish you a safe trip and a pleasant stay! ✨';`,
         ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_expiry_date TEXT;
         ALTER TABLE profiles ADD COLUMN IF NOT EXISTS passport_expiry_date TEXT;`,
   },
+  {
+    // Employees waiting for a bed (lib/bed-waiting-list.ts). One open entry
+    // per person.
+    name: "tenant.bed_waiting_list",
+    q: `CREATE TABLE IF NOT EXISTS bed_waiting_list (
+          id SERIAL PRIMARY KEY,
+          profile_id INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'WAITING',
+          notes TEXT NOT NULL DEFAULT '',
+          created_by TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          closed_at TIMESTAMPTZ,
+          closed_by TEXT,
+          assignment_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_bed_waiting_list_status ON bed_waiting_list (status, created_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_bed_waiting_list_one_waiting ON bed_waiting_list (profile_id) WHERE status = 'WAITING';`,
+  },
 ];
