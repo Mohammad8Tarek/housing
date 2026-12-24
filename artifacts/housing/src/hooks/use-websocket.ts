@@ -51,6 +51,7 @@ const MODULE_QUERY_KEYS: Record<string, string[]> = {
     "/api/reservations",
     "/api/hostings",
     "/api/hosting-requests",
+    "/api/bed-waiting-list",
   ],
   notifications: ["/api/notifications"],
   dashboard: [

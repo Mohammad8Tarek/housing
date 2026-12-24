@@ -1108,6 +1108,21 @@ export const InHouseListQuery = CommonListQuery.extend({
   absent: z.enum(["1", "true"]).optional(),
 });
 
+// Bed waiting list
+export const BedWaitingListQuery = paginationQuery(100, 20)
+  .extend({
+    search: z.string().trim().max(200).optional(),
+    status: z.enum(["WAITING", "CLOSED"]).default("WAITING"),
+  })
+  .passthrough();
+export const AddToWaitingListBody = z.object({
+  propertyId: bId,
+  profileId: zId,
+  notes: zText(500)
+    .nullish()
+    .transform((v) => v ?? ""),
+});
+
 // Sessions (devices): public session id is a 16-char hex hash
 export const SessionIdParams = z.object({
   sid: z.string().regex(/^[a-f0-9]{16}$/),

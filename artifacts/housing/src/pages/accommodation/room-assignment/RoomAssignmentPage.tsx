@@ -5,6 +5,7 @@ import {
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  customFetch,
   useCreateAssignment,
   useListProperties,
   getListAssignmentsQueryKey,
@@ -531,6 +532,33 @@ export default function RoomAssignment() {
     setEmpSearch(`${emp.firstName} ${emp.lastName} (${emp.profileId})`);
     setShowDropdown(false);
   };
+
+  // Opened from the waiting list (?profile=<id>&roomId=&bed=): the person is
+  // picked too. Runs once per opened link, so clearing the person sticks.
+  const profileFromUrl = useRef(
+    Number(new URLSearchParams(window.location.search).get("profile")) || null,
+  );
+  useEffect(() => {
+    const id = profileFromUrl.current;
+    if (!id || typeof activePropertyId !== "number") return;
+    profileFromUrl.current = null;
+    customFetch<ProfileResult>(
+      `/api/profiles/${id}?propertyId=${activePropertyId}`,
+    )
+      .then((p) => {
+        if (p?.id !== id) return;
+        selectProfile({
+          ...p,
+          propertyId: activePropertyId,
+          propertyName: activeProp?.name ?? null,
+        });
+      })
+      .catch(() =>
+        toast.error(
+          ar ? "تعذر تحميل بيانات الموظف" : "Could not load the employee",
+        ),
+      );
+  }, [activePropertyId]);
 
   const clearProfile = () => {
     setSelectedProfile(null);
