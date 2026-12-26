@@ -135,19 +135,6 @@ export default function PortalAnalyticsDashboard({
           icon={Award}
           color="text-primary"
           bg="bg-primary/10"
-          delta={{
-            value: `${analytics?.evaluations?.responseRate || 0}%`,
-            isPositive: (analytics?.evaluations?.responseRate || 0) >= 50,
-          }}
-          sparklineData={[
-            5,
-            8,
-            12,
-            10,
-            15,
-            18,
-            analytics?.evaluations?.total || 20,
-          ]}
         />
         <DashboardKpiCard
           title={ar ? "الفعاليات والأنشطة" : "Portal Activities"}
@@ -160,11 +147,6 @@ export default function PortalAnalyticsDashboard({
           icon={Activity}
           color="text-emerald-600 dark:text-emerald-400"
           bg="bg-emerald-500/10"
-          delta={{
-            value: `${analytics?.activities?.upcoming || 0} قادمة`,
-            isPositive: true,
-          }}
-          sparklineData={[2, 3, 4, 3, 5, 6, analytics?.activities?.total || 7]}
         />
         <DashboardKpiCard
           title={ar ? "المستندات المنشورة" : "Portal Documents"}
@@ -173,16 +155,6 @@ export default function PortalAnalyticsDashboard({
           icon={FileText}
           color="text-blue-600 dark:text-blue-400"
           bg="bg-blue-500/10"
-          delta={{ value: "+2", isPositive: true }}
-          sparklineData={[
-            10,
-            12,
-            14,
-            15,
-            18,
-            20,
-            analytics?.documents?.total || 22,
-          ]}
         />
         <DashboardKpiCard
           title={ar ? "الانخراط والمشاركة" : "Total Engagement"}
@@ -195,16 +167,6 @@ export default function PortalAnalyticsDashboard({
           icon={Users}
           color="text-purple-600 dark:text-purple-400"
           bg="bg-purple-500/10"
-          delta={{ value: "+8.5%", isPositive: true }}
-          sparklineData={[
-            40,
-            55,
-            65,
-            70,
-            85,
-            95,
-            analytics?.overview?.totalEngagement || 110,
-          ]}
         />
       </div>
 

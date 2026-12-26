@@ -17,7 +17,9 @@ import { configuredDefaultPortalPassword } from "../../lib/portal-accounts.js";
 import {
   MAX_FAILED,
   LOCK_MINUTES,
+  hasActiveStay,
   isProfileActiveForPortal,
+  pickPortalIdentity,
   portalSession,
   requirePortalAuth,
   LoginSchema,
@@ -80,7 +82,8 @@ router.post("/login", loginLimits, async (req, res): Promise<void> => {
               .where(eq(profilePortalAccountsTable.profileId, profileId.trim()))
               .orderBy(sql`id DESC`)
               .limit(1);
-            return { emp, acc, propertyId: p.id };
+            const hasStay = await hasActiveStay(tenantDb, emp.id);
+            return { emp, acc, hasStay, propertyId: p.id };
           });
         } catch (error: any) {
           logger.warn(
@@ -92,24 +95,10 @@ router.post("/login", loginLimits, async (req, res): Promise<void> => {
       }),
     );
 
-    let profile: any = null;
-    let account: any = null;
-    let targetPropertyId: number | null = null;
-
-    for (const found of results) {
-      if (!found?.emp) continue;
-      if (!profile) {
-        profile = found.emp;
-        account = found.acc;
-        targetPropertyId = found.propertyId;
-      }
-      if (found.acc?.isActive) {
-        profile = found.emp;
-        account = found.acc;
-        targetPropertyId = found.propertyId;
-        break;
-      }
-    }
+    const identity = pickPortalIdentity(results);
+    const profile: any = identity?.emp ?? null;
+    const account: any = identity?.acc ?? null;
+    const targetPropertyId: number | null = identity?.propertyId ?? null;
 
     if (!profile) {
       res

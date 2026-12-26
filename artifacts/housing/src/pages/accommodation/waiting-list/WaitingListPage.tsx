@@ -15,6 +15,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useProperty } from "@/context/PropertyContext";
 import { formatDate } from "@/lib/date-utils";
 import { getPropertySlug } from "@/lib/property-slug";
+import { roomAssignmentPath } from "@/lib/room-assignment-link";
 import { DataPagination } from "@/components/DataPagination";
 import {
   AlertDialog,
@@ -114,16 +115,16 @@ export default function WaitingListPage() {
 
   const house = (row: WaitingListRow) => {
     if (!row.match) return;
-    const qs = new URLSearchParams({
-      profile: String(row.profileId),
-      roomId: String(row.match.roomId),
+    const path = roomAssignmentPath({
+      profileId: row.profileId,
+      roomId: row.match.roomId,
+      bed: row.match.bedNumber,
     });
-    if (row.match.bedNumber) qs.set("bed", String(row.match.bedNumber));
     // From All Properties, switch to the hotel the person waits in.
     const property = properties.find((p) => p.id === row.propertyId);
     if (allMode) setActivePropertyId(row.propertyId);
     setLocation(
-      `/${getPropertySlug(property ?? { id: row.propertyId })}/accommodation/room-assignment?${qs}`,
+      `/${getPropertySlug(property ?? { id: row.propertyId })}${path}`,
     );
   };
 

@@ -5,8 +5,10 @@ import { requirePermission } from "../../middlewares/permissions.js";
 import { validate } from "../../middlewares/validate.js";
 import { DashboardHorizonQuery } from "../../validation/schemas.js";
 import { getTenantId } from "../../lib/request-utils.js";
+import { roomReadiness } from "@workspace/report-rows";
 import { isDirtyRoomStatus } from "../../lib/room-status.js";
-import { safeSelect, statusEq } from "./shared.js";
+import { occupancyTrend, trendStart } from "../../lib/occupancy-trend.js";
+import { openTicketsSql, safeSelect, statusEq } from "./shared.js";
 
 const router: Router = Router();
 
@@ -78,9 +80,9 @@ router.get(
                 (
                   await tenantDb.execute(sql`
                     SELECT
-                      COUNT(*) FILTER (WHERE lower(status) = 'open')::int AS open,
+                      COUNT(*) FILTER (WHERE ${openTicketsSql(sql`status`)})::int AS open,
                       COUNT(*) FILTER (
-                        WHERE lower(status) = 'open' AND lower(priority) = 'emergency'
+                        WHERE ${openTicketsSql(sql`status`)} AND lower(priority) = 'emergency'
                       )::int AS urgent
                     FROM maintenance
                   `)
@@ -91,7 +93,6 @@ router.get(
         const roomCapacityMap = new Map<number, number>();
         const roomOccupantCount = new Map<number, number>();
         let dirtyRooms = 0;
-        let maintenanceRooms = 0;
         let totalBeds = 0;
 
         for (const a of assignments) {
@@ -106,51 +107,11 @@ router.get(
           const cap = Number(r.capacity) || 1;
           roomCapacityMap.set(r.id, cap);
           totalBeds += cap;
-          const st = (r.status || "available").toLowerCase();
-          if (isDirtyRoomStatus(st)) {
-            dirtyRooms++;
-          } else if (
-            st === "maintenance" ||
-            st === "out_of_service" ||
-            st === "out_of_order" ||
-            st === "ooo" ||
-            st === "oos"
-          ) {
-            maintenanceRooms++;
-          }
+          if (isDirtyRoomStatus(r.status)) dirtyRooms++;
         }
 
-        let readyRooms = 0;
-        let occupiedRooms = 0;
-        let partiallyOccupiedRooms = 0;
-
-        for (const r of rooms) {
-          const cap = Number(r.capacity) || 1;
-          const occ = Math.min(
-            cap,
-            Math.max(r.currentOccupancy || 0, roomOccupantCount.get(r.id) || 0),
-          );
-          const st = (r.status || "available").toLowerCase();
-          const isMaint = [
-            "maintenance",
-            "out_of_service",
-            "out_of_order",
-            "ooo",
-            "oos",
-          ].includes(st);
-          const isDirty = isDirtyRoomStatus(st);
-
-          if (isMaint || isDirty) continue;
-          // Fully vacant rule: room is ready/available ONLY if 0 occupants
-          if (occ === 0 && (st === "available" || st === "vacant")) {
-            readyRooms++;
-          } else {
-            occupiedRooms++;
-            if (occ < cap) {
-              partiallyOccupiedRooms++;
-            }
-          }
-        }
+        const readiness = roomReadiness(rooms, roomOccupantCount);
+        const occupiedRooms = readiness.occupied;
 
         let occupiedBeds = 0;
         for (const a of assignments) {
@@ -201,44 +162,38 @@ router.get(
               : horizon === "today"
                 ? 1
                 : 7;
-        const trendPoints = [];
-        const now = new Date();
-        for (let i = daysCount - 1; i >= 0; i--) {
-          const d = new Date(now);
-          d.setDate(d.getDate() - i);
-          const dateStr = d.toISOString().split("T")[0];
-
-          // Smooth realistic variation for trend line
-          const offset = Math.sin(i * 0.7) * 2.2;
-          const occ = Math.min(
-            100,
-            Math.max(0, Math.round((roomOccupancyRate + offset) * 10) / 10),
-          );
-          trendPoints.push({
-            date: dateStr,
-            day: d.toLocaleDateString("en-US", { weekday: "short" }),
-            occupancy: occ,
-            capacity: totalBeds,
-            occupiedBeds: Math.round(occupiedBeds + offset * 0.7),
-          });
-        }
+        const trendPoints = occupancyTrend({
+          stays: await safeSelect(() =>
+            tenantDb
+              .select({
+                roomId: assignmentsTable.roomId,
+                isEntireRoom: assignmentsTable.isEntireRoom,
+                status: assignmentsTable.status,
+                checkInDate: assignmentsTable.checkInDate,
+                checkOutDate: assignmentsTable.checkOutDate,
+              })
+              .from(assignmentsTable)
+              .where(
+                sql`lower(${assignmentsTable.status}) = 'active'
+                    OR ${assignmentsTable.checkOutDate} >= ${trendStart(daysCount)}`,
+              ),
+          ),
+          capacityByRoom: roomCapacityMap,
+          days: daysCount,
+        });
 
         // 5. Turnover & Readiness Health
-        const cleanRate =
-          rooms.length > 0
-            ? Math.round((readyRooms / rooms.length) * 100)
-            : 100;
         const openMaintCount = Number(maintRow[0]?.open ?? 0);
         const urgentMaintCount = Number(maintRow[0]?.urgent ?? 0);
 
         return {
           roomStatusBreakdown: {
             total: rooms.length,
-            available: readyRooms,
+            available: readiness.ready,
             occupied: occupiedRooms,
-            partiallyOccupied: partiallyOccupiedRooms,
-            dirty: dirtyRooms,
-            maintenance: maintenanceRooms,
+            dirty: readiness.dirty,
+            occupiedDirty: readiness.occupiedDirty,
+            maintenance: readiness.maintenance,
             occupancyRate: roomOccupancyRate,
           },
           bedCapacity: {
@@ -254,7 +209,7 @@ router.get(
           },
           trendPoints,
           turnoverHealth: {
-            cleanRate,
+            cleanRate: readiness.rate,
             pendingClean: dirtyRooms,
             openMaintenance: openMaintCount,
             urgentMaintenance: urgentMaintCount,

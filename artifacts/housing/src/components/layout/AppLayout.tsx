@@ -166,7 +166,7 @@ function NotificationIcon({ type }: { type: string }) {
     return <FileText className="w-4 h-4 text-blue-500 flex-shrink-0" />;
   if (type === "NEW_ACTIVITY")
     return <CalendarCheck className="w-4 h-4 text-purple-500 flex-shrink-0" />;
-  return <Bell className="w-4 h-4 text-sidebar-foreground/70 flex-shrink-0" />;
+  return <Bell className="w-4 h-4 text-muted-foreground flex-shrink-0" />;
 }
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
@@ -768,7 +768,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         {canSwitchOrViewProperties &&
                           activeProperty &&
                           activePropertyId !== "all" && (
-                            <span className="text-[9px] font-mono text-sidebar-foreground/70 uppercase bg-muted px-1 rounded">
+                            <span className="text-[9px] font-mono text-muted-foreground uppercase bg-muted px-1 rounded">
                               {activeProperty.code}
                             </span>
                           )}
@@ -777,7 +777,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent className="w-60" align="start">
                       <div className="flex items-center justify-between px-2 py-1.5">
-                        <DropdownMenuLabel className="p-0 text-xs text-sidebar-foreground/70 uppercase tracking-wide">
+                        <DropdownMenuLabel className="p-0 text-xs text-muted-foreground uppercase tracking-wide">
                           {ar ? "تبديل الفرع / المنشأة" : "Switch Property"}
                         </DropdownMenuLabel>
                         {isSuperAdmin && (
@@ -834,7 +834,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <p className="font-medium text-sm truncate">
                               {p.displayName || p.name}
                             </p>
-                            <p className="text-xs text-sidebar-foreground/70 font-mono">
+                            <p className="text-xs text-muted-foreground font-mono">
                               {p.code}
                             </p>
                           </div>
@@ -867,7 +867,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       {activeProperty.displayName || activeProperty.name}
                     </span>
                     {canSwitchOrViewProperties && (
-                      <span className="ml-1 text-[9px] font-mono text-sidebar-foreground/70 uppercase bg-muted px-1 rounded">
+                      <span className="ml-1 text-[9px] font-mono text-muted-foreground uppercase bg-muted px-1 rounded">
                         {activeProperty.code}
                       </span>
                     )}
@@ -979,7 +979,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   {notifications.length === 0 ? (
                     <div className="py-6 text-center">
                       <Bell className="w-8 h-8 mx-auto mb-2 opacity-20" />
-                      <p className="text-sm text-sidebar-foreground/70">
+                      <p className="text-sm text-muted-foreground">
                         {ar
                           ? "لا توجد إشعارات حالياً"
                           : "No notifications right now"}
@@ -1041,7 +1041,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                 <span className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />
                               )}
                             </div>
-                            <p className="text-xs text-sidebar-foreground/70 mt-0.5 line-clamp-2">
+                            <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
                               {ar ? n.descriptionAr : n.description}
                             </p>
                             <Badge
@@ -1060,7 +1060,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           {!isSeen && (
                             <button
                               onClick={(e) => markOneSeen(n.id, e)}
-                              className="opacity-0 group-hover:opacity-100 transition-opacity ml-1 flex-shrink-0 text-sidebar-foreground/70 hover:text-sidebar-foreground"
+                              className="opacity-0 group-hover:opacity-100 transition-opacity ml-1 flex-shrink-0 text-muted-foreground hover:text-foreground"
                               title={ar ? "تعليم كمقروء" : "Mark as read"}
                             >
                               <span className="text-xs">✓</span>
@@ -1159,7 +1159,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         </span>
                       )}
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-sidebar-foreground/70" />
+                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
@@ -1176,7 +1176,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </Badge>
                         )}
                       </div>
-                      <p className="text-xs text-sidebar-foreground/70 capitalize mt-0.5">
+                      <p className="text-xs text-muted-foreground capitalize mt-0.5">
                         {isSuperAdmin
                           ? ar
                             ? "صلاحيات سيادية شاملة"

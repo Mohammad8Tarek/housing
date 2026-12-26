@@ -45,6 +45,7 @@ import {
   exportSelectedTicketsExcel as exportSelectedTicketsExcelUtil,
 } from "./utils/ticket-export";
 import { useAllRows } from "@/lib/use-all-rows";
+import { ticketTab } from "@workspace/report-rows";
 
 // Newest report first, then highest id (same order as the API).
 function newestTicketFirst(a: any, b: any) {
@@ -778,7 +779,7 @@ export default function Tickets() {
       }
     | undefined;
   const countPage = (status: string) =>
-    allTickets?.filter((t: any) => t.status === status).length || 0;
+    allTickets?.filter((t: any) => ticketTab(t.status) === status).length || 0;
   const totalCount = serverCounts?.all ?? (paginationData.total || 0);
   const openCount = serverCounts?.open ?? countPage("open");
   const inProgressCount = serverCounts?.in_progress ?? countPage("in_progress");

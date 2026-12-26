@@ -5,11 +5,14 @@ import { ShieldCheck } from "lucide-react";
 
 interface ReadinessTrackerProps {
   totalRooms: number;
+  /** Vacant and clean. */
   available: number;
   occupied: number;
+  /** Vacant, waiting for cleaning. */
   dirty: number;
   maintenance: number;
-  cleanRate?: number;
+  /** Of `occupied`, the rooms that also wait for cleaning. */
+  occupiedDirty?: number;
 }
 
 export function ReadinessTrackerBar({
@@ -18,7 +21,7 @@ export function ReadinessTrackerBar({
   occupied = 0,
   dirty = 0,
   maintenance = 0,
-  cleanRate,
+  occupiedDirty = 0,
 }: ReadinessTrackerProps) {
   const { language } = useLanguage();
   const ar = language === "ar";
@@ -29,7 +32,7 @@ export function ReadinessTrackerBar({
   const pDirty = (dirty / total) * 100;
   const pMaint = (maintenance / total) * 100;
 
-  const rate = cleanRate !== undefined ? cleanRate : Math.round(pAvail);
+  const rate = Math.round(pAvail);
 
   return (
     <div className="p-4 rounded-2xl bg-card/75 backdrop-blur-xl border border-border/50 shadow-md space-y-3">
@@ -111,13 +114,19 @@ export function ReadinessTrackerBar({
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 inline-block" />
           <span className="font-medium text-foreground">{occupied}</span>{" "}
-          <span>{ar ? "مشغولة" : "Occupied"}</span>
+          <span>
+            {ar ? "مشغولة" : "Occupied"}
+            {occupiedDirty > 0 &&
+              (ar
+                ? ` (منها ${occupiedDirty} تحتاج نظافة)`
+                : ` (${occupiedDirty} to clean)`)}
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
           <span className="font-medium text-foreground">{dirty}</span>{" "}
-          <span>{ar ? "تحتاج نظافة" : "Need Cleaning"}</span>
+          <span>{ar ? "فاضية وتحتاج نظافة" : "Vacant, Need Cleaning"}</span>
         </div>
 
         <div className="flex items-center gap-1.5">

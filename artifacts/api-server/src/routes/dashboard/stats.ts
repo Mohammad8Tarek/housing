@@ -22,8 +22,19 @@ import {
   isAllPropertiesRequest,
   reportPropertyList,
 } from "../../lib/report-property-list.js";
+import {
+  isMaintenanceRoomStatus,
+  readinessRate,
+  roomReadiness,
+} from "@workspace/report-rows";
 import { isDirtyRoomStatus } from "../../lib/room-status.js";
-import { safeCount, safeSelect, statusEq } from "./shared.js";
+import {
+  activeTicketsSql,
+  openTicketsSql,
+  safeCount,
+  safeSelect,
+  statusEq,
+} from "./shared.js";
 import { logger } from "../../lib/logger.js";
 import {
   canViewSensitive,
@@ -59,6 +70,7 @@ router.get(
                     roomNumber: roomsTable.roomNumber,
                     capacity: roomsTable.capacity,
                     status: roomsTable.status,
+                    currentOccupancy: roomsTable.currentOccupancy,
                     gender: roomsTable.gender,
                   })
                   .from(roomsTable),
@@ -93,9 +105,7 @@ router.get(
                   tenantDb
                     .select({ count: count() })
                     .from(maintenanceTable)
-                    .where(
-                      sql`lower(${maintenanceTable.status}) IN ('open', 'in_progress')`,
-                    ),
+                    .where(activeTicketsSql(maintenanceTable.status)),
                 ),
                 safeCount(() =>
                   tenantDb
@@ -136,9 +146,7 @@ router.get(
                       reportedAt: maintenanceTable.reportedAt,
                     })
                     .from(maintenanceTable)
-                    .where(
-                      sql`lower(${maintenanceTable.status}) IN ('open', 'in_progress')`,
-                    )
+                    .where(activeTicketsSql(maintenanceTable.status))
                     .orderBy(desc(maintenanceTable.reportedAt))
                     .limit(6),
                 ),
@@ -164,11 +172,10 @@ router.get(
 
               const roomCapacityMap = new Map<number, number>();
               const roomNumberMap = new Map<number, string>();
-              const roomOccMap = new Map<number, number>();
+              const residentsByRoom = new Map<number, number>();
               let totalBeds = 0;
               let dirtyRooms = 0;
               let oooRooms = 0;
-              let availableRooms = 0;
               let occupiedRooms = 0;
 
               for (const r of allRooms) {
@@ -178,33 +185,21 @@ router.get(
                 totalBeds += cap;
 
                 const st = (r.status || "available").toLowerCase();
-                // Per-room occupancy from active assignments (entire-room
-                // locks occupy the whole capacity). Fully-vacant-only rule:
-                // a room with any occupied bed is NOT available.
-                let occ = 0;
-                for (const a of activeAssigns) {
-                  if (a.roomId !== r.id) continue;
-                  occ += a.isEntireRoom ? cap : 1;
-                }
-                roomOccMap.set(r.id, Math.min(cap, occ));
+                const residents = activeAssigns.filter(
+                  (a) => a.roomId === r.id,
+                ).length;
+                residentsByRoom.set(r.id, residents);
 
                 // Counted the same way as the single-hotel dashboard, so the
                 // All Properties totals equal the hotels' own figures added up.
                 if (isDirtyRoomStatus(st)) {
                   dirtyRooms++;
-                } else if (
-                  st === "maintenance" ||
-                  st === "out_of_service" ||
-                  st === "out_of_order"
-                ) {
+                } else if (isMaintenanceRoomStatus(st)) {
                   oooRooms++;
                 }
-                if (occ > 0) occupiedRooms++;
+                if (residents > 0) occupiedRooms++;
               }
-              availableRooms = Math.max(
-                0,
-                allRooms.length - occupiedRooms - dirtyRooms - oooRooms,
-              );
+              const readiness = roomReadiness(allRooms, residentsByRoom);
 
               let occupiedBeds = 0;
               for (const a of activeAssigns) {
@@ -226,13 +221,6 @@ router.get(
                 totalRooms > 0
                   ? Math.round((occupiedRooms / totalRooms) * 1000) / 10
                   : 0;
-              const cleanRate =
-                totalRooms > 0
-                  ? Math.round(
-                      ((availableRooms + occupiedRooms) / totalRooms) * 100,
-                    )
-                  : 100;
-
               const formattedArrivals = (recentArrivals || []).map(
                 (arr: any) => ({
                   ...arr,
@@ -255,10 +243,11 @@ router.get(
               return {
                 totalRooms,
                 occupiedRooms,
-                availableRooms,
+                availableRooms: readiness.ready,
                 dirtyRooms,
                 oooRooms,
-                cleanRate,
+                cleanRate: readiness.rate,
+                readiness,
                 totalBeds,
                 occupiedBeds,
                 availableBeds,
@@ -354,19 +343,12 @@ router.get(
       totals.totalRooms > 0
         ? Math.round((totals.occupiedRooms / totals.totalRooms) * 1000) / 10
         : 0;
-    const aggregateCleanRate =
-      totals.totalRooms > 0
-        ? Math.round(
-            ((totals.availableRooms + totals.occupiedRooms) /
-              totals.totalRooms) *
-              100,
-          )
-        : 100;
-
     totals.occupancyRate = aggregateBedRate;
     totals.bedOccupancyRate = aggregateBedRate;
     totals.roomOccupancyRate = aggregateRoomRate;
-    totals.cleanRate = aggregateCleanRate;
+    totals.cleanRate = readinessRate(totals.availableRooms, totals.totalRooms);
+    const readinessTotal = (key: "occupied" | "dirty" | "occupiedDirty") =>
+      perProperty.reduce((n, p: any) => n + (p.readiness?.[key] ?? 0), 0);
 
     // Aggregate Departments across all properties
     const deptMap = new Map<string, number>();
@@ -442,8 +424,9 @@ router.get(
       roomStatusBreakdown: {
         total: totals.totalRooms,
         available: totals.availableRooms,
-        occupied: totals.occupiedRooms,
-        dirty: totals.dirtyRooms,
+        occupied: readinessTotal("occupied"),
+        dirty: readinessTotal("dirty"),
+        occupiedDirty: readinessTotal("occupiedDirty"),
         maintenance: totals.oooRooms,
         occupancyRate: totals.roomOccupancyRate,
       },
@@ -491,6 +474,7 @@ router.get(
             id: roomsTable.id,
             capacity: roomsTable.capacity,
             status: roomsTable.status,
+            currentOccupancy: roomsTable.currentOccupancy,
             buildingId: roomsTable.buildingId,
           })
           .from(roomsTable),
@@ -531,7 +515,7 @@ router.get(
           tenantDb
             .select({ count: count() })
             .from(maintenanceTable)
-            .where(statusEq(maintenanceTable.status, "open")),
+            .where(openTicketsSql(maintenanceTable.status)),
         ),
         safeCount(() =>
           tenantDb
@@ -556,25 +540,13 @@ router.get(
 
       const roomCapacityMap = new Map<number, number>();
       let totalBeds = 0;
-      let readyRooms = 0;
       let dirtyRooms = 0;
-      let maintenanceRooms = 0;
 
       for (const r of allRooms) {
         const cap = Number(r.capacity) || 1;
         roomCapacityMap.set(r.id, cap);
         totalBeds += cap;
-
-        const st = (r.status || "available").toLowerCase();
-        if (isDirtyRoomStatus(st)) {
-          dirtyRooms++;
-        } else if (
-          st === "maintenance" ||
-          st === "out_of_service" ||
-          st === "out_of_order"
-        ) {
-          maintenanceRooms++;
-        }
+        if (isDirtyRoomStatus(r.status)) dirtyRooms++;
       }
 
       // Compute occupied beds and rooms taking isEntireRoom into account
@@ -596,10 +568,7 @@ router.get(
 
       const totalRooms = allRooms.length;
       const occupiedRooms = roomOccupantCount.size;
-      const availableRooms = Math.max(
-        0,
-        totalRooms - occupiedRooms - dirtyRooms - maintenanceRooms,
-      );
+      const readiness = roomReadiness(allRooms, roomOccupantCount);
       const availableBeds = Math.max(0, totalBeds - occupiedBeds);
 
       // Bed-level occupancy (true capacity utilization)
@@ -614,10 +583,10 @@ router.get(
       return {
         totalRooms,
         occupiedRooms,
-        availableRooms,
-        readyRooms: availableRooms,
+        availableRooms: readiness.ready,
+        readyRooms: readiness.ready,
         dirtyRooms,
-        maintenanceRooms,
+        maintenanceRooms: readiness.maintenance,
         totalBeds,
         occupiedBeds,
         availableBeds,
@@ -1175,7 +1144,7 @@ router.get(
             buildingsTable,
             eq(roomsTable.buildingId, buildingsTable.id),
           )
-          .where(statusEq(maintenanceTable.status, "open"))
+          .where(openTicketsSql(maintenanceTable.status))
           .orderBy(desc(maintenanceTable.reportedAt))
           .limit(20),
       );

@@ -16,6 +16,7 @@ import { eq, and, or, sql, not, count } from "drizzle-orm";
 import { broadcastToProperty } from "./websocket.js";
 import { logActivity } from "./activity-logger.js";
 import { documentDatesForMove } from "./document-expiry.js";
+import { carryPortalAccountToHotel } from "./portal-accounts.js";
 import { su } from "./request-utils.js";
 import { completeStayReservationInTx } from "./stay-checkout.js";
 import { hasPermission } from "../middlewares/permissions.js";
@@ -842,6 +843,21 @@ export async function executeCrossPropertyTransfer(
   }
   const createdInTarget = moved;
 
+  // The resident's portal account goes to the new hotel with them.
+  await carryPortalAccountToHotel(
+    {
+      propertyId: actualSourcePropertyId,
+      profileId: oldAssignment.profileId,
+    },
+    { propertyId: targetPropertyId, profileId: targetProfile.id },
+    { closeSource: archiveSourceProfile },
+  ).catch((err) => {
+    logger.error(
+      { err },
+      "[cross-property] carrying the portal account to the new hotel failed",
+    );
+  });
+
   // 6. Log activities and emit WebSockets to both source and target properties
   const s = su(req);
   const oldRoomNum = oldRoom?.roomNumber ?? "?";
@@ -1235,6 +1251,16 @@ export async function healOrphanAssignments(): Promise<number> {
               { err: e },
               `[auto-heal] closeSourceAssignment warning`,
             ),
+          );
+          await carryPortalAccountToHotel(
+            {
+              propertyId: foundSource.propertyId,
+              profileId: foundSource.profile.id,
+            },
+            { propertyId: prop.id, profileId: targetProfile.id },
+            { closeSource: true },
+          ).catch((e) =>
+            logger.warn({ err: e }, `[auto-heal] portal account warning`),
           );
 
           healedCount++;

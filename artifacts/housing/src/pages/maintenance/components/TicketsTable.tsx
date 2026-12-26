@@ -40,6 +40,7 @@ import {
   statusColor,
 } from "../utils/ticket-constants";
 import { formatDuration, STATUS_AR, STATUS_EN } from "../utils/ticket-duration";
+import { ticketTab } from "@workspace/report-rows";
 
 export function TicketRequesterCell({
   ticket,
@@ -471,7 +472,7 @@ export function TicketsTable({
                   >
                     <span
                       className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        req.status === "open"
+                        ticketTab(req.status) === "open"
                           ? "bg-blue-500"
                           : req.status === "in_progress"
                             ? "bg-amber-500"

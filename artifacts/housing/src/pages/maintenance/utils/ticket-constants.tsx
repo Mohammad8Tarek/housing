@@ -127,6 +127,7 @@ export const priorityColor = (p: string) => {
 export const statusColor = (s: string) => {
   switch ((s || "").toLowerCase()) {
     case "open":
+    case "pending":
       return "bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200 dark:border-blue-800";
     case "in_progress":
       return "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800";

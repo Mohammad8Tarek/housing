@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { differenceInDays } from "date-fns";
 import { formatDate } from "@/lib/date-utils";
+import { roomAssignmentPath } from "@/lib/room-assignment-link";
 import type {
   ProfileDetailState,
   ProfileDetailView,
@@ -156,9 +157,7 @@ export function renderCurrentHousingCard(
                 ? "لا يوجد تسكين نشط حالياً لهذا الموظف"
                 : "No active housing assignment for this employee"}
             </p>
-            <Link
-              href={`/accommodation/room-assignment?profileId=${profileId}`}
-            >
+            <Link href={roomAssignmentPath({ profileId })}>
               <Button
                 size="sm"
                 className="gap-1.5 mt-1 bg-primary text-primary-foreground hover:bg-primary/90"

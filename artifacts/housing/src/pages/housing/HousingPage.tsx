@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { loadXlsx } from "@/lib/lazy-xlsx";
 import { getExportFileName } from "@/lib/date-utils";
+import { roomReadiness } from "@workspace/report-rows";
 import { toast } from "sonner";
 import { useState } from "react";
 import { downloadRoomImportTemplate } from "@/lib/room-importer-engine";
@@ -181,20 +182,11 @@ export function HousingPage() {
   const occPct =
     totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0;
 
-  const dirtyRooms = rooms.filter((r: any) => {
-    const s = (r.status || "").toLowerCase();
-    return s === "dirty" || s === "occupied_dirty";
-  }).length;
-
-  const maintenanceRooms = rooms.filter((r: any) => {
-    const s = (r.status || "").toLowerCase();
-    return (
-      s === "maintenance" || s === "out_of_service" || s === "out_of_order"
-    );
-  }).length;
-
-  const cleanRate =
-    totalRooms > 0 ? Math.round((availableRooms / totalRooms) * 100) : 100;
+  const residentsByRoom = new Map<number, number>();
+  for (const a of activeAssignments) {
+    residentsByRoom.set(a.roomId, (residentsByRoom.get(a.roomId) ?? 0) + 1);
+  }
+  const readiness = roomReadiness(rooms, residentsByRoom);
 
   const exportHousingConfiguration = async () => {
     if (!rooms.length && !buildings.length) {
@@ -504,7 +496,7 @@ export function HousingPage() {
         </div>
       </div>
 
-      {/* Executive Command KPI Cards with Sparklines & Deltas */}
+      {/* Executive KPI cards */}
       <div className="grid gap-4 grid-cols-2 sm:grid-cols-2 lg:grid-cols-4">
         <DashboardKpiCard
           title={ar ? "إجمالي المباني" : "Total Buildings"}
@@ -514,8 +506,6 @@ export function HousingPage() {
           icon={Building}
           color="text-violet-600 dark:text-violet-400"
           bg="bg-violet-500/10"
-          delta={{ value: "+1", isPositive: true }}
-          sparklineData={[2, 3, 3, 4, 4, 5, buildings.length || 5]}
         />
         <DashboardKpiCard
           title={ar ? "إجمالي الغرف" : "Total Rooms"}
@@ -525,8 +515,6 @@ export function HousingPage() {
           icon={MapPin}
           color="text-primary"
           bg="bg-primary/10"
-          delta={{ value: "+2.4%", isPositive: true }}
-          sparklineData={[65, 70, 72, 75, 78, 80, totalRooms || 80]}
         />
         <DashboardKpiCard
           title={ar ? "إشغال الغرف" : "Room Occupancy"}
@@ -536,12 +524,6 @@ export function HousingPage() {
           icon={Users}
           color="text-blue-600 dark:text-blue-400"
           bg="bg-blue-500/10"
-          delta={{
-            value: `${occPct}%`,
-            isPositive: occPct < 90,
-            isNeutral: occPct === 0,
-          }}
-          sparklineData={[60, 62, 65, 68, 70, 72, occPct || 70]}
         />
         <DashboardKpiCard
           title={ar ? "الغرف المتاحة بالكامل" : "Available Rooms"}
@@ -551,19 +533,17 @@ export function HousingPage() {
           icon={BedDouble}
           color="text-emerald-600 dark:text-emerald-400"
           bg="bg-emerald-500/10"
-          delta={{ value: "+3", isPositive: true }}
-          sparklineData={[15, 18, 14, 16, 12, 10, availableRooms || 10]}
         />
       </div>
 
       {/* Live Room Readiness & Turnover Tracker */}
       <ReadinessTrackerBar
         totalRooms={totalRooms}
-        available={availableRooms}
-        occupied={occupiedRooms}
-        dirty={dirtyRooms}
-        maintenance={maintenanceRooms}
-        cleanRate={cleanRate}
+        available={readiness.ready}
+        occupied={readiness.occupied}
+        occupiedDirty={readiness.occupiedDirty}
+        dirty={readiness.dirty}
+        maintenance={readiness.maintenance}
       />
 
       {/* ── TABS ── */}

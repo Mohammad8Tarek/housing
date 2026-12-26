@@ -57,6 +57,7 @@ import {
   profileHousingBlock,
   returnToOldHotel,
 } from "./eligibility.js";
+import { carryPortalAccountToHotel } from "../../lib/portal-accounts.js";
 import { validate } from "../../middlewares/validate.js";
 import { IdParams, SendWhatsAppBody } from "../../validation/schemas.js";
 
@@ -104,6 +105,8 @@ router.post(
     let crossPropertyNoteTag = "";
     let closeSourceAfterCreate: { targetName: string } | null = null;
     let newHotelName = "";
+    // Coming back from a hotel this user can't reach: its profile there.
+    let returnedFrom: { propertyId: number; profileId: number } | null = null;
 
     // Check if the profile exists locally in the target tenant schema
     const localProfile = await withTenant(propertyId, async (tenantDb) => {
@@ -178,6 +181,11 @@ router.post(
       if (back.from && hasPropertyAccess(req, back.from.propertyId)) {
         effectiveSourcePropId = back.from.propertyId;
         sourceProfileId = back.from.id;
+      } else if (back.from) {
+        returnedFrom = {
+          propertyId: back.from.propertyId,
+          profileId: back.from.id,
+        };
       }
     }
 
@@ -698,6 +706,24 @@ router.post(
         logger.error(
           { err: e },
           "[assignments] closing the source stay after transfer failed",
+        ),
+      );
+    }
+
+    // The resident's portal account comes along to this hotel.
+    const movedFrom =
+      effectiveSourcePropId && effectiveSourcePropId !== propertyId
+        ? { propertyId: effectiveSourcePropId, profileId: sourceProfileId }
+        : returnedFrom;
+    if (movedFrom) {
+      await carryPortalAccountToHotel(
+        movedFrom,
+        { propertyId, profileId: result.assignment!.profileId },
+        { closeSource: archiveSourceProfile && movedFrom !== returnedFrom },
+      ).catch((e) =>
+        logger.error(
+          { err: e },
+          "[assignments] carrying the portal account to the new hotel failed",
         ),
       );
     }

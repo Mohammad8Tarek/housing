@@ -24,6 +24,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ticketTab } from "@workspace/report-rows";
 
 interface TrackStats {
   total: number;
@@ -100,7 +101,7 @@ export function TicketsDualTrackHub({
 
   const getStatusBadge = (status: string) => {
     const st = (status || "open").toLowerCase();
-    if (st === "open") {
+    if (ticketTab(st) === "open") {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
           <Clock className="w-2.5 h-2.5" />

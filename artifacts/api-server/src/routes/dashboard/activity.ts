@@ -9,6 +9,7 @@ import {
   buildingsTable,
 } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
+import { ticketTab } from "@workspace/report-rows";
 import { requirePermission } from "../../middlewares/permissions.js";
 import { validate } from "../../middlewares/validate.js";
 import { DashboardActivityQuery } from "../../validation/schemas.js";
@@ -80,20 +81,14 @@ router.get(
           let satisfiedCount = 0;
 
           for (const t of tickets) {
-            const st = (t.status || "open").toLowerCase();
+            const tab = ticketTab(t.status);
             const pr = (t.priority || "medium").toLowerCase();
 
-            if (st === "open") open++;
-            else if (st === "in_progress" || st === "pending") approved++;
-            else if (st === "resolved" || st === "closed" || st === "completed")
-              done++;
+            if (tab === "open") open++;
+            else if (tab === "in_progress") approved++;
+            else done++;
 
-            if (
-              pr === "urgent" &&
-              st !== "closed" &&
-              st !== "resolved" &&
-              st !== "completed"
-            )
+            if (pr === "urgent" && (tab === "open" || tab === "in_progress"))
               urgent++;
 
             if (typeof t.rating === "number" && t.rating > 0) {

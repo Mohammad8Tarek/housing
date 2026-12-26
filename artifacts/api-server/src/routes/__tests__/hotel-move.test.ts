@@ -108,6 +108,26 @@ describe.skipIf(!ADMIN_URL)("moving between hotels", () => {
         code,
       ])
     )[0];
+  const addAccount = (
+    hotel: Hotel,
+    code: string,
+    passwordHash: string,
+    isActive = true,
+  ) =>
+    q(
+      `INSERT INTO ${SCHEMA[hotel]}.profile_portal_accounts
+         (profile_id, password_hash, must_change_password, is_active)
+       VALUES ($1, $2, false, $3)`,
+      [code, passwordHash, isActive],
+    );
+  const account = async (hotel: Hotel, code: string) =>
+    (
+      await q(
+        `SELECT password_hash, must_change_password, is_active
+           FROM ${SCHEMA[hotel]}.profile_portal_accounts WHERE profile_id = $1`,
+        [code],
+      )
+    )[0];
   let nextRoom = 1;
   const house = (
     propertyId: Hotel,
@@ -285,5 +305,84 @@ describe.skipIf(!ADMIN_URL)("moving between hotels", () => {
     expect((await profile(1, "B5")).status).toBe("TRANSFERRED");
     expect((await profile(2, "B5")).status).toBe("LEFT");
     expect(pushed).toHaveLength(0);
+  });
+
+  describe("the resident's portal account", () => {
+    const moveTo2 = async (id: number, roomId: number, body = {}) => {
+      const stay = await house(1, id);
+      expect(stay.status).toBe(201);
+      const moved = await post(`/assignments/${stay.body.id}/transfer`, {
+        propertyId: 1,
+        targetPropertyId: 2,
+        newRoomId: roomId,
+        newBedNumber: 1,
+        transferDate: new Date().toISOString(),
+        ...body,
+      });
+      expect(moved.status).toBe(200);
+    };
+
+    it("goes to the new hotel with the same password", async () => {
+      const id = await addProfile(1, "P1", "UNASSIGNED");
+      await addAccount(1, "P1", "hash-1");
+      await moveTo2(id, 31);
+      expect(await account(2, "P1")).toEqual({
+        password_hash: "hash-1",
+        must_change_password: false,
+        is_active: true,
+      });
+      expect((await account(1, "P1")).is_active).toBe(false);
+    });
+
+    it("comes back, with a password changed in the other hotel", async () => {
+      const old = await addProfile(1, "P2", "TRANSFERRED");
+      await addProfile(2, "P2", "LEFT");
+      await addAccount(1, "P2", "old-hash", false);
+      await addAccount(2, "P2", "new-hash");
+      expect((await house(1, old)).status).toBe(201);
+      expect(await account(1, "P2")).toMatchObject({
+        password_hash: "new-hash",
+        is_active: true,
+      });
+      expect((await account(2, "P2")).is_active).toBe(false);
+    });
+
+    it("comes back too when the user can't reach the other hotel", async () => {
+      userHotels = [1];
+      const old = await addProfile(1, "P3", "TRANSFERRED");
+      await addProfile(2, "P3", "LEFT");
+      await addAccount(1, "P3", "old-hash", false);
+      await addAccount(2, "P3", "new-hash");
+      expect((await house(1, old)).status).toBe(201);
+      expect(await account(1, "P3")).toMatchObject({
+        password_hash: "new-hash",
+        is_active: true,
+      });
+      expect((await account(2, "P3")).is_active).toBe(true);
+    });
+
+    it("stays off when the old hotel had switched it off", async () => {
+      const id = await addProfile(1, "P4", "UNASSIGNED");
+      await addAccount(1, "P4", "hash-4", false);
+      await moveTo2(id, 32);
+      expect(await account(2, "P4")).toBeUndefined();
+    });
+
+    it("keeps working in both hotels when the old profile stays in use", async () => {
+      const id = await addProfile(1, "P5", "UNASSIGNED");
+      await addAccount(1, "P5", "hash-5");
+      await moveTo2(id, 33, { archiveSourceProfile: false });
+      expect((await account(1, "P5")).is_active).toBe(true);
+      expect((await account(2, "P5")).is_active).toBe(true);
+    });
+
+    it("is not touched by a refused placement", async () => {
+      const old = await addProfile(1, "P6", "TRANSFERRED");
+      await addProfile(2, "P6", "LEFT");
+      await addAccount(2, "P6", "hash-6");
+      expect((await house(1, old, { roomId: 9999 })).status).toBe(404);
+      expect(await account(1, "P6")).toBeUndefined();
+      expect((await account(2, "P6")).is_active).toBe(true);
+    });
   });
 });

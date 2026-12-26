@@ -20,6 +20,8 @@ import {
 } from "../../middlewares/rate-limit.js";
 import {
   ChangePasswordSchema,
+  hasActiveStay,
+  pickPortalIdentity,
   toAsciiDigits,
   normalizeDateOnly,
   ForgotPasswordVerifySchema,
@@ -56,11 +58,7 @@ router.post(
       const { nationalId, roomNumber, dateOfBirth } = parsed.data;
       const properties = await db.select().from(propertiesTable);
 
-      let profile: any = null;
-      let account: any = null;
-      let targetPropertyId: number | null = null;
-      let settings: any = null;
-
+      const found: any[] = [];
       for (const p of properties) {
         try {
           const result = await withTenant(p.id, async (tenantDb) => {
@@ -90,17 +88,18 @@ router.post(
               .orderBy(sql`id DESC`)
               .limit(1);
             const [st] = await tenantDb.select().from(settingsTable).limit(1);
-            return { emp, acc, propertyId: p.id, st };
+            const hasStay = await hasActiveStay(tenantDb, emp.id);
+            return { emp, acc, hasStay, propertyId: p.id, st };
           });
-          if (result?.emp) {
-            profile = result.emp;
-            account = result.acc;
-            targetPropertyId = result.propertyId;
-            settings = result.st;
-            if (result.acc?.isActive) break;
-          }
+          found.push(result);
         } catch {}
       }
+      // Same choice as the login, so the reset lands on the account they use.
+      const identity = pickPortalIdentity(found);
+      const profile: any = identity?.emp ?? null;
+      const account: any = identity?.acc ?? null;
+      const targetPropertyId: number | null = identity?.propertyId ?? null;
+      const settings: any = identity?.st ?? null;
 
       const genericErrorMsg = "المعلومات المدخلة غير صحيحة";
 

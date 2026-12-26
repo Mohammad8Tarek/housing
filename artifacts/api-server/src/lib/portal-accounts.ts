@@ -1,5 +1,9 @@
-import { profilePortalAccountsTable, withTenant } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import {
+  profilePortalAccountsTable,
+  profilesTable,
+  withTenant,
+} from "@workspace/db";
+import { desc, eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 
@@ -157,4 +161,90 @@ export async function moveOrEnsureProfilePortalAccount(
 
     return await createAccount(tenantDb, next);
   });
+}
+
+/** One hotel's profile of a person (`profileId` is the profile row id). */
+export interface HotelProfile {
+  propertyId: number;
+  profileId: number;
+}
+
+const accountOf = async (tenantDb: any, staffCode: string) => {
+  const [account] = await tenantDb
+    .select()
+    .from(profilePortalAccountsTable)
+    .where(eq(profilePortalAccountsTable.profileId, staffCode))
+    .orderBy(desc(profilePortalAccountsTable.id))
+    .limit(1);
+  return account ?? null;
+};
+
+const staffCodeOf = async (tenantDb: any, profileRowId: number) => {
+  const [profile] = await tenantDb
+    .select({ code: profilesTable.profileId })
+    .from(profilesTable)
+    .where(eq(profilesTable.id, profileRowId))
+    .limit(1);
+  return normalizeProfileId(profile?.code);
+};
+
+/**
+ * After a move between hotels: the resident's portal account goes with them,
+ * password included, so they sign in as before and land in the new hotel.
+ *
+ * An account switched off in the hotel they came from is not carried, so a
+ * move never gives portal access back. With `closeSource` the old hotel's
+ * account is switched off once the new one is in place.
+ *
+ * Returns whether an account was carried over.
+ */
+export async function carryPortalAccountToHotel(
+  from: HotelProfile,
+  to: HotelProfile,
+  { closeSource }: { closeSource: boolean },
+): Promise<boolean> {
+  if (from.propertyId === to.propertyId) return false;
+
+  const source = await withTenant(from.propertyId, async (tenantDb) => {
+    const code = await staffCodeOf(tenantDb, from.profileId);
+    return code ? accountOf(tenantDb, code) : null;
+  });
+  if (!source?.isActive) return false;
+
+  const carried = await withTenant(to.propertyId, async (tenantDb) => {
+    const code = await staffCodeOf(tenantDb, to.profileId);
+    if (!code) return false;
+    const values = {
+      passwordHash: source.passwordHash,
+      mustChangePassword: source.mustChangePassword,
+      resetRequired: source.resetRequired,
+      passwordChangedAt: source.passwordChangedAt,
+      // A lockout follows the person too.
+      failedAttempts: source.failedAttempts,
+      lockedUntil: source.lockedUntil,
+      isActive: true,
+      updatedAt: new Date(),
+    };
+    const existing = await accountOf(tenantDb, code);
+    if (existing) {
+      await tenantDb
+        .update(profilePortalAccountsTable)
+        .set(values)
+        .where(eq(profilePortalAccountsTable.id, existing.id));
+    } else {
+      await tenantDb
+        .insert(profilePortalAccountsTable)
+        .values({ ...values, profileId: code });
+    }
+    return true;
+  });
+  if (!carried || !closeSource) return carried;
+
+  await withTenant(from.propertyId, (tenantDb) =>
+    tenantDb
+      .update(profilePortalAccountsTable)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(eq(profilePortalAccountsTable.id, source.id)),
+  );
+  return true;
 }
