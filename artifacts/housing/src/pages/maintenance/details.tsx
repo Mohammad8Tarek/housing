@@ -34,6 +34,7 @@ import { usePermission } from "@/hooks/use-permission";
 import { DetailSkeleton } from "@/components/ui/page-states";
 import { differenceInMinutes, differenceInHours } from "date-fns";
 import { formatDateTime } from "@/lib/date-utils";
+import { ticketTab } from "@workspace/report-rows";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { useAllRows } from "@/lib/use-all-rows";
 
@@ -64,12 +65,14 @@ const PRIORITY_AR: Record<string, string> = {
 };
 const STATUS_AR: Record<string, string> = {
   open: "مفتوحة",
+  pending: "معلقة",
   in_progress: "قيد التنفيذ",
   resolved: "محلولة",
   closed: "مغلقة",
 };
 const STATUS_EN: Record<string, string> = {
   open: "Open",
+  pending: "Pending",
   in_progress: "In Progress",
   resolved: "Completed",
   closed: "Closed",
@@ -287,6 +290,7 @@ export default function MaintenanceDetails() {
   const statusColor = (s: any) => {
     switch ((s || "").toLowerCase()) {
       case "open":
+      case "pending":
         return "bg-blue-100 text-blue-800";
       case "in_progress":
         return "bg-purple-100 text-purple-800";
@@ -757,7 +761,7 @@ export default function MaintenanceDetails() {
                   </div>
 
                   <div className="flex gap-2 pt-4">
-                    {ticket.status?.toLowerCase() === "open" && (
+                    {ticketTab(ticket.status) === "open" && (
                       <Button
                         onClick={() => {
                           const pId =

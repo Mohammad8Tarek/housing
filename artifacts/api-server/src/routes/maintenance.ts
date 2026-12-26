@@ -54,6 +54,7 @@ import {
   UpdateMaintenanceParams,
   DeleteMaintenanceParams,
 } from "@workspace/api-zod";
+import { ticketStatusesForFilter, ticketTab } from "@workspace/report-rows";
 import { logActivity } from "../lib/activity-logger.js";
 import { broadcastToProperty } from "../lib/websocket.js";
 import {
@@ -299,7 +300,7 @@ async function countTicketsByStatus(
   for (const r of rows) {
     const n = Number(r.count || 0);
     into.all += n;
-    if (r.status && r.status in into) (into as any)[r.status] += n;
+    into[ticketTab(r.status)] += n;
   }
 }
 
@@ -333,11 +334,9 @@ function buildConditions(
 
   // 2. الحالة
   if (query.status && query.status !== "all") {
-    // "open,in_progress" filters on several statuses (used by the kanban).
-    const statuses = String(query.status)
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
+    // "open,in_progress" filters on several tabs (used by the kanban), and a
+    // tab covers every status counted in it ("open" includes "pending").
+    const statuses = ticketStatusesForFilter(String(query.status));
     conditions.push(
       statuses.length > 1
         ? inArray(maintenanceTable.status, statuses)

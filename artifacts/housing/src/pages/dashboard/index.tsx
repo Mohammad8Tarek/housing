@@ -517,7 +517,7 @@ export default function Dashboard() {
         />
       ) : (
         <>
-          {/* Modernized Executive KPI Cards with Sparklines & Deltas */}
+          {/* Executive KPI cards */}
           {(isWidgetVisible("kpi_profiles") ||
             isWidgetVisible("kpi_beds") ||
             isWidgetVisible("kpi_rooms") ||
@@ -538,16 +538,6 @@ export default function Dashboard() {
                   href={buildNavHref("/profiles")}
                   color="text-blue-600 dark:text-blue-400"
                   bg="bg-blue-500/10"
-                  delta={{ value: "+3.4%", isPositive: true }}
-                  sparklineData={[
-                    105,
-                    106,
-                    107,
-                    107,
-                    108,
-                    108,
-                    totalProfilesCount,
-                  ]}
                 />
               )}
 
@@ -568,16 +558,6 @@ export default function Dashboard() {
                   href={buildNavHref("/accommodation/in-house")}
                   color="text-amber-600 dark:text-amber-400"
                   bg="bg-amber-500/10"
-                  delta={{ value: "+2.1%", isPositive: true }}
-                  sparklineData={[
-                    70,
-                    72,
-                    75,
-                    78,
-                    80,
-                    81,
-                    stats?.bedOccupancyRate ?? 82,
-                  ]}
                 />
               )}
 
@@ -600,16 +580,6 @@ export default function Dashboard() {
                   href={buildNavHref("/housing")}
                   color="text-emerald-600 dark:text-emerald-400"
                   bg="bg-emerald-500/10"
-                  delta={{ value: "+1.8%", isPositive: true }}
-                  sparklineData={[
-                    50,
-                    52,
-                    55,
-                    58,
-                    62,
-                    60,
-                    stats?.roomOccupancyRate ?? 65,
-                  ]}
                 />
               )}
 
@@ -628,16 +598,6 @@ export default function Dashboard() {
                   href={buildNavHref("/accommodation/reservations")}
                   color="text-purple-600 dark:text-purple-400"
                   bg="bg-purple-500/10"
-                  delta={{ value: "0.0%", isNeutral: true }}
-                  sparklineData={[
-                    4,
-                    6,
-                    5,
-                    8,
-                    7,
-                    9,
-                    stats?.upcomingReservations ?? 8,
-                  ]}
                 />
               )}
 
@@ -646,30 +606,15 @@ export default function Dashboard() {
                 <DashboardKpiCard
                   isLoading={statsLoading}
                   title={ar ? "تذاكر الصيانة" : "Active Tickets"}
-                  value={<AnimatedNumber value={stats?.openMaintenance ?? 0} />}
-                  sub={`${stats?.overdueMaintenance ?? 0} ${ar ? "قيد المتابعة" : "in progress"}`}
+                  value={
+                    <AnimatedNumber value={stats?.pendingMaintenance ?? 0} />
+                  }
+                  sub={`${stats?.openMaintenance ?? 0} ${ar ? "لم تبدأ" : "not started"} · ${stats?.inProgressMaint ?? 0} ${ar ? "قيد التنفيذ" : "in progress"}`}
                   icon={Wrench}
                   href={buildNavHref("/maintenance")}
                   color="text-amber-600 dark:text-amber-400"
                   bg="bg-amber-500/10"
-                  alert={(stats?.openMaintenance ?? 0) > 0}
-                  delta={
-                    (stats?.openMaintenance ?? 0) > 0
-                      ? {
-                          value: `+${stats?.openMaintenance}`,
-                          isPositive: false,
-                        }
-                      : { value: "0", isPositive: true }
-                  }
-                  sparklineData={[
-                    8,
-                    6,
-                    5,
-                    7,
-                    4,
-                    3,
-                    stats?.openMaintenance ?? 2,
-                  ]}
+                  alert={(stats?.pendingMaintenance ?? 0) > 0}
                 />
               )}
             </div>
@@ -681,23 +626,11 @@ export default function Dashboard() {
               totalRooms={
                 analytics?.roomStatusBreakdown?.total ?? stats?.totalRooms ?? 0
               }
-              available={
-                analytics?.roomStatusBreakdown?.available ??
-                stats?.availableRooms ??
-                0
-              }
-              occupied={
-                analytics?.roomStatusBreakdown?.occupied ??
-                stats?.occupiedRooms ??
-                0
-              }
+              available={analytics?.roomStatusBreakdown?.available ?? 0}
+              occupied={analytics?.roomStatusBreakdown?.occupied ?? 0}
+              occupiedDirty={analytics?.roomStatusBreakdown?.occupiedDirty ?? 0}
               dirty={analytics?.roomStatusBreakdown?.dirty ?? 0}
-              maintenance={
-                analytics?.roomStatusBreakdown?.maintenance ??
-                stats?.openMaintenance ??
-                0
-              }
-              cleanRate={analytics?.turnoverHealth?.cleanRate}
+              maintenance={analytics?.roomStatusBreakdown?.maintenance ?? 0}
             />
           )}
 

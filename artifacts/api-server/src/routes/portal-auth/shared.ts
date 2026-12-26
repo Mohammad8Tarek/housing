@@ -1,7 +1,11 @@
 // Helpers shared by the portal-auth route modules.
 import { withTenant } from "@workspace/db";
-import { profilesTable, profilePortalAccountsTable } from "@workspace/db";
-import { desc, eq } from "drizzle-orm";
+import {
+  assignmentsTable,
+  profilesTable,
+  profilePortalAccountsTable,
+} from "@workspace/db";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { logger } from "../../lib/logger.js";
 import { adoptStoredPortalSession } from "../../lib/header-session.js";
@@ -27,6 +31,59 @@ export function isProfileActiveForPortal(
 ): boolean {
   if (!status) return true;
   return !BLOCKED_PROFILE_STATUSES.has(status.trim().toUpperCase());
+}
+
+const isTransferredAway = (status: string | null | undefined): boolean =>
+  String(status ?? "")
+    .trim()
+    .toUpperCase() === "TRANSFERRED";
+
+/** What one hotel knows about the person signing in. */
+export interface PortalIdentity {
+  emp: { status?: string | null };
+  acc?: { isActive?: boolean | null } | null;
+  /** They live in this hotel now. */
+  hasStay: boolean;
+}
+
+/**
+ * The hotel a resident signs in to when several hotels have a profile with
+ * their staff code (they were moved between hotels): one with a working
+ * account, best where they live now, and never the profile a move left behind
+ * when there is another. Equal ones keep the order given.
+ */
+export function pickPortalIdentity<T extends PortalIdentity>(
+  found: readonly (T | null | undefined)[],
+): T | null {
+  const score = (p: T) =>
+    (p.acc?.isActive ? 4 : 0) +
+    (p.hasStay ? 2 : 0) +
+    (isProfileActiveForPortal(p.emp.status) && !isTransferredAway(p.emp.status)
+      ? 1
+      : 0);
+  let best: T | null = null;
+  for (const p of found) {
+    if (p?.emp && (!best || score(p) > score(best))) best = p;
+  }
+  return best;
+}
+
+/** Whether the profile has an active stay in the tenant's hotel. */
+export async function hasActiveStay(
+  tenantDb: any,
+  profileRowId: number,
+): Promise<boolean> {
+  const [stay] = await tenantDb
+    .select({ id: assignmentsTable.id })
+    .from(assignmentsTable)
+    .where(
+      and(
+        eq(assignmentsTable.profileId, profileRowId),
+        eq(assignmentsTable.status, "ACTIVE"),
+      ),
+    )
+    .limit(1);
+  return Boolean(stay);
 }
 
 export function portalSession(req: any) {
@@ -93,8 +150,8 @@ export async function requirePortalAuth(req: any, res: any, next: any) {
 
 /**
  * Current state of the signed-in resident: whether the profile may still use
- * the portal and whether the account must change its password. `null` fields
- * mean "unknown" (row missing or database unreachable).
+ * the portal, whether the account is on and whether it must change its
+ * password. `null` fields mean "unknown" (row missing or database unreachable).
  */
 export async function loadPortalAccessState(sess: {
   profileDbId: number;
@@ -103,6 +160,7 @@ export async function loadPortalAccessState(sess: {
 }): Promise<{
   profileStatus: string | null | undefined;
   profileFound: boolean;
+  accountActive: boolean | null;
   mustChangePassword: boolean | null;
 }> {
   return withTenant(sess.propertyId, async (tenantDb) => {
@@ -113,6 +171,7 @@ export async function loadPortalAccessState(sess: {
       .limit(1);
     const [account] = await tenantDb
       .select({
+        isActive: profilePortalAccountsTable.isActive,
         mustChangePassword: profilePortalAccountsTable.mustChangePassword,
       })
       .from(profilePortalAccountsTable)
@@ -122,6 +181,7 @@ export async function loadPortalAccessState(sess: {
     return {
       profileStatus: emp?.status,
       profileFound: Boolean(emp),
+      accountActive: account ? Boolean(account.isActive) : null,
       mustChangePassword: account ? Boolean(account.mustChangePassword) : null,
     };
   });
@@ -162,6 +222,22 @@ export async function assertPortalAccess(req: any, res: any): Promise<boolean> {
     res.status(403).json({
       success: false,
       message: "ليس لديك صلاحية الدخول إلى البوابة",
+    });
+    return false;
+  }
+
+  // Moved to another hotel and the account went along: this session is still in
+  // the old hotel, so sign in again (login picks the new one).
+  if (
+    isTransferredAway(state?.profileStatus) &&
+    state?.accountActive === false
+  ) {
+    req.session.destroy(() => {});
+    res.status(401).json({
+      success: false,
+      code: "MOVED_TO_OTHER_HOTEL",
+      message:
+        "تم نقلك إلى فندق آخر، سجّل الدخول مرة أخرى / You were moved to another hotel, please sign in again",
     });
     return false;
   }

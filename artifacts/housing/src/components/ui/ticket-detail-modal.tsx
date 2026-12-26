@@ -29,6 +29,7 @@ import {
 } from "date-fns";
 import { ar as arLocale, enUS } from "date-fns/locale";
 import { formatDate } from "@/lib/date-utils";
+import { ticketTab } from "@workspace/report-rows";
 import {
   Play,
   CheckCircle2,
@@ -74,6 +75,7 @@ interface TicketDetailModalProps {
 
 const STATUS_AR: Record<string, string> = {
   open: "لم تبدأ / مفتوحة",
+  pending: "معلقة / لم تبدأ",
   in_progress: "قيد التنفيذ",
   resolved: "تم الإنجاز",
   closed: "مغلقة",
@@ -81,6 +83,7 @@ const STATUS_AR: Record<string, string> = {
 
 const STATUS_EN: Record<string, string> = {
   open: "Not Started / Open",
+  pending: "Pending",
   in_progress: "In Progress",
   resolved: "Order Completed",
   closed: "Closed",
@@ -130,6 +133,7 @@ const PROBLEM_TYPES_MAP: Record<string, { labelEn: string; labelAr: string }> =
 function statusColor(s: string) {
   switch ((s || "").toLowerCase()) {
     case "open":
+    case "pending":
       return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border-blue-200 dark:border-blue-800";
     case "in_progress":
       return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border-amber-200 dark:border-amber-800";
@@ -287,7 +291,7 @@ export default function TicketDetailModal({
   );
 
   const status = (ticket.status || "").toLowerCase();
-  const canStart = status === "open";
+  const canStart = ticketTab(status) === "open";
   const canResolve = status === "in_progress";
   const canReopen = status !== "open";
 
@@ -623,7 +627,7 @@ export default function TicketDetailModal({
                           <div className="flex items-center gap-2">
                             <span
                               className={`w-2 h-2 rounded-full ${
-                                ticket.status === "open"
+                                ticketTab(ticket.status) === "open"
                                   ? "bg-blue-500"
                                   : ticket.status === "in_progress"
                                     ? "bg-amber-500"

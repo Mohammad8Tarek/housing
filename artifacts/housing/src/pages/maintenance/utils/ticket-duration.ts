@@ -2,12 +2,14 @@ import { differenceInMinutes } from "date-fns";
 
 export const STATUS_AR: Record<string, string> = {
   open: "لم تبدأ / مفتوحة",
+  pending: "معلقة / لم تبدأ",
   in_progress: "قيد التنفيذ",
   resolved: "تم الإنجاز",
   closed: "مغلقة",
 };
 export const STATUS_EN: Record<string, string> = {
   open: "Not Started",
+  pending: "Pending",
   in_progress: "In Progress",
   resolved: "Order Completed",
   closed: "Closed",

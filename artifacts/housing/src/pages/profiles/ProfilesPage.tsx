@@ -188,7 +188,8 @@ export function ProfilesPage() {
       activeKey={sort?.key ?? null}
       dir={sort?.dir ?? "asc"}
       onToggle={handleSortToggle}
-      className={className}
+      // This table's header is light; SortableHead's own text is white.
+      className={`text-foreground ${className ?? ""}`}
     />
   );
 

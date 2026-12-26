@@ -23,6 +23,7 @@ import { BedDouble } from "lucide-react";
 import { usePermission } from "@/hooks/use-permission";
 import { PermissionGate } from "@/components/ui/permission-gate";
 import { generateHousingLetterPdf } from "@/lib/pdf-utils";
+import { profileIdFromLink } from "@/lib/room-assignment-link";
 import {
   usePrintLanguage,
   PrintLanguageDialog,
@@ -533,11 +534,10 @@ export default function RoomAssignment() {
     setShowDropdown(false);
   };
 
-  // Opened from the waiting list (?profile=<id>&roomId=&bed=): the person is
-  // picked too. Runs once per opened link, so clearing the person sticks.
-  const profileFromUrl = useRef(
-    Number(new URLSearchParams(window.location.search).get("profile")) || null,
-  );
+  // Opened from the waiting list or a profile (?profile=<id>&roomId=&bed=):
+  // the person is picked too. Runs once per opened link, so clearing the
+  // person sticks.
+  const profileFromUrl = useRef(profileIdFromLink(window.location.search));
   useEffect(() => {
     const id = profileFromUrl.current;
     if (!id || typeof activePropertyId !== "number") return;

@@ -86,7 +86,7 @@ export function MaintenanceDualTrackReportRibbon({
       items.forEach((t: any) => {
         const st = (t.status || "").toLowerCase();
         const pr = (t.priority || "").toLowerCase();
-        if (st === "open" || st.includes("مفتوح")) open++;
+        if (st === "open" || st === "pending" || st.includes("مفتوح")) open++;
         else if (
           st === "in_progress" ||
           st === "approved" ||

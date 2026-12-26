@@ -169,6 +169,17 @@ describe("mandatory portal password change", () => {
     expect(sessionPortal.mustChangePassword).not.toBe(true);
   });
 
+  it("ends a session left in the old hotel once the account moved", async () => {
+    state.account!.mustChangePassword = false;
+    state.profile!.status = "TRANSFERRED";
+    // Moved before accounts followed: the old one still works.
+    expect((await fetch(`${base}/api/portal-data/my-room`)).status).toBe(200);
+    state.account!.isActive = false;
+    const res = await fetch(`${base}/api/portal-data/my-room`);
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as any).code).toBe("MOVED_TO_OTHER_HOTEL");
+  });
+
   it("first-login-reset requires the current password", async () => {
     const res = await post("/api/portal-auth/first-login-reset", {
       newPassword: "Brand-New-1",
