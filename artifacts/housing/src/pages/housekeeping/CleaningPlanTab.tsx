@@ -752,7 +752,7 @@ function ShareRoomsDialog({
             onClick={() => onShare(chosen.map((w) => w.id))}
             disabled={busy || chosen.length === 0}
           >
-            {ar ? `وزّع على ${chosen.length}` : `Share between ${chosen.length}`}
+            {ar ? `وزّع على ${chosen.length}` : `Share with ${chosen.length}`}
           </Button>
         </DialogFooter>
       </DialogContent>
