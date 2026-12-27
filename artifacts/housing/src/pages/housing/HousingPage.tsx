@@ -150,20 +150,6 @@ export function HousingPage() {
   const occupiedBeds = activeAssignments.length;
   const freeBeds = Math.max(0, totalBeds - occupiedBeds);
 
-  const availableRooms = rooms.filter((r: any) => {
-    const s = (r.status || "").toLowerCase();
-    const roomOccCount = activeAssignments.filter(
-      (a: any) => a.roomId === r.id,
-    ).length;
-    // Fully-vacant-only: any occupied bed disqualifies the room.
-    if (roomOccCount > 0) return false;
-    return (
-      s === "available" ||
-      s === "vacant" ||
-      (s !== "out_of_service" && s !== "out_of_order")
-    );
-  }).length;
-
   const partiallyOccupiedRooms = rooms.filter((r: any) => {
     const s = (r.status || "").toLowerCase();
     const roomOccCount = activeAssignments.filter(
@@ -526,10 +512,10 @@ export function HousingPage() {
           bg="bg-blue-500/10"
         />
         <DashboardKpiCard
-          title={ar ? "الغرف المتاحة بالكامل" : "Available Rooms"}
+          title={ar ? "الغرف المتاحة" : "Available Rooms"}
           isLoading={isLoading}
-          value={availableRooms}
-          sub={`${freeBeds} ${ar ? "سرير شاغر للتسكين" : "vacant beds ready"}${partiallyOccupiedRooms > 0 ? ` · ${partiallyOccupiedRooms} ${ar ? "غرف بها أسرة" : "partial rooms"}` : ""}`}
+          value={readiness.ready}
+          sub={`${freeBeds} ${ar ? "سرير شاغر" : "vacant beds"}${partiallyOccupiedRooms > 0 ? ` · ${partiallyOccupiedRooms} ${ar ? "غرف بها أسرة" : "partial rooms"}` : ""}`}
           icon={BedDouble}
           color="text-emerald-600 dark:text-emerald-400"
           bg="bg-emerald-500/10"

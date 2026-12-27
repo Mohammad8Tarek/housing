@@ -9,7 +9,7 @@ import {
   buildingsTable,
 } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
-import { ticketTab } from "@workspace/report-rows";
+import { roomReadiness, ticketTab } from "@workspace/report-rows";
 import { requirePermission } from "../../middlewares/permissions.js";
 import { validate } from "../../middlewares/validate.js";
 import { DashboardActivityQuery } from "../../validation/schemas.js";
@@ -218,9 +218,12 @@ router.get(
       const bActiveAssignments = activeAssignments.filter(
         (a) => a.roomId && bRoomIds.has(a.roomId),
       );
-      const occupiedRoomIds = new Set(bActiveAssignments.map((a) => a.roomId));
+      const residentsByRoom = new Map<number, number>();
+      for (const a of bActiveAssignments) {
+        residentsByRoom.set(a.roomId, (residentsByRoom.get(a.roomId) ?? 0) + 1);
+      }
       const total = bRooms.length;
-      const occupied = occupiedRoomIds.size;
+      const occupied = residentsByRoom.size;
       const capacity = bRooms.reduce((s, r) => s + (r.capacity ?? 0), 0);
 
       let bOccupiedBeds = 0;
@@ -244,7 +247,7 @@ router.get(
         buildingName: b.name,
         totalRooms: total,
         occupiedRooms: occupied,
-        availableRooms: Math.max(0, total - occupied),
+        availableRooms: roomReadiness(bRooms, residentsByRoom).ready,
         totalCapacity: capacity,
         totalOccupancy: bOccupiedBeds,
         occupiedBeds: bOccupiedBeds,

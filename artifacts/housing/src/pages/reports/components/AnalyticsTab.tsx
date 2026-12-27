@@ -142,7 +142,7 @@ export function AnalyticsTab({
       icon: Home,
     },
     {
-      label: ar ? "غرف شاغرة" : "Available Rooms",
+      label: ar ? "الغرف المتاحة" : "Available Rooms",
       value: availRooms,
       color: "text-[#41645A] dark:text-[#59B7A8]",
       border: "border-t-[#2AA8AB]",
@@ -619,7 +619,7 @@ export function AnalyticsTab({
                           <span className="text-muted-foreground text-[11px] tabular-nums">
                             {b.currentOccupancy} / {b.capacity}{" "}
                             {ar ? "سرير" : "beds"} · {b.availableRooms}{" "}
-                            {ar ? "غرفة شاغرة" : "avail"}
+                            {ar ? "غرفة متاحة" : "avail"}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">

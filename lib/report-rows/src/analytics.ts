@@ -8,6 +8,7 @@
 // runtime's local zone is used, exactly as before.
 
 import { fieldsOf, parseDate, wallClock } from "./calendar";
+import { roomReadiness } from "./room-readiness";
 
 export interface AnalyticsInput {
   ar: boolean;
@@ -128,6 +129,18 @@ export function computeReportAnalytics({
     );
   };
 
+  // Available means ready to house now (vacant and clean), as on the Housing
+  // page and the dashboard. A vacant room waiting for cleaning is not available.
+  const readinessOf = (list: any[]) =>
+    roomReadiness(
+      list.map((r: any) => ({
+        id: r.id,
+        status: r.status,
+        currentOccupancy: getRoomOccupancy(r),
+      })),
+      new Map(),
+    );
+
   const stats = (() => {
     const totalRooms = safeRooms.length;
     const totalCapacity = safeRooms.reduce(
@@ -140,11 +153,9 @@ export function computeReportAnalytics({
     );
     const vacantBeds = Math.max(0, totalCapacity - totalOccupied);
 
+    const readiness = readinessOf(safeRooms);
     let occupiedRooms = 0;
-    let vacantRooms = 0;
     let maintRooms = 0;
-    let dirtyRooms = 0;
-    let cleanReadyRooms = 0;
     let occupiedCleanRooms = 0;
     let occupiedDirtyRooms = 0;
     let entireRoomLocks = 0;
@@ -168,23 +179,12 @@ export function computeReportAnalytics({
         maintRooms++;
       } else if (occ > 0) {
         // Any occupied bed => room counts as occupied (fully OR partially).
-        // Fully-vacant-only rule: partial rooms are NOT vacant.
         occupiedRooms++;
         if (st === "occupied_dirty") {
           occupiedDirtyRooms++;
         } else {
           occupiedCleanRooms++;
         }
-      } else if (st === "dirty") {
-        dirtyRooms++;
-        // A vacant room waiting for cleaning is still an available room (the
-        // Housing module and the per-building rows below count it), so the
-        // "Available Rooms" KPI matches them; cleanReadyRooms keeps the
-        // ready-only count.
-        vacantRooms++;
-      } else {
-        vacantRooms++;
-        cleanReadyRooms++;
       }
     }
 
@@ -235,11 +235,10 @@ export function computeReportAnalytics({
 
     return {
       totalRooms,
-      vacantRooms,
+      readyRooms: readiness.ready,
       occupiedRooms,
       maint: maintRooms,
-      dirtyRooms,
-      cleanReadyRooms,
+      dirtyRooms: readiness.dirty,
       occupiedCleanRooms,
       occupiedDirtyRooms,
       entireRoomLocks,
@@ -280,13 +279,6 @@ export function computeReportAnalytics({
           0,
         );
         const bAvailBeds = Math.max(0, bCapacity - bOccupied);
-        const bAvailRooms = bRooms.filter(
-          (r: any) =>
-            getRoomOccupancy(r) === 0 &&
-            !["maintenance", "out_of_service", "out_of_order"].includes(
-              r.status?.toLowerCase(),
-            ),
-        ).length;
         const bMaint = bRooms.filter((r: any) =>
           ["maintenance", "out_of_service", "out_of_order"].includes(
             r.status?.toLowerCase(),
@@ -304,7 +296,7 @@ export function computeReportAnalytics({
           totalRooms: bRooms.length,
           occupiedRooms: bRooms.filter((r: any) => getRoomOccupancy(r) > 0)
             .length,
-          availableRooms: bAvailRooms,
+          availableRooms: readinessOf(bRooms).ready,
           maintRooms: bMaint,
           dirtyRooms: bDirty,
           capacity: bCapacity,
@@ -662,11 +654,11 @@ export function computeReportAnalytics({
       totalCapacity,
       totalOccupied,
       availableBeds: stats.vacantBeds,
-      availableRooms: stats.vacantRooms,
+      availableRooms: stats.readyRooms,
       occupiedRooms: stats.occupiedRooms,
       maintRooms: stats.maint,
       dirtyRooms: stats.dirtyRooms,
-      cleanReadyRooms: stats.cleanReadyRooms,
+      cleanReadyRooms: stats.readyRooms,
       occupiedCleanRooms: stats.occupiedCleanRooms,
       occupiedDirtyRooms: stats.occupiedDirtyRooms,
       entireRoomLocks: stats.entireRoomLocks,

@@ -285,7 +285,7 @@ export function DashboardLiveAllProperty({
         <DashboardKpiCard
           title={ar ? "الأسرة الشاغرة" : "Vacant Beds"}
           value={totals?.availableBeds ?? 0}
-          sub={`${totals?.availableRooms ?? 0} ${ar ? "غرفة شاغرة بالكامل" : "vacant rooms"}`}
+          sub={`${totals?.availableRooms ?? 0} ${ar ? "غرفة جاهزة للتسكين" : "rooms ready"}`}
           icon={DoorOpen}
           href="/reports?tab=vacant_rooms"
           color="text-teal-600 dark:text-teal-400"
