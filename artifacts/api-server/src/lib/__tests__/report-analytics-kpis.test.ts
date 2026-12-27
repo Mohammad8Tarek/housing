@@ -34,9 +34,9 @@ describe("computeReportAnalytics KPIs", () => {
     hostings: [],
   });
 
-  it("counts vacant rooms waiting for cleaning as available, like the per-building rows and the Housing module", () => {
-    expect(analytics.availableRooms).toBe(79);
-    expect(analytics.byBuilding[0].availableRooms).toBe(79);
+  it("does not count vacant rooms waiting for cleaning as available, like the dashboard and the Housing page", () => {
+    expect(analytics.availableRooms).toBe(0);
+    expect(analytics.byBuilding[0].availableRooms).toBe(0);
     expect(analytics.cleanReadyRooms).toBe(0);
     expect(analytics.dirtyRooms).toBe(79);
     expect(analytics.occupiedRooms).toBe(1);

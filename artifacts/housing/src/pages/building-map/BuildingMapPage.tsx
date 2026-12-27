@@ -381,7 +381,7 @@ export default function BuildingMapPage() {
         </div>
         <Kpi
           icon={BedDouble}
-          label={ar ? "أسرّة متاحة الآن" : "Beds free now"}
+          label={ar ? "أسرّة شاغرة" : "Vacant beds"}
           value={Math.max(0, stats.beds - stats.occupiedBeds)}
           sub={`${stats.byState.vacant} ${ar ? "غرفة شاغرة بالكامل" : "fully vacant rooms"}`}
           tone="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"

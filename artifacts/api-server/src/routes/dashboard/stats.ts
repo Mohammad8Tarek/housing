@@ -775,6 +775,11 @@ async function housingBreakdown(req: any, propertyId: number) {
       assignmentsByRoom.set(a.roomId, list);
     }
 
+    const residentsByRoom = new Map<number, number>();
+    for (const [roomId, list] of assignmentsByRoom) {
+      residentsByRoom.set(roomId, list.length);
+    }
+
     // Group rooms by floorId
     const roomsByFloor = new Map<number, any[]>();
     for (const r of rooms) {
@@ -870,7 +875,10 @@ async function housingBreakdown(req: any, propertyId: number) {
         buildingId: f.buildingId,
         totalRooms: fRooms.length,
         occupiedRooms: floorOccupiedRooms,
-        availableRooms: Math.max(0, fRooms.length - floorOccupiedRooms),
+        availableRooms: roomReadiness(
+          fRooms.map((rm) => ({ ...rm, status: rm.rawStatus })),
+          residentsByRoom,
+        ).ready,
         totalCapacity: floorCapacity,
         occupiedBeds: floorOccupiedBeds,
         vacantBeds: floorVacantBeds,
@@ -894,12 +902,14 @@ async function housingBreakdown(req: any, propertyId: number) {
       const bFloors = floorsByBuilding.get(b.id) || [];
       let bTotalRooms = 0;
       let bOccupiedRooms = 0;
+      let bAvailableRooms = 0;
       let bCapacity = 0;
       let bOccupiedBeds = 0;
 
       for (const fl of bFloors) {
         bTotalRooms += fl.totalRooms;
         bOccupiedRooms += fl.occupiedRooms;
+        bAvailableRooms += fl.availableRooms;
         bCapacity += fl.totalCapacity;
         bOccupiedBeds += fl.occupiedBeds;
       }
@@ -920,7 +930,7 @@ async function housingBreakdown(req: any, propertyId: number) {
         totalFloors: bFloors.length,
         totalRooms: bTotalRooms,
         occupiedRooms: bOccupiedRooms,
-        availableRooms: Math.max(0, bTotalRooms - bOccupiedRooms),
+        availableRooms: bAvailableRooms,
         totalCapacity: bCapacity,
         occupiedBeds: bOccupiedBeds,
         vacantBeds: bVacantBeds,
@@ -961,10 +971,7 @@ async function housingBreakdown(req: any, propertyId: number) {
       totalFloors: floors.length,
       totalRooms: totalHousingRooms,
       occupiedRooms: totalHousingOccupiedRooms,
-      availableRooms: Math.max(
-        0,
-        totalHousingRooms - totalHousingOccupiedRooms,
-      ),
+      availableRooms: roomReadiness(rooms, residentsByRoom).ready,
       totalCapacity: totalHousingCapacity,
       totalBeds: totalHousingCapacity,
       occupiedBeds: totalHousingOccupiedBeds,
@@ -1039,7 +1046,7 @@ function combineHousingBreakdowns(
     totalFloors: sum("totalFloors"),
     totalRooms,
     occupiedRooms,
-    availableRooms: Math.max(0, totalRooms - occupiedRooms),
+    availableRooms: sum("availableRooms"),
     totalCapacity,
     totalBeds: totalCapacity,
     occupiedBeds,

@@ -62,6 +62,8 @@ describe.skipIf(!ADMIN_URL)("dashboard figures", () => {
     await db.query(await readFile(MASTER_SQL, "utf8"));
     await q("SET search_path TO public");
 
+    await q(`INSERT INTO hotel_a.buildings (name) VALUES ('B1');
+             INSERT INTO hotel_a.floors (building_id, floor_number) VALUES (1, '1');`);
     // Ten rooms: one resident in a room that waits for cleaning, six vacant
     // and dirty, two ready, one out of service.
     await q(`INSERT INTO hotel_a.rooms (room_number, capacity, status, current_occupancy) VALUES
@@ -70,6 +72,7 @@ describe.skipIf(!ADMIN_URL)("dashboard figures", () => {
                ('R5', 2, 'dirty', 0), ('R6', 2, 'dirty', 0), ('R7', 2, 'dirty', 0),
                ('R8', 2, 'available', 0), ('R9', 2, 'available', 0),
                ('R10', 2, 'out_of_service', 0);
+             UPDATE hotel_a.rooms SET building_id = 1, floor_id = 1;
              INSERT INTO hotel_a.profiles
                (profile_id, national_id, first_name, last_name, hire_date, company_name, status)
                VALUES ('E1', 'N1', 'Test', 'Resident', '2025-01-01', '', 'ACTIVE');`);
@@ -146,6 +149,19 @@ describe.skipIf(!ADMIN_URL)("dashboard figures", () => {
     const all = await get("/dashboard/all-stats");
     expect(all.analytics.roomStatusBreakdown).toMatchObject(ROOMS);
     expect(all.totals).toMatchObject({ availableRooms: 2, cleanRate: 20 });
+  });
+
+  it("counts only vacant clean rooms as available, per building and floor too", async () => {
+    const [building] = await get(
+      "/dashboard/occupancy-by-building?propertyId=1",
+    );
+    expect(building).toMatchObject({ occupiedRooms: 1, availableRooms: 2 });
+    const { housing, buildings } = await get(
+      "/dashboard/housing-breakdown?propertyId=1",
+    );
+    expect(housing).toMatchObject({ occupiedRooms: 1, availableRooms: 2 });
+    expect(buildings[0].availableRooms).toBe(2);
+    expect(buildings[0].floors[0].availableRooms).toBe(2);
   });
 
   it("draws the timeline from the stays: nobody before the check-in", async () => {
