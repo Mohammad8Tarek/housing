@@ -44,6 +44,12 @@ export function isMaintenanceRoomStatus(
   return MAINTENANCE_STATUSES.includes(norm(status));
 }
 
+/** True when a room waits for housekeeping, lived in or not. */
+export function roomNeedsCleaning(status: string | null | undefined): boolean {
+  const s = norm(status);
+  return s.endsWith("dirty") || s === "in_cleaning";
+}
+
 export const readinessRate = (ready: number, total: number): number =>
   total > 0 ? Math.round((ready / total) * 100) : 0;
 

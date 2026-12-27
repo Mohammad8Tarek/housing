@@ -38,14 +38,18 @@ export const portalKeys = {
   myBookings: ["portal", "my-bookings"] as const,
   conversations: ["portal", "conversations"] as const,
   mobileKey: ["portal", "my-mobile-key"] as const,
+  myCleaning: ["portal", "my-cleaning"] as const,
 };
 
 // ─── Fetch helper ────────────────────────────────────────────────────────────
 export class PortalApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** The English text, from endpoints that send both. */
+  messageEn?: string;
+  constructor(status: number, message: string, messageEn?: string) {
     super(message);
     this.status = status;
+    this.messageEn = messageEn;
   }
 }
 
@@ -88,6 +92,7 @@ export async function portalSend<T = any>(
     throw new PortalApiError(
       res.status,
       data?.message || data?.error || `HTTP ${res.status}`,
+      data?.messageEn,
     );
   }
   return data as T;
@@ -257,6 +262,33 @@ export function useMobileKey(enabled = true) {
   );
 }
 
+export interface CleaningRoom {
+  taskId: number;
+  roomNumber: string;
+  buildingName: string | null;
+  floorNumber: string | null;
+  occupied: boolean;
+  state: "ASSIGNED" | "BLOCKED" | "DONE";
+  notes: string;
+  doneAt: string | null;
+}
+export interface MyCleaningPayload {
+  success: boolean;
+  /** The resident is a housekeeping worker: show them the cleaning tab. */
+  isCleaner: boolean;
+  date: string;
+  rooms: CleaningRoom[];
+}
+
+export function useMyCleaning(enabled = true) {
+  return usePortalQuery<MyCleaningPayload>(
+    portalKeys.myCleaning,
+    () => portalGet("/api/portal-data/my-cleaning"),
+    // The list is for one day: never show yesterday's from the cache as fresh.
+    { enabled, staleTime: 0 },
+  );
+}
+
 export function useNotifications(enabled = true) {
   return usePortalQuery<NotificationsPayload>(
     portalKeys.notifications,
@@ -409,6 +441,7 @@ export function useMyBookings(enabled = true) {
 export const MODULE_TO_KEYS: Record<string, readonly (readonly unknown[])[]> = {
   notifications: [portalKeys.notifications],
   maintenance: [portalKeys.maintenance],
+  housekeeping: [portalKeys.myCleaning],
   documents: [portalKeys.documents],
   activities: [portalKeys.activities],
   evaluations: [portalKeys.evaluations],

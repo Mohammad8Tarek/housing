@@ -4,7 +4,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Info, Brush } from "lucide-react";
 import { PageSkeleton } from "@/components/ui/page-states";
 import { useListBuildings, useListFloors } from "@workspace/api-client-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { HousekeepingTab } from "../housing/components/HousekeepingTab";
+import { CleaningPlanTab } from "./CleaningPlanTab";
 import { useAllRows } from "@/lib/use-all-rows";
 
 export default function HousekeepingPage() {
@@ -88,13 +90,27 @@ export default function HousekeepingPage() {
         </div>
       </div>
 
-      {/* Direct Housekeeping Tab */}
-      <HousekeepingTab
-        propertyId={effectivePropId as number}
-        buildings={buildings}
-        floors={floors}
-        rooms={rooms}
-      />
+      <Tabs defaultValue="rooms" dir={ar ? "rtl" : "ltr"}>
+        <TabsList>
+          <TabsTrigger value="rooms">
+            {ar ? "حالة الغرف" : "Room Status"}
+          </TabsTrigger>
+          <TabsTrigger value="plan">
+            {ar ? "خطة النهاردة" : "Today's Plan"}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="rooms" className="mt-4">
+          <HousekeepingTab
+            propertyId={effectivePropId as number}
+            buildings={buildings}
+            floors={floors}
+            rooms={rooms}
+          />
+        </TabsContent>
+        <TabsContent value="plan" className="mt-4">
+          <CleaningPlanTab propertyId={effectivePropId as number} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

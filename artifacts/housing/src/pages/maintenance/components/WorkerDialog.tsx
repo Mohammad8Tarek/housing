@@ -28,6 +28,7 @@ import {
   phoneError,
 } from "@/lib/field-rules";
 import { useQueryClient } from "@tanstack/react-query";
+import { WorkerProfileLink, type LinkedProfile } from "./WorkerProfileLink";
 import {
   UserPlus,
   Edit2,
@@ -58,6 +59,9 @@ export interface Worker {
   dailyRate?: number | string | null;
   notes?: string | null;
   profileId?: number | null;
+  /** The linked employee, from GET /api/workers. */
+  profileCode?: string | null;
+  profileName?: string | null;
   activeTasksCount?: number;
   totalTasksCount?: number;
 }
@@ -127,6 +131,7 @@ export function WorkerDialog({
   const queryClient = useQueryClient();
 
   const [loading, setLoading] = useState(false);
+  const [linked, setLinked] = useState<LinkedProfile | null>(null);
   const { can, isSuperAdmin, isAdmin } = usePermission();
   const canMnt =
     isSuperAdmin ||
@@ -172,7 +177,17 @@ export function WorkerDialog({
         dailyRate: worker.dailyRate ?? "",
         notes: worker.notes || "",
       });
+      setLinked(
+        worker.profileId
+          ? {
+              id: worker.profileId,
+              code: worker.profileCode || "",
+              name: worker.profileName || `#${worker.profileId}`,
+            }
+          : null,
+      );
     } else {
+      setLinked(null);
       setFormData({
         name: "",
         phone: "",
@@ -251,6 +266,7 @@ export function WorkerDialog({
       const payload = {
         ...formData,
         dailyRate: formData.dailyRate ? Number(formData.dailyRate) : null,
+        profileId: linked?.id ?? null,
       };
 
       const res = await fetch(url, {
@@ -480,6 +496,15 @@ export function WorkerDialog({
                 />
               </div>
             </div>
+          )}
+
+          {/* Opens today's cleaning list on the worker's phone (portal). */}
+          {formData.specialty === "housekeeping" && can("profiles", "view") && (
+            <WorkerProfileLink
+              propertyId={propertyId}
+              value={linked}
+              onChange={setLinked}
+            />
           )}
 
           <div className="space-y-1.5">

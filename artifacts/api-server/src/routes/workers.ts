@@ -1,5 +1,10 @@
 import { Router, Request, Response } from "express";
-import { workersTable, maintenanceTable, withTenant } from "@workspace/db";
+import {
+  workersTable,
+  maintenanceTable,
+  profilesTable,
+  withTenant,
+} from "@workspace/db";
 import { eq, ne, and, or, ilike, sql, desc } from "drizzle-orm";
 import { logActivity } from "../lib/activity-logger.js";
 import { broadcastToProperty } from "../lib/websocket.js";
@@ -175,6 +180,11 @@ router.get(
             dailyRate: workersTable.dailyRate,
             notes: workersTable.notes,
             profileId: workersTable.profileId,
+            // Who opens this worker's cleaning list in the employee portal.
+            profileCode: profilesTable.profileId,
+            profileName: sql<
+              string | null
+            >`nullif(trim(concat_ws(' ', ${profilesTable.firstName}, ${profilesTable.lastName})), '')`,
             createdAt: workersTable.createdAt,
             updatedAt: workersTable.updatedAt,
             // Calculate active and total maintenance tasks
@@ -188,6 +198,7 @@ router.get(
             )`,
           })
           .from(workersTable)
+          .leftJoin(profilesTable, eq(profilesTable.id, workersTable.profileId))
           .where(whereClause)
           .orderBy(desc(workersTable.createdAt))
           .limit(limit)

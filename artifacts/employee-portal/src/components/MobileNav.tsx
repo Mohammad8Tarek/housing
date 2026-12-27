@@ -17,6 +17,7 @@ import {
   Menu,
   ChevronRight,
   ChevronLeft,
+  Sparkles,
 } from "lucide-react";
 import { useTheme } from "../lib/theme";
 import type { PortalTab } from "../lib/portal-tabs";
@@ -43,6 +44,8 @@ interface Props {
   requestCount?: number;
   notifCount?: number;
   chatCount?: number;
+  /** Rooms left to clean today; undefined for anyone but housekeeping. */
+  cleaningCount?: number;
 }
 
 const MORE_ITEMS: NavItem[] = [
@@ -154,6 +157,7 @@ export default function MobileNav({
   requestCount = 0,
   notifCount = 0,
   chatCount = 0,
+  cleaningCount,
 }: Props) {
   const { lang } = useTheme();
   const isRtl = lang === "ar";
@@ -161,6 +165,17 @@ export default function MobileNav({
 
   const items: NavItem[] = [
     { id: "overview", icon: Home, labelAr: "الرئيسية", labelEn: "Home" },
+    ...(cleaningCount === undefined
+      ? []
+      : [
+          {
+            id: "cleaning" as const,
+            icon: Sparkles,
+            labelAr: "النضافة",
+            labelEn: "Cleaning",
+            badge: cleaningCount,
+          },
+        ]),
     {
       id: "requests",
       icon: ListTodo,

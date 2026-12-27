@@ -261,7 +261,10 @@ export const CreateWorkerBody = z.object({
   profileId: zOptionalId,
 });
 
-export const UpdateWorkerBody = CreateWorkerBody.partial();
+export const UpdateWorkerBody = CreateWorkerBody.partial().extend({
+  // null unlinks the worker from their employee profile.
+  profileId: zId.nullable().optional(),
+});
 
 // ─── gate.ts ─────────────────────────────────────────────────────────────────
 export const GateVerifyBody = z.object({
@@ -1118,6 +1121,31 @@ export const BedWaitingListQuery = paginationQuery(100, 20)
 export const AddToWaitingListBody = z.object({
   propertyId: bId,
   profileId: zId,
+  notes: zText(500)
+    .nullish()
+    .transform((v) => v ?? ""),
+});
+
+// Daily cleaning plan
+export const CleaningPlanQuery = paginationQuery(100, 20)
+  .extend({
+    search: z.string().trim().max(200).optional(),
+    workerId: zOptionalId,
+    state: z.enum(["UNASSIGNED", "ASSIGNED", "BLOCKED", "DONE"]).optional(),
+  })
+  .passthrough();
+export const AssignCleaningBody = z.object({
+  propertyId: bId,
+  roomIds: z.array(zId).min(1).max(1000),
+  // null takes the rooms out of today's plan.
+  workerId: zId.nullable(),
+});
+export const DistributeCleaningBody = z.object({
+  propertyId: bId,
+  workerIds: z.array(zId).min(1).max(200),
+});
+export const ReturnCleaningBody = z.object({
+  propertyId: bId,
   notes: zText(500)
     .nullish()
     .transform((v) => v ?? ""),

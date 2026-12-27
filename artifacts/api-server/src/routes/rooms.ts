@@ -34,6 +34,7 @@ import {
 } from "../lib/cross-property-service.js";
 import { buildRoomSearchConditions } from "../lib/search-helper.js";
 import { safeSchemaName } from "../lib/pg-ident.js";
+import { closeCleanedTasks } from "../lib/cleaning-plan.js";
 import { validate } from "../middlewares/validate.js";
 import {
   IdParams,
@@ -44,6 +45,7 @@ import {
 } from "../validation/schemas.js";
 
 import {
+  cairoToday,
   intRangeIssue,
   roomNumberIssue,
   sendFieldIssue,
@@ -1296,6 +1298,13 @@ router.patch(
       }
 
       const s = su(req);
+      // Cleaned here: its task in today's cleaning plan is done too. Never
+      // fails the status change; the plan catches up when it is next read.
+      await withTenant(propertyId, (tenantDb) =>
+        closeCleanedTasks(tenantDb, cairoToday(), String(s.username)),
+      ).catch((err) =>
+        logger.warn({ err, propertyId }, "[rooms/status] cleaning plan"),
+      );
       await logActivity({
         req,
         propertyId,
