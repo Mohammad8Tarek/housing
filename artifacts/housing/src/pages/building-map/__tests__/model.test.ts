@@ -229,7 +229,7 @@ describe("classifyRoom", () => {
     expect(classifyRoom({ ...base, status: "occupied", occupiedBeds: 1 })).toBe(
       "partial",
     );
-    // The nightly reset marks vacant rooms dirty; they still read as vacant.
+    // A dirty vacant room still reads as vacant.
     expect(classifyRoom({ ...base, status: "dirty" })).toBe("vacant");
     expect(classifyRoom({ ...base, status: "available" })).toBe("vacant");
     expect(classifyRoom({ ...base, status: "occupied" })).toBe("vacant");
