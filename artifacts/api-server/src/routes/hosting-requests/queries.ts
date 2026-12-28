@@ -5,7 +5,6 @@ import {
   ListQuery,
   su,
   resolveRequestId,
-  approvalRoleKey,
   getRequestWithSteps,
 } from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
@@ -15,6 +14,7 @@ import {
   RequestRefParams,
 } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
+import { postKeys } from "../../lib/hosting-signers.js";
 
 const router: Router = Router();
 
@@ -203,9 +203,9 @@ router.get(
         AND fas.status = 'pending'
       WHERE fvr.property_id = $1
         AND fvr.status = 'in_signing'
-        AND (fas.role_required = ANY($2::text[]) OR fas.role_required = $3)
+        AND fas.role_required = ANY($2::text[])
       ORDER BY fvr.created_at DESC`,
-        [user.propertyId, user.roles, approvalRoleKey(user.jobTitle)],
+        [user.propertyId, [...postKeys(user.jobTitle, user.roles)]],
       );
       res.json({ success: true, count: rows.rows.length, data: rows.rows });
     } catch (err: unknown) {

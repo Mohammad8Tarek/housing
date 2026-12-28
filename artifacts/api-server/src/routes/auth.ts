@@ -3,6 +3,7 @@ import { revokeUserSessions } from "../lib/session-revoke.js";
 import {
   invalidateAuthUserCache,
   isBlockedUserStatus,
+  requireAuth,
 } from "../middlewares/permissions.js";
 import {
   decryptSecret,
@@ -542,20 +543,25 @@ router.post(
 router.get(
   "/auth/ws-token",
   validate({ query: CommonListQuery }),
+  requireAuth,
   (req, res): void => {
     const session = req.session as any;
     const userId = Number(session?.userId);
-    const sessionPropertyId = Number(session?.propertyId);
-    const requestedPropertyId = Number(req.query["propertyId"] ?? 0);
-    const isSystemAdmin = Boolean(session?.isSystemAdmin);
-    const propertyId = requestedPropertyId || sessionPropertyId;
+    const { isSystemAdmin, propertyIds } = (req as any).authUser as {
+      isSystemAdmin: boolean;
+      propertyIds: number[];
+    };
+    const propertyId =
+      Number(req.query["propertyId"] ?? 0) || Number(session?.propertyId);
 
-    if (!userId || !sessionPropertyId || !propertyId) {
+    if (!userId || !propertyId) {
       res.status(401).json({ success: false, message: "Unauthorized" });
       return;
     }
 
-    if (!isSystemAdmin && propertyId !== sessionPropertyId) {
+    // Any hotel the user works in, not only the one the session was opened
+    // on: the screen may be showing another of their hotels.
+    if (!isSystemAdmin && !propertyIds.includes(propertyId)) {
       res.status(403).json({ success: false, message: "Access denied" });
       return;
     }

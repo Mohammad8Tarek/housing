@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { useLocation } from "wouter";
 import { Plus, Search } from "lucide-react";
 import { usePermission } from "@/hooks/use-permission";
+import { useProperty } from "@/context/PropertyContext";
 
 const STATUS_TABS = ["all", "in_signing", "approved", "rejected"] as const;
 
@@ -43,23 +44,34 @@ export default function HostingRequestsList() {
   const ar = language === "ar";
   const [, setLocation] = useLocation();
   const { canCreate } = usePermission();
+  // The hotel on screen is part of every key and request: without it the
+  // counts and rows of the hotel shown before stayed after a switch.
+  const { activePropertyId } = useProperty();
+  const hotelId =
+    typeof activePropertyId === "number" ? activePropertyId : null;
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const limit = 25;
 
   const { data: countsData } = useQuery({
-    queryKey: ["/api/hosting-requests/counts"],
+    queryKey: ["/api/hosting-requests/counts", hotelId],
     queryFn: async () => {
-      const res = await fetch("/api/hosting-requests/counts");
+      const res = await fetch(
+        `/api/hosting-requests/counts${hotelId ? `?propertyId=${hotelId}` : ""}`,
+      );
+      if (!res.ok) throw new Error("Failed to load hosting request counts");
       const json = await res.json();
       return json.data;
     },
+    staleTime: 0,
+    refetchInterval: 30_000,
   });
 
-  const { data, isLoading, isFetching, isError, error } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: [
       "/api/hosting-requests",
+      hotelId,
       { page, limit, status: statusFilter, search },
     ],
     queryFn: async () => {
@@ -67,6 +79,7 @@ export default function HostingRequestsList() {
         page: String(page),
         limit: String(limit),
       });
+      if (hotelId) params.set("propertyId", String(hotelId));
       if (statusFilter !== "all") params.set("status", statusFilter);
       if (search) params.set("search", search);
       const res = await fetch(`/api/hosting-requests?${params}`);
@@ -75,7 +88,11 @@ export default function HostingRequestsList() {
       }
       return res.json();
     },
-    placeholderData: (prev: any) => prev,
+    // Keep the old rows while a filter loads, but never another hotel's.
+    placeholderData: (prev: any, prevQuery: any) =>
+      prevQuery?.queryKey[1] === hotelId ? prev : undefined,
+    staleTime: 0,
+    refetchInterval: 30_000,
   });
 
   const handleSearch = useCallback((e: FormEvent<HTMLFormElement>) => {

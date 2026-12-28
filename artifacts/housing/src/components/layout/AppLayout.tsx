@@ -134,7 +134,7 @@ function NotificationIcon({ type }: { type: string }) {
     return <Clock className="w-4 h-4 text-amber-500 flex-shrink-0" />;
   if (type === "RESERVATION_CHECKIN")
     return <CalendarCheck className="w-4 h-4 text-blue-500 flex-shrink-0" />;
-  if (type === "PENDING_HOSTING")
+  if (type === "PENDING_HOSTING" || type === "APPROVED_HOSTING")
     return <UserPlus className="w-4 h-4 text-purple-500 flex-shrink-0" />;
   if (type === "NO_CHECKOUT_DATE")
     return <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />;
@@ -236,28 +236,34 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         ? `/api/notifications?propertyId=${activePropertyId}`
         : "/api/notifications";
       const r = await fetch(url);
+      if (!r.ok) throw new Error("Failed to load notifications");
       return r.json();
     },
     refetchInterval: 15000,
+    // The timer stops while the tab is in the background.
+    refetchOnWindowFocus: true,
     staleTime: 10000,
   });
 
   const allNotifications = notifData?.notifications ?? [];
 
   // Sound alert on new high priority notifications
-  const prevHighCountRef = useRef<number>(0);
+  // null = nothing loaded yet: opening the page is silent, but the first alert
+  // of someone who had none rings.
+  const prevHighCountRef = useRef<number | null>(null);
   useEffect(() => {
+    if (!notifData) return;
     const highUnseen = allNotifications.filter(
       (n) => n.priority === "high" && !seenIds.has(n.id),
     ).length;
     if (
-      highUnseen > prevHighCountRef.current &&
-      prevHighCountRef.current !== 0
+      prevHighCountRef.current !== null &&
+      highUnseen > prevHighCountRef.current
     ) {
       playNotificationSound();
     }
     prevHighCountRef.current = highUnseen;
-  }, [allNotifications, seenIds]);
+  }, [notifData, allNotifications, seenIds]);
 
   const notifications = allNotifications.filter((n) => {
     if (notifCategory === "all") return true;
@@ -1021,7 +1027,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           ? "/accommodation/in-house"
                           : n.type === "RESERVATION_CHECKIN"
                             ? "/accommodation/reservations"
-                            : n.type === "PENDING_HOSTING"
+                            : n.type === "PENDING_HOSTING" ||
+                                n.type === "APPROVED_HOSTING"
                               ? "/accommodation/guest-hosting"
                               : n.type === "HOSTING_REQUEST_PENDING"
                                 ? `/hosting-requests/${n.entityId}`

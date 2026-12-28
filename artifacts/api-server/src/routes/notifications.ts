@@ -6,7 +6,7 @@ import {
   profilesTable,
   withTenant,
 } from "@workspace/db";
-import { eq, and, lte, gte, isNull, sql } from "drizzle-orm";
+import { eq, and, lte, gte, isNull, or, sql } from "drizzle-orm";
 import {
   requireAuth,
   hasPermission,
@@ -30,6 +30,8 @@ import {
   loadWaitingList,
   waitingBedNotifications,
 } from "../lib/bed-waiting-list.js";
+import { dmy } from "../lib/hosting-extension.js";
+import { pendingSignatureNotifications } from "../lib/hosting-signature-alerts.js";
 import {
   isAllPropertiesRequest,
   reportPropertyList,
@@ -58,6 +60,7 @@ router.get(
     if (!pid && isAllPropertiesRequest(req)) {
       try {
         const notifications = [
+          ...(await pendingSignatureNotifications(authUser, null)),
           ...(can(authUser, "accommodation", "view")
             ? await allPropertiesWaitingBeds(req)
             : []),
@@ -82,14 +85,13 @@ router.get(
     const canViewAccommodation = can(authUser, "accommodation", "view");
     const canViewReservations = can(authUser, "reservations", "view");
     const canViewMaintenance = can(authUser, "maintenance", "view");
-    const canViewHostingReqs = can(authUser, "hosting_requests", "view");
+    const canViewGuestHosting = can(authUser, "guest_hosting", "view");
     const canViewHousekeeping = can(authUser, "housekeeping", "view");
     const canViewHousing = can(authUser, "housing", "view");
     const canViewProfiles = can(authUser, "profiles", "view");
     const canViewEvaluations = can(authUser, "evaluations", "view");
     const canViewPortalContent = can(authUser, "portal_content", "view");
     const isSystemAdmin = authUser?.isSystemAdmin ?? false;
-    const userRoles: string[] = authUser?.roles ?? [];
 
     // Beds ready for people on the waiting list. Read before (not inside) the
     // transaction below, so one request never holds two connections.
@@ -98,6 +100,10 @@ router.get(
       scopeAllowsProperty(authUser, "accommodation", "view", pid)
         ? await waitingBedsForProperty({ id: pid })
         : [];
+    const pendingSignatures = await pendingSignatureNotifications(
+      authUser,
+      pid,
+    );
 
     try {
       await withTenant(pid, async (tenantDb) => {
@@ -119,7 +125,7 @@ router.get(
           entityType: string;
           targetUrl: string;
           createdAt: string;
-        }> = [...waitingBeds];
+        }> = [...pendingSignatures, ...waitingBeds];
 
         const queries: Promise<any>[] = [];
         const queryLabels: string[] = [];
@@ -212,6 +218,41 @@ router.get(
           queryLabels.push("pendingHostings");
         }
 
+        // 4b. Approved guest hostings nobody has housed yet (still to come, or
+        // approved in the last week) — guest_hosting.view required
+        if (canViewGuestHosting) {
+          queries.push(
+            tenantDb
+              .select({
+                id: hostingsTable.id,
+                guestsCount: hostingsTable.guestsCount,
+                expectedFrom: hostingsTable.expectedFrom,
+                expectedTo: hostingsTable.expectedTo,
+                empFirst: profilesTable.firstName,
+                empLast: profilesTable.lastName,
+              })
+              .from(hostingsTable)
+              .leftJoin(
+                profilesTable,
+                eq(hostingsTable.profileId, profilesTable.id),
+              )
+              .where(
+                and(
+                  eq(hostingsTable.status, "APPROVED"),
+                  or(
+                    gte(sql`left(${hostingsTable.expectedTo}, 10)`, today),
+                    gte(
+                      hostingsTable.createdAt,
+                      new Date(Date.now() - 7 * 86400000),
+                    ),
+                  ),
+                ),
+              )
+              .limit(20),
+          );
+          queryLabels.push("approvedHostings");
+        }
+
         // 5. Assignments missing checkout date — accommodation.view required
         if (canViewAccommodation) {
           queries.push(
@@ -249,39 +290,6 @@ router.get(
               .catch(() => ({ rows: [] })),
           );
           queryLabels.push("openIssues");
-        }
-
-        // 7. Hosting requests waiting for approval
-        if (canViewHostingReqs && userRoles.length > 0) {
-          const rolesListSql = sql.join(
-            userRoles.map((r) => sql`${r}`),
-            sql`, `,
-          );
-          queries.push(
-            isSystemAdmin
-              ? tenantDb
-                  .execute(
-                    sql`SELECT f.id, f.profile_name, f.current_step_order, s.role_required
-                      FROM hosting_requests f
-                      JOIN hosting_request_approval_steps s
-                        ON f.id = s.request_id AND f.current_step_order = s.step_order
-                      WHERE f.status = 'in_signing'
-                      LIMIT 20`,
-                  )
-                  .catch(() => ({ rows: [] }))
-              : tenantDb
-                  .execute(
-                    sql`SELECT f.id, f.profile_name, f.current_step_order, s.role_required
-                      FROM hosting_requests f
-                      JOIN hosting_request_approval_steps s
-                        ON f.id = s.request_id AND f.current_step_order = s.step_order
-                      WHERE f.status = 'in_signing'
-                        AND s.role_required IN (${rolesListSql})
-                      LIMIT 20`,
-                  )
-                  .catch(() => ({ rows: [] })),
-          );
-          queryLabels.push("pendingFamilyVisits");
         }
 
         // 8. Housekeeping: Dirty rooms needing cleaning — housekeeping.view or housing.view required
@@ -451,24 +459,6 @@ router.get(
           });
         }
 
-        // Hosting requests
-        for (const row of (byLabel.pendingFamilyVisits as any)?.rows ?? []) {
-          notifications.push({
-            id: `hosting-requests-${row.id}`,
-            type: "HOSTING_REQUEST_PENDING",
-            category: "accommodation",
-            priority: "high",
-            title: `Pending Hosting Request Approval`,
-            titleAr: `طلب استضافة بانتظار الاعتماد`,
-            description: `Hosting request for ${row.profile_name} is waiting for ${row.role_required} approval`,
-            descriptionAr: `طلب استضافة للموظف ${row.profile_name} بانتظار اعتماد ${row.role_required}`,
-            entityId: row.id,
-            entityType: "hosting_requests",
-            targetUrl: "/hosting-requests",
-            createdAt: new Date().toISOString(),
-          });
-        }
-
         // Overdue checkouts
         for (const a of byLabel.overdueAssignments ?? []) {
           notifications.push({
@@ -534,6 +524,27 @@ router.get(
             titleAr: `تسكين ضيافة معلق`,
             description: `${h.empFirst} ${h.empLast} requested hosting for ${h.guestsCount} guest(s)`,
             descriptionAr: `${h.empFirst} ${h.empLast} طلب استضافة لعدد ${h.guestsCount} ضيف`,
+            entityId: h.id,
+            entityType: "hosting",
+            targetUrl: "/accommodation/guest-hosting",
+            createdAt: new Date().toISOString(),
+          });
+        }
+
+        // Approved guest hostings waiting to be housed
+        for (const h of byLabel.approvedHostings ?? []) {
+          const host = [h.empFirst, h.empLast].filter(Boolean).join(" ") || "—";
+          const from = dmy(String(h.expectedFrom).slice(0, 10));
+          const to = dmy(String(h.expectedTo).slice(0, 10));
+          notifications.push({
+            id: `approved-hosting-${h.id}`,
+            type: "APPROVED_HOSTING",
+            category: "accommodation",
+            priority: "high",
+            title: `Approved Hosting Ready to House`,
+            titleAr: `استضافة معتمدة في انتظار التسكين`,
+            description: `${h.guestsCount} guest(s) of ${host}, ${from} to ${to}`,
+            descriptionAr: `${h.guestsCount} ضيف للموظف ${host}، من ${from} إلى ${to}`,
             entityId: h.id,
             entityType: "hosting",
             targetUrl: "/accommodation/guest-hosting",

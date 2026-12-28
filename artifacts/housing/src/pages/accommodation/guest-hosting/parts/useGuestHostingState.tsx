@@ -9,7 +9,6 @@ import {
   useCheckoutHosting,
   useDeleteHosting,
   useUpdateHosting,
-  getListHostingsQueryKey,
   useGetSettings,
 } from "@workspace/api-client-react";
 import { useProperty } from "@/context/PropertyContext";
@@ -30,6 +29,7 @@ import {
   ALLOWED_DOCUMENT_IMAGE_TYPES,
 } from "./GuestHostingPage.constants";
 import { useAllRows } from "@/lib/use-all-rows";
+import { guestHostingListKey } from "@/lib/ws-query-keys";
 import {
   changed,
   dateOrderError,
@@ -117,8 +117,12 @@ export function useGuestHostingState() {
     } as any,
     {
       query: {
-        queryKey: ["listHostings", activePropertyId, currentPage, pageSize],
+        queryKey: guestHostingListKey(activePropertyId, currentPage, pageSize),
         enabled: !!activePropertyId,
+        // Always current on opening the page; the timer covers a live
+        // connection that is down.
+        staleTime: 0,
+        refetchInterval: 30_000,
       },
     },
   );
@@ -232,10 +236,7 @@ export function useGuestHostingState() {
   );
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ["listHostings"] });
-    queryClient.invalidateQueries({
-      queryKey: getListHostingsQueryKey({ propertyId: numericPropertyId }),
-    });
+    queryClient.invalidateQueries({ queryKey: ["/api/hostings"] });
   };
 
   const createMutation = useCreateHosting({
@@ -243,10 +244,7 @@ export function useGuestHostingState() {
       onSuccess: (_data, variables: any) => {
         const createdPropertyId =
           Number(variables?.data?.propertyId) || numericPropertyId;
-        queryClient.invalidateQueries({ queryKey: ["listHostings"] });
-        queryClient.invalidateQueries({
-          queryKey: getListHostingsQueryKey({ propertyId: createdPropertyId }),
-        });
+        invalidate();
         if (createdPropertyId && createdPropertyId !== activePropertyId)
           setActivePropertyId(createdPropertyId);
         toast.success(

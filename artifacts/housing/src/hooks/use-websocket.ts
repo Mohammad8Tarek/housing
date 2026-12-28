@@ -3,7 +3,8 @@
  *
  * Features:
  * 1. Handles both "SYNC_DATA" (invalidate all) and "data_updated" (module-specific)
- * 2. Exponential backoff reconnect (3s → 6s → 12s → max 30s)
+ * 2. Exponential backoff reconnect (3s → 6s → 12s → max 30s), then a full
+ *    refresh to catch up on what was missed
  * 3. Returns isConnected status
  * 4. One connection per component lifecycle — no leaks
  * 5. Real-time Toast Notifications
@@ -16,69 +17,10 @@ import { useProperty } from "@/context/PropertyContext";
 import { toast } from "sonner";
 import { useLanguage } from "@/context/LanguageContext";
 import { createWebSocketUrl, resolveApiUrl } from "@/lib/api-origin";
+import { isQueryOfModule } from "@/lib/ws-query-keys";
 
-const MODULE_QUERY_KEYS: Record<string, string[]> = {
-  assignments: ["/api/assignments"],
-  profiles: ["/api/profiles"],
-  rooms: ["/api/rooms", "/api/housekeeping-plan"],
-  housekeeping: ["/api/rooms", "/api/maintenance", "/api/housekeeping-plan"],
-  maintenance: ["/api/maintenance"],
-  workers: ["/api/workers", "/api/housekeeping-plan"],
-  reservations: ["/api/reservations"],
-  hostings: ["/api/hostings"],
-  "hosting-requests": ["/api/hosting-requests"],
-  hosting_requests: ["/api/hosting-requests"],
-  activities: ["/api/activities"],
-  evaluations: ["/api/evaluations"],
-  reports: ["/api/reports"],
-  documents: ["/api/documents"],
-  smart_locks: ["/api/encoder", "/api/locks", "/api/keys"],
-  portal_content: [
-    "/api/portal-categories",
-    "/api/portal-schedule",
-    "/api/portal-reports",
-    "/api/portal-food",
-  ],
-  portal_categories: ["/api/portal-categories"],
-  portal_tags: ["/api/portal-categories"],
-  portal_notifications: ["/api/portal-notifications"],
-  portal_food_transport: ["/api/portal-food"],
-  portal_auth: ["/api/portal-auth"],
-  profile_portal: ["/api/portal-data", "/api/portal-auth"],
-  accommodation: [
-    "/api/assignments",
-    "/api/rooms",
-    "/api/reservations",
-    "/api/hostings",
-    "/api/hosting-requests",
-    "/api/bed-waiting-list",
-  ],
-  notifications: ["/api/notifications"],
-  dashboard: [
-    "/api/dashboard/stats",
-    "/api/dashboard/occupancy-by-building",
-    "/api/dashboard/departure-alerts",
-    "/api/dashboard/arrival-alerts",
-    "/api/dashboard/recent-activity",
-  ],
-  buildings: ["/api/buildings"],
-  floors: ["/api/floors"],
-  users: ["/api/users"],
-  settings: ["/api/settings"],
-  properties: ["/api/properties"],
-  activity_log: ["/api/activity-logs"],
-};
-
-const DASHBOARD_MODULES = new Set([
-  "assignments",
-  "rooms",
-  "profiles",
-  "housekeeping",
-  "maintenance",
-  "reservations",
-  "hostings",
-]);
-const ALL_KEYS = Object.values(MODULE_QUERY_KEYS).flat();
+/** Longest wait between two attempts to reconnect. */
+const MAX_RETRY_MS = 30_000;
 
 export function useWebSocket(): { isConnected: boolean } {
   const queryClient = useQueryClient();
@@ -90,7 +32,10 @@ export function useWebSocket(): { isConnected: boolean } {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptsRef = useRef(0);
-  const unmountingRef = useRef(false);
+  // Bumped when the hotel or user changes (and on unmount): work started for an
+  // earlier connection sees its number is old and stops.
+  const generationRef = useRef(0);
+  const connectedBeforeRef = useRef(false);
   const [isConnected, setIsConnected] = useState(false);
 
   // Use refs to avoid reconnecting WS when language/toast change
@@ -104,20 +49,10 @@ export function useWebSocket(): { isConnected: boolean } {
 
   const invalidateModule = useCallback(
     (module: string) => {
-      const keys = MODULE_QUERY_KEYS[module] ?? [];
-      const allKeys = [...keys];
-      if (DASHBOARD_MODULES.has(module)) {
-        allKeys.push(...MODULE_QUERY_KEYS.dashboard!);
-      }
-
-      console.info(`[WS] Invalidating module: ${module}`, { keys: allKeys });
+      console.info(`[WS] Invalidating module: ${module}`);
 
       queryClient.invalidateQueries({
-        predicate: (query) => {
-          const first = query.queryKey[0];
-          if (typeof first !== "string") return false;
-          return allKeys.some((k) => first === k || first.startsWith(`${k}/`));
-        },
+        predicate: (query) => isQueryOfModule(query.queryKey, module),
         refetchType: "active",
       });
     },
@@ -133,6 +68,21 @@ export function useWebSocket(): { isConnected: boolean } {
   }, [queryClient]);
 
   const connect = useCallback(async () => {
+    const generation = generationRef.current;
+    const isCurrent = () => generation === generationRef.current;
+    const retryLater = () => {
+      attemptsRef.current++;
+      const delay = Math.min(
+        3_000 * 2 ** (attemptsRef.current - 1),
+        MAX_RETRY_MS,
+      );
+      console.info(
+        `[WS] Will reconnect in ${delay}ms (attempt #${attemptsRef.current})`,
+      );
+      if (reconnectRef.current) clearTimeout(reconnectRef.current);
+      reconnectRef.current = setTimeout(connect, delay);
+    };
+
     const currentUserId = user?.id;
     const currentPropertyId = activePropertyId;
 
@@ -153,14 +103,17 @@ export function useWebSocket(): { isConnected: boolean } {
       propertyId: String(currentPropertyId),
     });
 
+    // Without a token the server refuses the socket. A failed request (the
+    // server restarting after an update, say) is tried again; giving up here
+    // left the page with no live updates until it was reloaded.
+    let token: string | undefined;
     try {
       const tokenRes = await fetch(
         resolveApiUrl(`/api/auth/ws-token?propertyId=${currentPropertyId}`),
         { credentials: "include" },
       );
       if (tokenRes.ok) {
-        const tokenJson = await tokenRes.json();
-        if (tokenJson?.token) wsParams.set("token", tokenJson.token);
+        token = (await tokenRes.json())?.token;
       } else {
         console.warn("[WS] Failed to issue auth token:", tokenRes.status);
       }
@@ -168,7 +121,12 @@ export function useWebSocket(): { isConnected: boolean } {
       console.warn("[WS] Failed to fetch auth token:", err);
     }
 
-    if (unmountingRef.current) return;
+    if (!isCurrent()) return;
+    if (!token) {
+      retryLater();
+      return;
+    }
+    wsParams.set("token", token);
 
     const wsUrl = createWebSocketUrl("/ws", wsParams);
 
@@ -177,12 +135,6 @@ export function useWebSocket(): { isConnected: boolean } {
     try {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
-
-      ws.onopen = () => {
-        setIsConnected(true);
-        attemptsRef.current = 0;
-        console.info("[WS] Connected successfully");
-      };
 
       ws.onmessage = ({ data }) => {
         try {
@@ -196,7 +148,15 @@ export function useWebSocket(): { isConnected: boolean } {
             msg.action,
           );
 
-          if (msg.type === "SYNC_DATA") {
+          if (msg.type === "connected") {
+            // Sent once the server has accepted the sign-in; a refused socket
+            // opens too, then closes.
+            setIsConnected(true);
+            attemptsRef.current = 0;
+            // Catch up on what was sent while the connection was down.
+            if (connectedBeforeRef.current) invalidateAll();
+            connectedBeforeRef.current = true;
+          } else if (msg.type === "SYNC_DATA") {
             console.info("[WS] SYNC_DATA — invalidating all queries");
             invalidateAll();
           } else if (msg.type === "notification" && msg.data) {
@@ -244,18 +204,13 @@ export function useWebSocket(): { isConnected: boolean } {
       };
 
       ws.onclose = (ev) => {
+        console.info(`[WS] Connection closed (code: ${ev.code})`);
+        // Closed because the page moved to another hotel: the new connection
+        // is not this one's business.
+        if (!isCurrent()) return;
         setIsConnected(false);
         wsRef.current = null;
-        console.info(`[WS] Connection closed (code: ${ev.code})`);
-
-        if (unmountingRef.current || ev.code === 1008) return;
-
-        attemptsRef.current++;
-        const delay = Math.min(3_000 * 2 ** (attemptsRef.current - 1), 30_000);
-        console.info(
-          `[WS] Will reconnect in ${delay}ms (attempt #${attemptsRef.current})`,
-        );
-        reconnectRef.current = setTimeout(connect, delay);
+        retryLater();
       };
 
       ws.onerror = (err) => {
@@ -271,18 +226,21 @@ export function useWebSocket(): { isConnected: boolean } {
       ws.addEventListener("close", () => clearInterval(pingId));
     } catch (err) {
       console.error("[WS] ❌ Failed to create WebSocket:", err);
+      retryLater();
     }
   }, [user?.id, activePropertyId, invalidateModule, invalidateAll]);
 
   useEffect(() => {
-    unmountingRef.current = false;
     attemptsRef.current = 0;
+    connectedBeforeRef.current = false;
     connect();
 
     return () => {
-      unmountingRef.current = true;
+      generationRef.current++;
       if (reconnectRef.current) clearTimeout(reconnectRef.current);
       wsRef.current?.close(1000, "Component unmounted");
+      wsRef.current = null;
+      setIsConnected(false);
     };
   }, [connect]);
 

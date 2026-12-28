@@ -15,6 +15,13 @@ import { AnimatedConfirmModal } from "@/components/shared/AnimatedConfirmModal";
 import { useLocation, useParams } from "wouter";
 import { useAuth } from "@/context/AuthContext";
 import { usePermission } from "@/hooks/use-permission";
+import { useProperty } from "@/context/PropertyContext";
+import { getPropertySlug } from "@/lib/property-slug";
+import {
+  holdsPost,
+  refreshHostingQueries,
+  warnNoSigner,
+} from "./hosting-request-helpers";
 import {
   Table,
   TableBody,
@@ -90,18 +97,12 @@ function requestStatusLabel(status: unknown, ar: boolean): string {
   return key || "—";
 }
 
-function approvalRoleKey(value: unknown): string {
-  return String(value ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, "_");
-}
-
 export default function HostingRequestDetail() {
   const { language } = useLanguage();
   const ar = language === "ar";
   const { user, isSystemAdmin } = useAuth();
-  const { canView, canEdit, canDelete } = usePermission();
+  const { canView, canEdit, canDelete, canCreate } = usePermission();
+  const { properties, activePropertyId, setActivePropertyId } = useProperty();
   const [, setLocation] = useLocation();
   const params = useParams();
   const requestId = params?.id;
@@ -154,7 +155,7 @@ export default function HostingRequestDetail() {
   const [showRebackDialog, setShowRebackDialog] = useState(false);
   const [rebackReason, setRebackReason] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const { data, isLoading, isError, error, refetch } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ["/api/hosting-requests", requestId],
     queryFn: async () => {
       const res = await fetch(`/api/hosting-requests/${requestId}`);
@@ -186,23 +187,21 @@ export default function HostingRequestDetail() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message);
-      return json.data;
+      return json;
     },
-    onSuccess: async (signedData) => {
+    onSuccess: ({ data: signedData, guestHosting, waitingWithNoSigner }) => {
       toast.success(ar ? "تم الاعتماد بنجاح" : "Successfully approved");
+      warnNoSigner(waitingWithNoSigner, ar);
+      if (guestHosting?.messageAr) {
+        toast.warning(ar ? guestHosting.messageAr : guestHosting.messageEn, {
+          duration: 12_000,
+        });
+      }
       queryClient.setQueryData(
         ["/api/hosting-requests", requestId],
         signedData,
       );
-      if (signedData?.status === "approved") {
-        try {
-          await fetch(
-            `/api/hosting-requests/${requestId}/create-guest-hosting`,
-            { method: "POST" },
-          );
-        } catch {}
-      }
-      refetch();
+      refreshHostingQueries(queryClient);
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -221,7 +220,7 @@ export default function HostingRequestDetail() {
       toast.success(ar ? "تم إعادة الطلب بنجاح" : "Successfully returned");
       setRebackReason("");
       setShowRebackDialog(false);
-      refetch();
+      refreshHostingQueries(queryClient);
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -241,7 +240,7 @@ export default function HostingRequestDetail() {
       toast.success(ar ? "تم الرفض بنجاح" : "Successfully rejected");
       setRejectReason("");
       setShowRejectDialog(false);
-      refetch();
+      refreshHostingQueries(queryClient);
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -255,15 +254,28 @@ export default function HostingRequestDetail() {
         },
       );
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message);
+      if (!res.ok)
+        throw new Error((ar ? json.messageAr : json.messageEn) || json.message);
       return json.data;
     },
-    onSuccess: (data) => {
+    onSuccess: (created) => {
       toast.success(ar ? "تم إنشاء طلب الاستضافة" : "Guest hosting created");
-      setLocation(`/accommodation/guest-hosting`);
+      refreshHostingQueries(queryClient);
+      openGuestHosting(created?.propertyId);
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => toast.error(err.message, { duration: 12_000 }),
   });
+
+  /** Guest Hosting lists one hotel, so open the one this hosting is in. */
+  const openGuestHosting = (hotelId?: number | null) => {
+    const hotel = properties.find((p) => p.id === hotelId);
+    if (!hotel || hotel.id === activePropertyId) {
+      setLocation("/accommodation/guest-hosting");
+      return;
+    }
+    setActivePropertyId(hotel.id);
+    setLocation(`/${getPropertySlug(hotel)}/accommodation/guest-hosting`);
+  };
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -276,19 +288,20 @@ export default function HostingRequestDetail() {
     },
     onSuccess: () => {
       toast.success(ar ? "تم الحذف بنجاح" : "Successfully deleted");
+      refreshHostingQueries(queryClient);
       setLocation("/hosting-requests");
     },
     onError: (err: Error) => toast.error(err.message),
   });
 
   const guestHostingId = data?.guestHostingId;
-  const dataPropertyId = data?.propertyId;
+  const hostingHotelId = data?.guestHostingPropertyId ?? data?.propertyId;
   const { data: guestHosting } = useQuery({
-    queryKey: ["/api/hostings", guestHostingId],
+    queryKey: ["/api/hostings", guestHostingId, hostingHotelId],
     queryFn: async () => {
       if (!guestHostingId) return null;
       const res = await fetch(
-        `/api/hostings/${guestHostingId}?propertyId=${dataPropertyId}`,
+        `/api/hostings/${guestHostingId}?propertyId=${hostingHotelId}`,
       );
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || json.message);
@@ -300,11 +313,11 @@ export default function HostingRequestDetail() {
 
   const clockNumber = data?.clockNumber;
   const { data: hostingHistory, isLoading: isLoadingHistory } = useQuery({
-    queryKey: ["hosting-history", clockNumber],
+    queryKey: ["hosting-history", clockNumber, data?.propertyId],
     queryFn: async () => {
       if (!clockNumber) return [];
       const res = await fetch(
-        `/api/hosting-requests/history/${encodeURIComponent(clockNumber)}`,
+        `/api/hosting-requests/history/${encodeURIComponent(clockNumber)}?propertyId=${data?.propertyId ?? ""}`,
       );
       if (!res.ok) return [];
       const json = await res.json();
@@ -397,18 +410,7 @@ export default function HostingRequestDetail() {
     (s: any) => s.stepOrder === request.currentStepOrder,
   );
   const userHasSignature = Boolean(mySignature?.signatureImageUrl);
-  const currentUserJobTitle =
-    (user as any)?.jobTitle || (user as any)?.job_title;
-
-  const requiredRoleKey = approvalRoleKey(currentStep?.roleRequired);
-  const userRoles = user?.roles || [];
-  const isAuthorizedToSign =
-    Boolean(requiredRoleKey) &&
-    (isSystemAdmin ||
-      userRoles.includes("super_admin") ||
-      (user as any)?.role === "super_admin" ||
-      approvalRoleKey(currentUserJobTitle) === requiredRoleKey ||
-      userRoles.some((r: string) => approvalRoleKey(r) === requiredRoleKey));
+  const isAuthorizedToSign = holdsPost(user as any, currentStep?.roleRequired);
   const userCanAct = currentStep?.status === "pending" && isAuthorizedToSign;
 
   const hostingStatusLabels: Record<string, { en: string; ar: string }> = {
@@ -428,11 +430,13 @@ export default function HostingRequestDetail() {
     COMPLETED: "muted",
   };
 
-  const hostingStatusVariant = request.guestHostingStatus
-    ? (hostingStatusVariants[request.guestHostingStatus] ?? "muted")
+  // The hosting's own status once loaded; the request only keeps the first.
+  const hostingStatus = guestHosting?.status ?? request.guestHostingStatus;
+  const hostingStatusVariant = hostingStatus
+    ? (hostingStatusVariants[hostingStatus] ?? "muted")
     : "muted";
-  const hostingStatusLabel = request.guestHostingStatus
-    ? hostingStatusLabels[request.guestHostingStatus]
+  const hostingStatusLabel = hostingStatus
+    ? hostingStatusLabels[hostingStatus]
     : null;
 
   const statusBadgeVariant: Record<
@@ -1055,6 +1059,41 @@ export default function HostingRequestDetail() {
             </CardContent>
           </Card>
 
+          {/* Approved, but nothing reached the Guest Hosting page */}
+          {request.status === "approved" && !request.guestHostingId && (
+            <Card className="border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-900 rounded-2xl">
+              <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center gap-4 justify-between">
+                <div className="space-y-1">
+                  <p className="font-bold text-amber-800 dark:text-amber-300">
+                    {ar
+                      ? "الطلب معتمد لكنه لم يصل لصفحة تسكين الاستضافات"
+                      : "Approved, but not on the Guest Hosting page yet"}
+                  </p>
+                  <p className="text-sm text-amber-700 dark:text-amber-400">
+                    {ar
+                      ? `تأكد أن الموظف رقم ${request.clockNumber} موجود في الملفات الشخصية، ثم أرسله للتسكين.`
+                      : `Check that employee ${request.clockNumber} is in the profiles, then send it to Guest Hosting.`}
+                  </p>
+                </div>
+                {canCreate("hosting_requests") && (
+                  <Button
+                    type="button"
+                    className="shrink-0"
+                    onClick={() => createGuestHostingMutation.mutate()}
+                    disabled={createGuestHostingMutation.isPending}
+                  >
+                    {createGuestHostingMutation.isPending ? (
+                      <Loader2 className="w-4 h-4 me-2 animate-spin" />
+                    ) : (
+                      <Home className="w-4 h-4 me-2" />
+                    )}
+                    {ar ? "إرسال للتسكين" : "Send to Guest Hosting"}
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {/* Housing Card — only show when guestHostingId is linked */}
           {request.status === "approved" && request.guestHostingId && (
             <Card className="bg-background/60 backdrop-blur-xl border-emerald-500/20 shadow-xl overflow-hidden rounded-2xl">
@@ -1092,9 +1131,7 @@ export default function HostingRequestDetail() {
                       variant="outline"
                       size="sm"
                       className="rounded-full shadow-sm hover:shadow border-emerald-200 text-emerald-700"
-                      onClick={() =>
-                        setLocation(`/accommodation/guest-hosting`)
-                      }
+                      onClick={() => openGuestHosting(hostingHotelId)}
                     >
                       {ar ? "عرض السجل" : "View Record"}
                       <ExternalLink className="w-4 h-4 ml-2" />
@@ -1113,7 +1150,11 @@ export default function HostingRequestDetail() {
                       <span className="text-xs text-muted-foreground block mb-1">
                         {ar ? "الغرفة" : "Room"}
                       </span>
-                      <p className="font-bold">{guestHosting.roomId || "-"}</p>
+                      <p className="font-bold">
+                        {guestHosting.room?.roomNumber ??
+                          guestHosting.externalRoom?.roomNumber ??
+                          (ar ? "لم تُحدد" : "Not assigned")}
+                      </p>
                     </div>
                     <div>
                       <span className="text-xs text-muted-foreground block mb-1">
