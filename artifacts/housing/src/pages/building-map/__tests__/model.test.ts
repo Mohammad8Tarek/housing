@@ -6,7 +6,11 @@ import {
   daysBetween,
   floorFromRoomNumber,
   floorLevel,
+  linkableProfileId,
+  roomIdFromSearch,
   roomMatchesQuery,
+  scopeCoversProperty,
+  toOccupant,
 } from "../model";
 
 // Made-up fixture data only.
@@ -299,6 +303,41 @@ describe("buildBuildingMap", () => {
     expect(b.floors[0].rooms[0].occupiedBeds).toBe(3);
     expect(b.floors[0].rooms[0].state).toBe("partial");
     expect(computeStats(b.floors[0].rooms).occupancyPct).toBe(75);
+  });
+});
+
+describe("opening a resident's profile", () => {
+  it("links residents whose profile is in this property", () => {
+    expect(linkableProfileId(toOccupant(assignments[0], TODAY))).toBe(5);
+    expect(
+      linkableProfileId(
+        toOccupant({ id: 9, profileId: 5, profileCode: "EMP-1" }, TODAY),
+      ),
+    ).toBe(5);
+  });
+  it("does not link a stay with no profile or an unresolved one", () => {
+    expect(
+      linkableProfileId(toOccupant({ id: 9, profileFirstName: "Test" }, TODAY)),
+    ).toBeNull();
+    expect(
+      linkableProfileId(toOccupant({ id: 9, profileId: 5 }, TODAY)),
+    ).toBeNull();
+  });
+  it("applies a property-limited permission to the property on the map", () => {
+    const check = (scopes: any, id: number | null) =>
+      scopeCoversProperty(scopes, "profiles", "view", id);
+    expect(check(undefined, 2)).toBe(true);
+    expect(check({ "profiles.view": [] }, 2)).toBe(true);
+    expect(check({ "profiles.view": [1] }, 1)).toBe(true);
+    expect(check({ "profiles.view": [1] }, 2)).toBe(false);
+    expect(check({ "profiles:view": [1] }, 2)).toBe(false);
+    expect(check({ "profiles.view": [1] }, null)).toBe(false);
+  });
+  it("reads the room to reopen from the address", () => {
+    expect(roomIdFromSearch("?room=110")).toBe(110);
+    expect(roomIdFromSearch("")).toBeNull();
+    expect(roomIdFromSearch("?room=null")).toBeNull();
+    expect(roomIdFromSearch("?room=-3")).toBeNull();
   });
 });
 
