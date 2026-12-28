@@ -7,7 +7,11 @@
 import { toAsciiDigits } from "@workspace/dates";
 
 export type MapRoomState =
-  "vacant" | "partial" | "full" | "checkout_soon" | "maintenance";
+  | "vacant"
+  | "partial"
+  | "full"
+  | "checkout_soon"
+  | "maintenance";
 
 /** Order used by the legend and the stats. */
 export const MAP_ROOM_STATES: MapRoomState[] = [
