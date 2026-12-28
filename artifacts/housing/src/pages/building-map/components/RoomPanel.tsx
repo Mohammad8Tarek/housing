@@ -1,11 +1,16 @@
 import { useEffect } from "react";
-import { useLocation } from "wouter";
+import { Link } from "wouter";
 import { BedDouble, CalendarDays, ExternalLink, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/date-utils";
 import { getRoomStatusLabel } from "@/pages/housing/utils";
-import { CHECKOUT_SOON_DAYS, type MapOccupant, type MapRoom } from "../model";
+import {
+  CHECKOUT_SOON_DAYS,
+  linkableProfileId,
+  type MapOccupant,
+  type MapRoom,
+} from "../model";
 import {
   STATE_STYLE,
   daysLeftText,
@@ -21,8 +26,15 @@ type Props = {
   ar: boolean;
   residentsVisible: boolean;
   canOpenProfiles: boolean;
+  profileHref: (profileId: number) => string;
+  /** Runs just before the browser moves to a resident's profile. */
+  onOpenProfile: () => void;
   onClose: () => void;
 };
+
+function occupantName(o: MapOccupant, ar: boolean) {
+  return (ar ? o.nameAr || o.nameEn : o.nameEn || o.nameAr) || "—";
+}
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -50,27 +62,35 @@ function DaysPill({ days, ar }: { days: number | null; ar: boolean }) {
 function OccupantCard({
   o,
   ar,
-  canOpen,
+  href,
+  onOpen,
 }: {
   o: MapOccupant;
   ar: boolean;
-  canOpen: boolean;
+  /** Address of the resident's profile; null when it can't be opened. */
+  href: string | null;
+  onOpen: () => void;
 }) {
-  const [, setLocation] = useLocation();
-  const name = (ar ? o.nameAr || o.nameEn : o.nameEn || o.nameAr) || "—";
+  const name = occupantName(o, ar);
   const dept = ar
     ? o.departmentAr || o.departmentEn
     : o.departmentEn || o.departmentAr;
   const job = ar ? o.jobTitleAr || o.jobTitleEn : o.jobTitleEn || o.jobTitleAr;
-  return (
-    <li className="rounded-xl border bg-card p-3 shadow-xs">
+  const body = (
+    <>
       <div className="flex items-start gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold uppercase text-primary">
           {initials(name)}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="truncate font-semibold" title={name}>
+            <p
+              className={cn(
+                "truncate font-semibold",
+                href && "text-primary group-hover:underline",
+              )}
+              title={name}
+            >
               {name}
             </p>
             {o.bedNumber != null && (
@@ -97,16 +117,30 @@ function OccupantCard({
         </span>
         <DaysPill days={o.daysLeft} ar={ar} />
       </div>
-      {canOpen && o.profileId != null && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mt-2 h-7 gap-1.5 px-2 text-xs"
-          onClick={() => setLocation(`/profiles/${o.profileId}`)}
-        >
+      {href && (
+        <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-primary">
           <ExternalLink className="h-3.5 w-3.5" />
-          {ar ? "فتح ملف الموظف" : "Open profile"}
-        </Button>
+          {ar ? "فتح البروفايل" : "Open profile"}
+        </span>
+      )}
+    </>
+  );
+  const card = "block rounded-xl border bg-card p-3 shadow-xs";
+  return (
+    <li>
+      {href ? (
+        <Link
+          href={href}
+          onClick={onOpen}
+          className={cn(
+            card,
+            "group transition-colors hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          )}
+        >
+          {body}
+        </Link>
+      ) : (
+        <div className={card}>{body}</div>
       )}
     </li>
   );
@@ -120,6 +154,8 @@ export function RoomPanel({
   ar,
   residentsVisible,
   canOpenProfiles,
+  profileHref,
+  onOpenProfile,
   onClose,
 }: Props) {
   useEffect(() => {
@@ -133,6 +169,10 @@ export function RoomPanel({
   for (const o of room.occupants)
     if (o.bedNumber != null) bedOwner.set(o.bedNumber, o);
   const entire = room.occupants.some((o) => o.isEntireRoom);
+  const hrefFor = (o: MapOccupant | undefined) => {
+    const id = canOpenProfiles && o ? linkableProfileId(o) : null;
+    return id != null ? profileHref(id) : null;
+  };
 
   const facts: [string, string][] = [
     [ar ? "المبنى" : "Building", buildingName],
@@ -217,18 +257,37 @@ export function RoomPanel({
                   entire ||
                   bedOwner.has(n) ||
                   i < room.occupiedBeds - bedOwner.size;
-                return (
-                  <span
-                    key={n}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium",
-                      taken
-                        ? "border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-indigo-500/50 dark:bg-indigo-500/15 dark:text-indigo-200"
-                        : "border-dashed border-emerald-400 text-emerald-700 dark:text-emerald-300",
-                    )}
-                  >
+                const owner = bedOwner.get(n);
+                const href = hrefFor(owner);
+                const chip = cn(
+                  "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium",
+                  taken
+                    ? "border-indigo-300 bg-indigo-50 text-indigo-800 dark:border-indigo-500/50 dark:bg-indigo-500/15 dark:text-indigo-200"
+                    : "border-dashed border-emerald-400 text-emerald-700 dark:text-emerald-300",
+                );
+                const label = (
+                  <>
                     <BedDouble className="h-3 w-3" />
                     {n}
+                  </>
+                );
+                return owner && href ? (
+                  <Link
+                    key={n}
+                    href={href}
+                    onClick={onOpenProfile}
+                    title={occupantName(owner, ar)}
+                    aria-label={`${ar ? "سرير" : "Bed"} ${n}: ${occupantName(owner, ar)}`}
+                    className={cn(
+                      chip,
+                      "transition-shadow hover:ring-2 hover:ring-indigo-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    )}
+                  >
+                    {label}
+                  </Link>
+                ) : (
+                  <span key={n} className={chip}>
+                    {label}
                   </span>
                 );
               })}
@@ -263,7 +322,8 @@ export function RoomPanel({
                   key={o.assignmentId}
                   o={o}
                   ar={ar}
-                  canOpen={canOpenProfiles}
+                  href={hrefFor(o)}
+                  onOpen={onOpenProfile}
                 />
               ))}
             </ul>

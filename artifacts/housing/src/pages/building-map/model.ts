@@ -398,6 +398,37 @@ export function buildBuildingMap({
   return result.sort((x, y) => compareRoomNumbers(x.nameEn, y.nameEn));
 }
 
+/**
+ * The resident's profile id when their profile can be opened, else null.
+ *
+ * A stay whose profile is not in this property comes back with no name and no
+ * staff code. Its id must not be linked: ids are per property, so the same
+ * number can be someone else's profile elsewhere.
+ */
+export function linkableProfileId(o: MapOccupant): number | null {
+  if (!o.profileId) return null;
+  return o.nameEn || o.nameAr || o.profileCode ? o.profileId : null;
+}
+
+/** A permission limited to some properties applies only in those. */
+export function scopeCoversProperty(
+  scopes: Record<string, number[]> | null | undefined,
+  module: string,
+  action: string,
+  propertyId: number | null,
+): boolean {
+  const scope =
+    scopes?.[`${module}.${action}`] ?? scopes?.[`${module}:${action}`];
+  if (!scope || scope.length === 0) return true;
+  return propertyId != null && scope.includes(propertyId);
+}
+
+/** Room id from the map's own address (?room=12), null when absent or bad. */
+export function roomIdFromSearch(search: string): number | null {
+  const n = Number(new URLSearchParams(search).get("room"));
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 /** Room number, resident name, staff code or department contains the query. */
 export function roomMatchesQuery(room: MapRoom, query: string): boolean {
   const q = toAsciiDigits(norm(query));
