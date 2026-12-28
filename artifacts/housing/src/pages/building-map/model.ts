@@ -188,9 +188,8 @@ export function toOccupant(a: any, todayISO: string): MapOccupant {
  * partly occupied, vacant. `occupiedBeds` is the number of active stays (or
  * the room's stored occupancy when residents are hidden).
  *
- * Cleaning is deliberately not a map state: the nightly housekeeping job
- * (api-server lib/housekeeping-cron.ts) marks every vacant room "dirty" at
- * midnight, so it would paint almost the whole map one colour. The room panel
+ * Cleaning is deliberately not a map state: the map shows who can be housed
+ * where, and the housekeeping screen shows what needs cleaning. The room panel
  * still shows the room's own status.
  */
 export function classifyRoom(input: {
