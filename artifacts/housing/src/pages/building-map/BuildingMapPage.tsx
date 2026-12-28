@@ -20,18 +20,22 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useProperty } from "@/context/PropertyContext";
 import { usePermission } from "@/hooks/use-permission";
 import { useAllRows } from "@/lib/use-all-rows";
 import { todayISO } from "@/lib/date-utils";
+import { getPropertySlug } from "@/lib/property-slug";
 import { cn } from "@/lib/utils";
 import {
   CHECKOUT_SOON_DAYS,
   MAP_ROOM_STATES,
   buildBuildingMap,
   mergeStats,
+  roomIdFromSearch,
   roomMatchesQuery,
+  scopeCoversProperty,
   type MapRoom,
   type MapRoomState,
 } from "./model";
@@ -106,10 +110,11 @@ function Kpi({
 export default function BuildingMapPage() {
   const { language } = useLanguage();
   const ar = language === "ar";
-  const { activePropertyId, properties } = useProperty();
+  const { user } = useAuth();
+  const { activePropertyId, properties, isSuperAdmin, setActivePropertyId } =
+    useProperty();
   const { can } = usePermission();
   const residentsVisible = can("accommodation", "view");
-  const canOpenProfiles = can("profiles", "view");
 
   // The map always shows one property. Users with several can switch here
   // without changing the property chosen for the rest of the app.
@@ -122,6 +127,17 @@ export default function BuildingMapPage() {
       setPropertyId(properties[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePropertyId, properties]);
+
+  // can() answers for the app's chosen property; the map may show another one.
+  const canOpenProfiles =
+    can("profiles", "view") &&
+    (isSuperAdmin ||
+      scopeCoversProperty(
+        (user as any)?.permissionScopes,
+        "profiles",
+        "view",
+        propertyId,
+      ));
 
   const enabled = propertyId != null;
   const params = { propertyId: propertyId ?? undefined };
@@ -142,9 +158,17 @@ export default function BuildingMapPage() {
     () => new Set(),
   );
   const [query, setQuery] = useState("");
-  const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
+  // Coming back from a profile, the address names the room to reopen.
+  const [selectedRoomId, setSelectedRoomId] = useState<number | null>(() =>
+    roomIdFromSearch(window.location.search),
+  );
 
+  const shownPropertyRef = useRef(propertyId);
   useEffect(() => {
+    const previous = shownPropertyRef.current;
+    shownPropertyRef.current = propertyId;
+    // Only a real switch clears the choices, not the first property to load.
+    if (previous == null || previous === propertyId) return;
     setBuildingFilter("all");
     setSelectedRoomId(null);
   }, [propertyId]);
@@ -204,6 +228,27 @@ export default function BuildingMapPage() {
       else next.add(s);
       return next;
     });
+
+  // Profile ids are per property, so the link names the property on the map and
+  // the app follows it. Otherwise the same id would open in the other property.
+  const mapSlug =
+    propertyId != null
+      ? getPropertySlug(
+          properties.find((p) => p.id === propertyId) ?? { id: propertyId },
+        )
+      : "";
+  const profileHref = (profileId: number) =>
+    `/${mapSlug}/profiles/${profileId}`;
+  const onOpenProfile = () => {
+    // Leave the open room in the map's address so Back returns to it.
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `/${mapSlug}/building-map?room=${selectedRoomId}`,
+    );
+    if (propertyId != null && propertyId !== activePropertyId)
+      setActivePropertyId(propertyId);
+  };
 
   // Presentation mode = the browser's full screen on this page only.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -596,6 +641,8 @@ export default function BuildingMapPage() {
           ar={ar}
           residentsVisible={residentsVisible}
           canOpenProfiles={canOpenProfiles}
+          profileHref={profileHref}
+          onOpenProfile={onOpenProfile}
           onClose={() => setSelectedRoomId(null)}
         />
       )}
