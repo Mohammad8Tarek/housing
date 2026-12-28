@@ -2,6 +2,8 @@ import cron from "node-cron";
 import { logger } from "./logger.js";
 import { db, propertiesTable, roomsTable, withTenant } from "@workspace/db";
 import { and, eq, gt, inArray, or } from "drizzle-orm";
+import { cairoToday } from "../validation/field-rules.js";
+import { closeCleanedTasks } from "./cleaning-plan.js";
 import { broadcastToProperty } from "./websocket.js";
 import { runExclusive } from "./cron-lock.js";
 import { REPORT_TIME_ZONE } from "./maintenance-daily-report.js";
@@ -60,8 +62,17 @@ async function resetRoomsForHousekeeping(): Promise<void> {
       .select({ id: propertiesTable.id })
       .from(propertiesTable);
 
+    // The day that just ended (the job starts at midnight).
+    const endedDay = cairoToday(new Date(Date.now() - 60 * 60_000));
+
     for (const prop of allProperties) {
       try {
+        // Last chance to see which planned rooms were cleaned.
+        await withTenant(prop.id, (tenantDb) =>
+          closeCleanedTasks(tenantDb, endedDay),
+        ).catch((err) =>
+          logger.warn({ err, propertyId: prop.id }, "Cleaning plan not closed"),
+        );
         await withTenant(prop.id, async (tenantDb) => {
           await markRoomsForCleaning(tenantDb);
 
@@ -70,6 +81,10 @@ async function resetRoomsForHousekeeping(): Promise<void> {
             "Reset rooms to dirty for housekeeping",
           );
           broadcastToProperty(prop.id, { module: "rooms", action: "sync" });
+          broadcastToProperty(prop.id, {
+            module: "housekeeping",
+            action: "sync",
+          });
           broadcastToProperty(prop.id, {
             module: "dashboard",
             action: "sync",

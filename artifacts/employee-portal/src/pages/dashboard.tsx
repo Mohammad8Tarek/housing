@@ -46,6 +46,7 @@ const TabNotifications = lazy(() => import("../components/TabNotifications"));
 const TabAnnouncements = lazy(() => import("../components/TabAnnouncements"));
 const TabFood = lazy(() => import("../components/TabFood"));
 const TabTransport = lazy(() => import("../components/TabTransport"));
+const TabCleaning = lazy(() => import("../components/TabCleaning"));
 const TabChat = lazy(() =>
   import("../components/chat/TabChat").then((m) => ({ default: m.TabChat })),
 );
@@ -67,6 +68,7 @@ import {
   useMyContacts,
   useNotifications,
   useMyMaintenance,
+  useMyCleaning,
   usePortalInvalidate,
   isRequestDone,
   isRequestOpen,
@@ -157,6 +159,7 @@ export default function Dashboard() {
   const contactsQuery = useMyContacts(isAuthed);
   const notificationsQuery = useNotifications(isAuthed);
   const maintenanceQuery = useMyMaintenance(isAuthed);
+  const cleaningQuery = useMyCleaning(isAuthed);
 
   const documents = documentsQuery.data ?? [];
   const evaluations = evaluationsQuery.data ?? [];
@@ -871,6 +874,7 @@ export default function Dashboard() {
             {activeTab === "announcements" && <TabAnnouncements />}
             {activeTab === "food" && <TabFood />}
             {activeTab === "transport" && <TabTransport />}
+            {activeTab === "cleaning" && <TabCleaning />}
             <div
               style={{
                 display: activeTab === "chat" ? "flex" : "none",
@@ -903,6 +907,12 @@ export default function Dashboard() {
           requestCount={pendingCount}
           notifCount={unreadCount}
           chatCount={chatUnreadCount}
+          cleaningCount={
+            cleaningQuery.data?.isCleaner
+              ? cleaningQuery.data.rooms.filter((r) => r.state === "ASSIGNED")
+                  .length
+              : undefined
+          }
         />
       )}
 

@@ -48,3 +48,19 @@ export function roomStatusAfterCheckIn(
 ): "occupied" | "occupied_dirty" {
   return isDirtyRoomStatus(previousStatus) ? "occupied_dirty" : "occupied";
 }
+
+/**
+ * Status a room takes once housekeeping has cleaned it: `occupied` when
+ * someone lives in it, otherwise `available` (ready to house someone).
+ */
+export function roomStatusAfterCleaning(
+  previousStatus: string | null | undefined,
+  occupancy: number | null | undefined,
+): "available" | "occupied" {
+  const livedIn =
+    Number(occupancy) > 0 ||
+    String(previousStatus ?? "")
+      .toLowerCase()
+      .startsWith("occupied");
+  return livedIn ? "occupied" : "available";
+}

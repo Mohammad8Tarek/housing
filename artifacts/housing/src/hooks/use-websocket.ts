@@ -20,10 +20,10 @@ import { createWebSocketUrl, resolveApiUrl } from "@/lib/api-origin";
 const MODULE_QUERY_KEYS: Record<string, string[]> = {
   assignments: ["/api/assignments"],
   profiles: ["/api/profiles"],
-  rooms: ["/api/rooms"],
-  housekeeping: ["/api/rooms", "/api/maintenance"],
+  rooms: ["/api/rooms", "/api/housekeeping-plan"],
+  housekeeping: ["/api/rooms", "/api/maintenance", "/api/housekeeping-plan"],
   maintenance: ["/api/maintenance"],
-  workers: ["/api/workers"],
+  workers: ["/api/workers", "/api/housekeeping-plan"],
   reservations: ["/api/reservations"],
   hostings: ["/api/hostings"],
   "hosting-requests": ["/api/hosting-requests"],

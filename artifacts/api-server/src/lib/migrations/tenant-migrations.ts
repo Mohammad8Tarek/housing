@@ -1656,4 +1656,24 @@ We wish you a safe trip and a pleasant stay! ✨';`,
         CREATE INDEX IF NOT EXISTS idx_bed_waiting_list_status ON bed_waiting_list (status, created_at);
         CREATE UNIQUE INDEX IF NOT EXISTS uq_bed_waiting_list_one_waiting ON bed_waiting_list (profile_id) WHERE status = 'WAITING';`,
   },
+  {
+    // The daily cleaning plan (lib/cleaning-plan.ts). One open task per room
+    // a day.
+    name: "tenant.cleaning_tasks",
+    q: `CREATE TABLE IF NOT EXISTS cleaning_tasks (
+          id SERIAL PRIMARY KEY,
+          plan_date DATE NOT NULL,
+          room_id INTEGER NOT NULL,
+          worker_id INTEGER NOT NULL,
+          worker_name TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'PENDING',
+          notes TEXT NOT NULL DEFAULT '',
+          created_by TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          done_at TIMESTAMPTZ,
+          done_by TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_cleaning_tasks_date_worker ON cleaning_tasks (plan_date, worker_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_cleaning_tasks_one_open ON cleaning_tasks (plan_date, room_id) WHERE status = 'PENDING';`,
+  },
 ];

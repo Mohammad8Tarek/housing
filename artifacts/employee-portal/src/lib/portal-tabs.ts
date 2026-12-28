@@ -12,7 +12,8 @@ export type PortalTab =
   | "roommates"
   | "food"
   | "transport"
-  | "chat";
+  | "chat"
+  | "cleaning";
 
 const supportedTabs: PortalTab[] = [
   "overview",
@@ -29,6 +30,7 @@ const supportedTabs: PortalTab[] = [
   "food",
   "transport",
   "chat",
+  "cleaning",
 ];
 
 export function normalizePortalTab(
