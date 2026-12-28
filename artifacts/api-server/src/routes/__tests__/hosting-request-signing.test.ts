@@ -205,7 +205,7 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
 
     // The posts are job titles, as the Users page saves them. The HR manager's
     // home hotel is Waha; Taal is one of their other hotels.
-    await addUser("clerk", { hotels: [TAAL] });
+    await addUser("clerk", { hotels: [TAAL, WAHA] });
     await addUser("housing", { job: "housing_manager", hotels: [TAAL] });
     await addUser("hr", {
       job: "hr_manager",
@@ -330,7 +330,8 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
   });
 
   it("puts a visit to another hotel on that hotel's page and says which", async () => {
-    const { number, clock } = await create({ visit: WAHA });
+    const { status, number, clock } = await create({ visit: WAHA });
+    expect(status).toBe(201);
     await sign("housing", number);
     await sign("hr", number);
     const last = await sign("accounts", number);
