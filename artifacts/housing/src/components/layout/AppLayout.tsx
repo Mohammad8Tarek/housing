@@ -48,7 +48,6 @@ import {
   Laptop,
   QrCode,
   Map as MapIcon,
-  ListOrdered,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLogout, useGetSettings } from "@workspace/api-client-react";
@@ -80,6 +79,7 @@ import {
 const SEEN_KEY = (userId?: number) => `notif_seen_ids_u${userId ?? 0}`;
 
 type NavItem = {
+  /** With subItems: the item is a page of its own and opens its sub-pages. */
   href?: string;
   label: string;
   icon: React.ElementType;
@@ -188,10 +188,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const { language, setLanguage, dir } = useLanguage();
   const { theme, setTheme } = useTheme();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    accommodation: location.includes("/accommodation"),
-    reports: location.includes("/reports"),
-  });
+  // Menu groups the user opened or closed; the rest open with their pages.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [twoFactorOpen, setTwoFactorOpen] = useState(false);
@@ -387,12 +385,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       label: ar ? "المقيمون حالياً" : "In-House",
       icon: BedDouble,
       permissionModule: "accommodation",
-    },
-    {
-      href: "/accommodation/waiting-list",
-      label: ar ? "قائمة الانتظار" : "Waiting List",
-      icon: ListOrdered,
-      permissionModule: "accommodation",
+      subItems: [
+        {
+          href: "/accommodation/waiting-list",
+          label: ar ? "قائمة الانتظار" : "Waiting List",
+        },
+      ],
     },
     {
       href: "/accommodation/history",
@@ -565,41 +563,71 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           if (item.subItems) {
             const groupKey =
               item.subItems[0]?.href.split("/")[1] || String(idx);
-            const isGroupActive = item.subItems.some((s) =>
-              isActive(s.href, true),
-            );
+            const isParentPage = !!item.href && isActive(item.href);
+            const isGroupActive =
+              isParentPage || item.subItems.some((s) => isActive(s.href, true));
             const open = openGroups[groupKey] ?? isGroupActive;
+            const toggle = () =>
+              setOpenGroups((prev) => ({ ...prev, [groupKey]: !open }));
+            const rowClass = `w-full flex items-center rounded-xl text-sm transition-all duration-300 ${
+              isParentPage
+                ? "bg-[#2AA8AB] text-white font-semibold shadow-lg shadow-[#2AA8AB]/25"
+                : isGroupActive
+                  ? "bg-[#2AA8AB]/15 text-[#2AA8AB] font-semibold"
+                  : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
+            }`;
+            const heading = (
+              <>
+                <div
+                  className={`p-1.5 rounded-lg transition-colors ${isParentPage ? "bg-white/20 text-white" : isGroupActive ? "bg-[#2AA8AB]/20 text-[#2AA8AB]" : "text-sidebar-foreground/70"}`}
+                >
+                  <item.icon className="h-4 w-4 flex-shrink-0" />
+                </div>
+                <span className="flex-1 text-start font-medium">
+                  {item.label}
+                </span>
+              </>
+            );
+            const chevron = open ? (
+              <ChevronDown className="h-4 w-4 flex-shrink-0 opacity-50" />
+            ) : (
+              <ChevronRight
+                className={`h-4 w-4 flex-shrink-0 opacity-50 transition-transform ${ar ? "rotate-180" : ""}`}
+              />
+            );
             return (
               <div key={idx} className="mb-1">
-                <button
-                  onClick={() =>
-                    setOpenGroups((prev) => ({
-                      ...prev,
-                      [groupKey]: !open,
-                    }))
-                  }
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-300 ${
-                    isGroupActive
-                      ? "bg-[#2AA8AB]/15 text-[#2AA8AB] font-semibold"
-                      : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-                  }`}
-                >
-                  <div
-                    className={`p-1.5 rounded-lg transition-colors ${isGroupActive ? "bg-[#2AA8AB]/20 text-[#2AA8AB]" : "text-sidebar-foreground/70"}`}
-                  >
-                    <item.icon className="h-4 w-4 flex-shrink-0" />
+                {item.href ? (
+                  <div className={rowClass}>
+                    <Link
+                      href={buildNavHref(item.href)}
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="flex flex-1 items-center gap-3 ps-3 py-2.5"
+                    >
+                      {heading}
+                    </Link>
+                    <button
+                      onClick={toggle}
+                      aria-expanded={open}
+                      aria-label={
+                        ar
+                          ? `الصفحات الفرعية: ${item.label}`
+                          : `${item.label} sub-pages`
+                      }
+                      className="self-stretch px-3"
+                    >
+                      {chevron}
+                    </button>
                   </div>
-                  <span className="flex-1 text-start font-medium">
-                    {item.label}
-                  </span>
-                  {open ? (
-                    <ChevronDown className="h-4 w-4 flex-shrink-0 opacity-50" />
-                  ) : (
-                    <ChevronRight
-                      className={`h-4 w-4 flex-shrink-0 opacity-50 transition-transform ${ar ? "rotate-180" : ""}`}
-                    />
-                  )}
-                </button>
+                ) : (
+                  <button
+                    onClick={toggle}
+                    className={`${rowClass} gap-3 px-3 py-2.5`}
+                  >
+                    {heading}
+                    {chevron}
+                  </button>
+                )}
                 <div
                   className={`overflow-hidden transition-all duration-300 ease-in-out ${open ? "max-h-96 opacity-100 mt-1.5" : "max-h-0 opacity-0"}`}
                 >
@@ -881,16 +909,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 propertyId={
                   typeof activePropertyId === "number" ? activePropertyId : null
                 }
-                pages={visibleNavItems.flatMap((n) =>
-                  n.subItems && n.subItems.length
-                    ? n.subItems.map((sub) => ({
-                        label: `${n.label} › ${sub.label}`,
-                        href: sub.href,
-                      }))
-                    : n.href
-                      ? [{ label: n.label, href: n.href }]
-                      : [],
-                )}
+                pages={visibleNavItems.flatMap((n) => [
+                  ...(n.href ? [{ label: n.label, href: n.href }] : []),
+                  ...(n.subItems ?? []).map((sub) => ({
+                    label: `${n.label} › ${sub.label}`,
+                    href: sub.href,
+                  })),
+                ])}
                 buildNavHref={buildNavHref}
               />
               <DropdownMenu
