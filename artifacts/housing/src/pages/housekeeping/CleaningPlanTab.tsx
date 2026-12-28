@@ -263,6 +263,138 @@ export function CleaningPlanTab({ propertyId }: { propertyId: number }) {
       };
     });
 
+  const pickAll = (
+    <Checkbox
+      checked={allPicked}
+      disabled={pickable.length === 0}
+      aria-label={ar ? "تحديد كل غرف الصفحة" : "Select all on page"}
+      onCheckedChange={() =>
+        setSelected(
+          allPicked ? new Set() : new Set(pickable.map((r) => r.roomId)),
+        )
+      }
+    />
+  );
+  // The parts of a room, laid out as a table row on a wide screen and as a
+  // card on a phone.
+  const pickBox = (r: PlanRow) => (
+    <Checkbox
+      checked={selected.has(r.roomId)}
+      disabled={!canPick(r)}
+      aria-label={
+        ar ? `تحديد غرفة ${r.roomNumber}` : `Select room ${r.roomNumber}`
+      }
+      onCheckedChange={() =>
+        setSelected((prev) => {
+          const next = new Set(prev);
+          if (!next.delete(r.roomId)) next.add(r.roomId);
+          return next;
+        })
+      }
+    />
+  );
+  const roomName = (r: PlanRow) => (
+    <>
+      <p className="font-medium text-sm">
+        {r.roomNumber}
+        <span className="text-xs font-normal text-muted-foreground ms-2">
+          {r.occupied ? (ar ? "مسكونة" : "Occupied") : ar ? "فاضية" : "Vacant"}
+        </span>
+      </p>
+      <p className="text-xs text-muted-foreground truncate">
+        {[
+          r.buildingName,
+          r.floorNumber &&
+            (ar ? `الطابق ${r.floorNumber}` : `Floor ${r.floorNumber}`),
+        ]
+          .filter(Boolean)
+          .join(" • ")}
+      </p>
+    </>
+  );
+  const workerPicker = (r: PlanRow) => (
+    <>
+      {canAssign && (r.state === "UNASSIGNED" || r.state === "ASSIGNED") ? (
+        <Select
+          value={r.workerId ? String(r.workerId) : ""}
+          disabled={busy}
+          onValueChange={(v) => assign([r.roomId], Number(v))}
+        >
+          <SelectTrigger
+            className="h-8 text-xs"
+            aria-label={
+              ar
+                ? `عامل غرفة ${r.roomNumber}`
+                : `Worker for room ${r.roomNumber}`
+            }
+          >
+            {/* The name on the task: its worker may be on leave,
+                so not among the choices. */}
+            <SelectValue placeholder={ar ? "اختار عامل" : "Choose a worker"}>
+              {r.workerName ?? undefined}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {available.map((w) => (
+              <SelectItem key={w.id} value={String(w.id)}>
+                {w.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <span className="text-sm truncate block">{r.workerName ?? "—"}</span>
+      )}
+    </>
+  );
+  const stateBadge = (r: PlanRow) => (
+    <>
+      <Badge variant="outline" className={STATES[r.state].className}>
+        {ar ? STATES[r.state].ar : STATES[r.state].en}
+      </Badge>
+      {r.state === "DONE" ? (
+        <p className="text-xs text-muted-foreground truncate mt-1">
+          {[clock(r.doneAt, ar), r.doneBy].filter(Boolean).join(" • ")}
+        </p>
+      ) : (
+        r.notes && (
+          <p className="text-xs truncate mt-1" title={r.notes}>
+            {ar ? "رجعت: " : "Sent back: "}
+            {r.notes}
+          </p>
+        )
+      )}
+    </>
+  );
+  const rowActions = (r: PlanRow) => (
+    <>
+      {canMarkClean && (r.state === "UNASSIGNED" || r.state === "ASSIGNED") && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-1.5"
+          disabled={busy}
+          onClick={() => markClean(r)}
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          {ar ? "نضيفة" : "Mark clean"}
+        </Button>
+      )}
+      {canAssign && r.state === "DONE" && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="gap-1.5"
+          disabled={busy}
+          onClick={() => setReturning(r)}
+        >
+          <Undo2 className="w-3.5 h-3.5" />
+          {ar ? "رجّعها" : "Send back"}
+        </Button>
+      )}
+    </>
+  );
+
   if (isLoading) return <TableSkeleton rows={8} columns={5} />;
   if (error && !data)
     return (
@@ -445,180 +577,71 @@ export function CleaningPlanTab({ propertyId }: { propertyId: number }) {
             }
           />
         ) : (
-          <Table className="table-fixed min-w-[720px]">
-            <TableHeader>
-              <TableRow className="bg-muted/30">
-                {canAssign && (
-                  <TableHead className="w-[6%]">
-                    <Checkbox
-                      checked={allPicked}
-                      disabled={pickable.length === 0}
-                      aria-label={
-                        ar ? "تحديد كل غرف الصفحة" : "Select all on page"
-                      }
-                      onCheckedChange={() =>
-                        setSelected(
-                          allPicked
-                            ? new Set()
-                            : new Set(pickable.map((r) => r.roomId)),
-                        )
-                      }
-                    />
-                  </TableHead>
-                )}
-                <TableHead className="w-[26%]">
-                  {ar ? "الغرفة" : "Room"}
-                </TableHead>
-                <TableHead className="w-[24%]">
-                  {ar ? "العامل" : "Worker"}
-                </TableHead>
-                <TableHead className="w-[24%]">
-                  {ar ? "الحالة" : "Status"}
-                </TableHead>
-                <TableHead className="w-[20%] text-center">
-                  {ar ? "إجراءات" : "Actions"}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
+          <>
+            <div className="md:hidden divide-y">
+              {canAssign && (
+                <label className="flex items-center gap-3 px-3 py-2.5 bg-muted/30 text-sm text-muted-foreground">
+                  {pickAll}
+                  {ar ? "تحديد كل غرف الصفحة" : "Select all on page"}
+                </label>
+              )}
               {rows.map((r) => (
-                <TableRow key={r.roomId}>
-                  {canAssign && (
-                    <TableCell>
-                      <Checkbox
-                        checked={selected.has(r.roomId)}
-                        disabled={!canPick(r)}
-                        aria-label={
-                          ar
-                            ? `تحديد غرفة ${r.roomNumber}`
-                            : `Select room ${r.roomNumber}`
-                        }
-                        onCheckedChange={() =>
-                          setSelected((prev) => {
-                            const next = new Set(prev);
-                            if (!next.delete(r.roomId)) next.add(r.roomId);
-                            return next;
-                          })
-                        }
-                      />
-                    </TableCell>
-                  )}
-                  <TableCell>
-                    <p className="font-medium text-sm">
-                      {r.roomNumber}
-                      <span className="text-xs font-normal text-muted-foreground ms-2">
-                        {r.occupied
-                          ? ar
-                            ? "مسكونة"
-                            : "Occupied"
-                          : ar
-                            ? "فاضية"
-                            : "Vacant"}
-                      </span>
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {[
-                        r.buildingName,
-                        r.floorNumber &&
-                          (ar
-                            ? `الطابق ${r.floorNumber}`
-                            : `Floor ${r.floorNumber}`),
-                      ]
-                        .filter(Boolean)
-                        .join(" • ")}
-                    </p>
-                  </TableCell>
-                  <TableCell>
-                    {canAssign &&
-                    (r.state === "UNASSIGNED" || r.state === "ASSIGNED") ? (
-                      <Select
-                        value={r.workerId ? String(r.workerId) : ""}
-                        disabled={busy}
-                        onValueChange={(v) => assign([r.roomId], Number(v))}
-                      >
-                        <SelectTrigger
-                          className="h-8 text-xs"
-                          aria-label={
-                            ar
-                              ? `عامل غرفة ${r.roomNumber}`
-                              : `Worker for room ${r.roomNumber}`
-                          }
-                        >
-                          {/* The name on the task: its worker may be on leave,
-                              so not among the choices. */}
-                          <SelectValue
-                            placeholder={ar ? "اختار عامل" : "Choose a worker"}
-                          >
-                            {r.workerName ?? undefined}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {available.map((w) => (
-                            <SelectItem key={w.id} value={String(w.id)}>
-                              {w.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <span className="text-sm truncate block">
-                        {r.workerName ?? "—"}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant="outline"
-                      className={STATES[r.state].className}
-                    >
-                      {ar ? STATES[r.state].ar : STATES[r.state].en}
-                    </Badge>
-                    {r.state === "DONE" ? (
-                      <p className="text-xs text-muted-foreground truncate mt-1">
-                        {[clock(r.doneAt, ar), r.doneBy]
-                          .filter(Boolean)
-                          .join(" • ")}
-                      </p>
-                    ) : (
-                      r.notes && (
-                        <p className="text-xs truncate mt-1" title={r.notes}>
-                          {ar ? "رجعت: " : "Sent back: "}
-                          {r.notes}
-                        </p>
-                      )
-                    )}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {canMarkClean &&
-                      (r.state === "UNASSIGNED" || r.state === "ASSIGNED") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="gap-1.5"
-                          disabled={busy}
-                          onClick={() => markClean(r)}
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {ar ? "نضيفة" : "Mark clean"}
-                        </Button>
-                      )}
-                    {canAssign && r.state === "DONE" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="gap-1.5"
-                        disabled={busy}
-                        onClick={() => setReturning(r)}
-                      >
-                        <Undo2 className="w-3.5 h-3.5" />
-                        {ar ? "رجّعها" : "Send back"}
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
+                <div key={r.roomId} className="p-3 space-y-2.5">
+                  <div className="flex items-start gap-3">
+                    {canAssign && pickBox(r)}
+                    <div className="flex-1 min-w-0">{roomName(r)}</div>
+                    <div className="max-w-[45%] text-end">{stateBadge(r)}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0">{workerPicker(r)}</div>
+                    {rowActions(r)}
+                  </div>
+                </div>
               ))}
-            </TableBody>
-          </Table>
+            </div>
+            <div className="hidden md:block">
+              <Table className="table-fixed min-w-[720px]">
+                <TableHeader>
+                  <TableRow className="bg-muted/30">
+                    {canAssign && (
+                      <TableHead className="w-[6%] text-start [&:has([role=checkbox])]:px-2">
+                        {pickAll}
+                      </TableHead>
+                    )}
+                    <TableHead className="w-[26%] text-start">
+                      {ar ? "الغرفة" : "Room"}
+                    </TableHead>
+                    <TableHead className="w-[24%] text-start">
+                      {ar ? "العامل" : "Worker"}
+                    </TableHead>
+                    <TableHead className="w-[24%] text-start">
+                      {ar ? "الحالة" : "Status"}
+                    </TableHead>
+                    <TableHead className="w-[20%] text-center">
+                      {ar ? "إجراءات" : "Actions"}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((r) => (
+                    <TableRow key={r.roomId}>
+                      {canAssign && (
+                        <TableCell className="[&:has([role=checkbox])]:px-2">
+                          {pickBox(r)}
+                        </TableCell>
+                      )}
+                      <TableCell>{roomName(r)}</TableCell>
+                      <TableCell>{workerPicker(r)}</TableCell>
+                      <TableCell>{stateBadge(r)}</TableCell>
+                      <TableCell className="text-center">
+                        {rowActions(r)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </>
         )}
         <DataPagination
           total={data?.pagination.total ?? 0}
