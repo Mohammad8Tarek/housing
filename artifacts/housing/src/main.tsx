@@ -4,6 +4,7 @@ import "./index.css";
 import { registerServiceWorker } from "./register-service-worker";
 import { setBaseUrl } from "@workspace/api-client-react";
 import { getApiBaseUrl, installApiFetchInterceptor } from "@/lib/api-origin";
+import { reloadForNewBuild } from "@/lib/stale-build";
 
 // Load the Sentry SDK lazily and only when a DSN is configured, so the
 // ~200kB browser-tracing + replay bundle never enters the main entry chunk
@@ -26,17 +27,12 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 setBaseUrl(getApiBaseUrl());
 installApiFetchInterceptor();
 
-// Auto-heal stale chunk load errors on new builds/deployments
-window.addEventListener("vite:preloadError", (event) => {
-  event.preventDefault();
-  const now = Date.now();
-  const lastReload = Number(
-    sessionStorage.getItem("sunrise_last_chunk_reload") || 0,
-  );
-  if (now - lastReload > 10000) {
-    sessionStorage.setItem("sunrise_last_chunk_reload", String(now));
-    window.location.reload();
-  }
+// A tab opened before a deploy asks for page files that no longer exist: reload
+// it once. The event is not cancelled on purpose. Cancelling it makes the import
+// resolve to undefined, and the page then crashes with an unrelated error that
+// ErrorBoundary can't recognise.
+window.addEventListener("vite:preloadError", () => {
+  reloadForNewBuild();
 });
 
 createRoot(document.getElementById("root")!).render(<App />);

@@ -6,6 +6,7 @@
  */
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { isStaleBuildError, reloadForNewBuild } from "@/lib/stale-build";
 
 interface Props {
   children: ReactNode;
@@ -34,24 +35,8 @@ export class ErrorBoundary extends Component<Props, State> {
       info.componentStack,
     );
 
-    // Auto-heal stale chunk load errors caused by new deployments/builds
-    const errorMessage = error?.message || "";
-    const isChunkLoadFailed =
-      error?.name === "ChunkLoadError" ||
-      /loading dynamically imported module/i.test(errorMessage) ||
-      /failed to fetch dynamically imported module/i.test(errorMessage) ||
-      /disallowed MIME type/i.test(errorMessage);
-
-    if (isChunkLoadFailed) {
-      const now = Date.now();
-      const lastReload = Number(
-        sessionStorage.getItem("sunrise_last_chunk_reload") || 0,
-      );
-      if (now - lastReload > 10000) {
-        sessionStorage.setItem("sunrise_last_chunk_reload", String(now));
-        window.location.reload();
-      }
-    }
+    // Old tab after a deploy: a reload brings the new version.
+    if (isStaleBuildError(error)) reloadForNewBuild();
   }
 
   handleReset = () => {
@@ -62,6 +47,36 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback;
+
+      if (isStaleBuildError(this.state.error)) {
+        // Outside the language provider, so read the saved choice directly.
+        const ar = localStorage.getItem("language") === "ar";
+        return (
+          <div
+            dir={ar ? "rtl" : "ltr"}
+            className="min-h-screen flex items-center justify-center bg-background p-6"
+          >
+            <div className="max-w-md w-full text-center space-y-6">
+              <div className="space-y-2">
+                <h1 className="text-2xl font-bold text-foreground">
+                  {ar ? "نزل تحديث جديد" : "A new version is available"}
+                </h1>
+                <p className="text-muted-foreground text-sm">
+                  {ar
+                    ? "حدّث الصفحة عشان تكمل على النسخة الجديدة."
+                    : "Reload the page to continue on the new version."}
+                </p>
+              </div>
+              <button
+                onClick={() => window.location.reload()}
+                className="px-5 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
+              >
+                {ar ? "تحديث الصفحة" : "Reload Page"}
+              </button>
+            </div>
+          </div>
+        );
+      }
 
       return (
         <div className="min-h-screen flex items-center justify-center bg-background p-6">
