@@ -71,6 +71,7 @@ description: >-
   - Occupied: `occupied`
   - Check-out: Must automatically transition room to `dirty`, decrement occupancy, and release bed.
   - Cleaning action: `dirty` -> `available`; `occupied_dirty` -> `occupied`.
+  - Every night (00:00 Cairo): `occupied` -> `occupied_dirty`. A clean vacant room stays `available` until it is used.
   - Vacation: `occupied_vacation` (keeps assignment active while marking profile as `VACATION`).
   - Maintenance: `out_of_service` or `out_of_order`.
 - Entire Room Booking: Checked via `assignments.is_entire_room`. When true, room is considered fully occupied regardless of remaining bed capacity.

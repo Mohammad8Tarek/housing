@@ -1,7 +1,7 @@
 import cron from "node-cron";
 import { logger } from "./logger.js";
 import { db, propertiesTable, roomsTable, withTenant } from "@workspace/db";
-import { inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, or } from "drizzle-orm";
 import { cairoToday } from "../validation/field-rules.js";
 import { closeCleanedTasks } from "./cleaning-plan.js";
 import { broadcastToProperty } from "./websocket.js";
@@ -23,6 +23,38 @@ export function initHousekeepingCron() {
   );
 }
 
+/**
+ * The nightly rule for one property: a room somebody lives in needs cleaning
+ * every day. A vacant room that is clean stays clean until it is used, so the
+ * work done on it is not lost overnight and it stays ready to house someone.
+ */
+export async function markRoomsForCleaning(tenantDb: typeof db): Promise<void> {
+  await tenantDb
+    .update(roomsTable)
+    .set({ status: "dirty" })
+    .where(
+      or(
+        eq(roomsTable.status, "vacant_dirty"),
+        // Recorded as vacant although it has a resident.
+        and(
+          inArray(roomsTable.status, ["available", "clean"]),
+          gt(roomsTable.currentOccupancy, 0),
+        ),
+      ),
+    );
+
+  await tenantDb
+    .update(roomsTable)
+    .set({ status: "occupied_dirty" })
+    .where(
+      inArray(roomsTable.status, [
+        "occupied",
+        "occupied_clean",
+        "occupied_dirty",
+      ]),
+    );
+}
+
 async function resetRoomsForHousekeeping(): Promise<void> {
   logger.info("Starting daily housekeeping room status reset...");
   try {
@@ -42,27 +74,7 @@ async function resetRoomsForHousekeeping(): Promise<void> {
           logger.warn({ err, propertyId: prop.id }, "Cleaning plan not closed"),
         );
         await withTenant(prop.id, async (tenantDb) => {
-          await tenantDb
-            .update(roomsTable)
-            .set({ status: "dirty" })
-            .where(
-              inArray(roomsTable.status, [
-                "available",
-                "clean",
-                "vacant_dirty",
-              ]),
-            );
-
-          await tenantDb
-            .update(roomsTable)
-            .set({ status: "occupied_dirty" })
-            .where(
-              inArray(roomsTable.status, [
-                "occupied",
-                "occupied_clean",
-                "occupied_dirty",
-              ]),
-            );
+          await markRoomsForCleaning(tenantDb);
 
           logger.info(
             { propertyId: prop.id },

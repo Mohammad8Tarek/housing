@@ -7,7 +7,8 @@
 // housekeeping screen cannot disagree.
 //
 // The plan is for one day (Cairo). The nightly reset (housekeeping-cron.ts)
-// marks the rooms dirty again, and the next day starts with nobody assigned.
+// marks the lived-in rooms dirty again (a clean vacant room stays clean), and
+// the next day starts with nobody assigned.
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import {
   buildingsTable,
