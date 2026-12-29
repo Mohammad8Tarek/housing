@@ -43,6 +43,8 @@ let missing: number;
 let branches: string;
 /** What the sign-in answers instead of a success. */
 let loginAnswer: object | null;
+/** The directory's rows, from the usual ones. */
+let directory: (rows: any[]) => any[];
 /** The profile page, for an employee. */
 let profilePage: (e: any) => string | null;
 
@@ -74,6 +76,7 @@ beforeEach(async () => {
   branches = BRANCHES;
   loginAnswer = null;
   profilePage = usualPage;
+  directory = (rows) => rows;
   hr = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -126,6 +129,12 @@ beforeEach(async () => {
         Mobile: "",
         Salary: "secret",
       });
+    if (url.pathname === "/Personal/Employee/Details") {
+      const e = one("id");
+      return html(`<h4>${e.Name}</h4><img src="/logo.png">
+        <img src="/_DC/1/EmployeesImage/${e.EmployeeCode}/0.png">
+        <dt>EMail</dt><dd>card@example.com</dd>`);
+    }
     if (url.pathname.startsWith("/_DC/"))
       return res.writeHead(200, { "content-type": "image/png" }).end(PNG);
 
@@ -134,17 +143,25 @@ beforeEach(async () => {
       return html("Bad request", 400);
     if (url.pathname === "/Common/GetEmployeesByUserPrivilege")
       return json(
-        staff.map((e) => ({
-          Value: e.EmployeeCode,
-          Name: e.Name,
-          Mobile: "01000000000",
-          Email: e.EmployeeCode === "50007" ? "a@example.com" : "",
-          ContractExpireDate: "/Date(1893448800000)/",
-          Sex: true,
-          ImagePath: `http://localhost:80/_DC/1/EmployeesImage/${e.EmployeeCode}/0.png`,
-          Salary: "secret",
-        })),
+        directory(
+          staff.map((e) => ({
+            Value: e.EmployeeCode,
+            Name: e.Name,
+            Mobile: "01000000000",
+            Email: e.EmployeeCode === "50007" ? "a@example.com" : "",
+            ContractExpireDate: "/Date(1893448800000)/",
+            Sex: true,
+            ImagePath: `http://localhost:80/_DC/1/EmployeesImage/${e.EmployeeCode}/0.png`,
+            Salary: "secret",
+          })),
+        ),
       );
+    if (url.pathname === "/MyEmployee/EmployeesSubContractsView_Read")
+      return json({
+        Data: ["/Date(1577829600000)/", "/Date(1893448800000)/", null].map(
+          (ContractExpireDate) => ({ ContractExpireDate }),
+        ),
+      });
     if (url.pathname === "/Personal/Employee/Employee_Read") {
       const found =
         form.get("isQuickSearch") === "true"
@@ -266,13 +283,52 @@ describe("reading from HR", () => {
 
   it("shows what was read in a test without showing the data", async () => {
     const c = client();
-    const text = describeEmployee(
-      (await c.employees("50007"))[0],
-      c.problems,
-    ) as string;
+    const text = describeEmployee((await c.employees("50007"))[0], c) as string;
     expect(text).toContain("14 digits");
     for (const private_ of ["29001011234567", "01000000000", "a@example.com"])
       expect(text).not.toContain(private_);
+  });
+});
+
+describe("the directory", () => {
+  it("finds someone whose number is padded and name is written with it", async () => {
+    directory = (rows) =>
+      rows.map(({ Value, Name, ...row }) => ({
+        Id: `00${Value}`,
+        Text: `${Value} - ${Name}`,
+        ...row,
+      }));
+    const c = client();
+    expect((await c.employees("50007"))[0].Email).toBe("a@example.com");
+    expect(c.problems.size).toBe(0);
+  });
+
+  it("says so when someone is missing, and asks HR's other pages", async () => {
+    directory = (rows) => [{ ...rows[1], DepartmentCode: "50007" }];
+    const c = client();
+    const [e] = await c.employees("50007");
+    expect(e).toMatchObject({
+      Incomplete: true,
+      Email: "card@example.com",
+      ContractExpireDate: "/Date(1893448800000)/",
+    });
+    expect(e.Photo).toBeTruthy();
+    const text = describeEmployee(e, c) as string;
+    expect(text).toContain("1 rows, 1 with the number");
+    expect(text).toContain("DepartmentCode");
+    expect(text).not.toContain("Employee 50002");
+  });
+
+  it("tells an empty value from one that was not read", async () => {
+    directory = (rows) =>
+      rows.map((row) => ({ ...row, ImagePath: "/images/nobody.png" }));
+    const c = client();
+    const [e] = await c.employees("50007");
+    expect(e.Photo).toBeUndefined();
+    expect(e.Incomplete).toBeUndefined();
+    const text = describeEmployee(e, c) as string;
+    expect(text).toContain("shared picture");
+    expect(text).toContain("empty in HR");
   });
 });
 

@@ -15,9 +15,9 @@ employees and presses save.
 
 1. من الهاوسنج افتح **الإعدادات > موظفين الـ HR**، وضيف مصدر: العنوان واليوزر
    والباسورد والفرع. استخدم حساب HR للقراءة بس.
-2. من نفس الصفحة دوس **إنشاء مفتاح** ونزّل ملف الإعدادات.
+2. من نفس الصفحة نزّل **البرنامج**، ودوس **إنشاء مفتاح** ونزّل ملف الإعدادات.
 3. على جهاز في الفندق بيفتح موقع الـ HR، نزّل Node.js 20 أو أحدث، وحط
-   `hr-link-bridge.cjs` وملف الإعدادات في فولدر واحد.
+   الملفين في فولدر واحد.
 4. شغّله وسيبه شغال:
 
    ```bash
@@ -59,6 +59,7 @@ node hr-link-bridge.cjs --test 1234
 | `the sign-in page is not the one ...`          | HR changed its sign-in page: see `signIn`.                                                                                                 |
 | `Could not read the profile page`              | National ID, nationality and gender come from there. The account may not open other people's profiles, or the page changed: `readProfile`. |
 | `HR says ... employees but sent ...`           | The list changed while it was read. Try again.                                                                                             |
+| `not found in it (... rows, ...)`              | The directory (mobile, email, contract end, photo) names people another way: see `findInDirectory` and the columns it prints.              |
 | `Housing refused the key`                      | A newer key was made in Housing. Download the settings file again.                                                                         |
 
 This reads the pages staff use, not an official API, so an HR update can break

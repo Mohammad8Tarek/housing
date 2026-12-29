@@ -18,7 +18,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 /** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
 const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
 const LOGIN = "/Login";
@@ -27,6 +27,8 @@ const EMPLOYEES_READ = "/Personal/Employee/Employee_Read";
 const DIRECTORY = "/Common/GetEmployeesByUserPrivilege";
 const INFO = "/WorkFlow/ChangeEmployeeDataRequest/GetEmployeeInfo";
 const PROFILE = "/MyEmployee/MyProfile";
+const CONTRACTS = "/MyEmployee/EmployeesSubContractsView_Read";
+const CARD = "/Personal/Employee/Details";
 const PAGE_SIZE = 100;
 const MAX_PAGES = 200;
 const POLL_MS = 5_000;
@@ -258,6 +260,20 @@ const PROFILE_LABELS = {
   ],
 };
 
+const EMAIL_LABELS = [
+  "EMail",
+  "Email",
+  "E-Mail",
+  "البريد الإلكتروني",
+  "الإيميل",
+];
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const unpadded = (code) =>
+  String(code ?? "")
+    .trim()
+    .replace(/^0+(?=.)/, "");
+
 /** Whether two records carry the same person's name. */
 const sameName = (a, b) =>
   ["Name", "Arabic_Name"].some(
@@ -284,6 +300,8 @@ class HrClient {
     this.refused = false;
     /** What could not be read, by source: for --test and the log. */
     this.problems = new Map();
+    /** Why a field of the last employee is empty, for --test. */
+    this.why = {};
   }
 
   /** One page, following redirects but never to another computer. */
@@ -516,7 +534,67 @@ class HrClient {
     const data = await this.data(DIRECTORY, { filter: "" });
     const rows = Array.isArray(data) ? data : data?.Data;
     if (!Array.isArray(rows)) throw new Error("not a list of employees");
+    if (!rows.length) throw new Error("the list came back empty");
     return rows;
+  }
+
+  /** This employee's row of the directory. */
+  findInDirectory(directory, employee) {
+    const code = unpadded(employee.EmployeeCode);
+    const names = [employee.Name, employee.Arabic_Name]
+      .filter(Boolean)
+      .map(plain);
+    const withCode = directory.filter((row) =>
+      Object.values(row).some((v) => unpadded(v) === code),
+    );
+    // A department can have the same number, so the name has to agree too. It
+    // may stand under another title, or together with the number.
+    const row = withCode.find((candidate) =>
+      Object.values(candidate).some(
+        (v) => typeof v === "string" && names.some((n) => plain(v).includes(n)),
+      ),
+    );
+    if (row) return row;
+    // Titles only, never what is in them.
+    throw new Error(
+      `this employee was not found in it (${directory.length} rows, ${withCode.length} with the number). Its columns: ${Object.keys(directory[0]).slice(0, 40).join(", ")}`,
+    );
+  }
+
+  /** The end of the latest contract. */
+  async readContractEnd(employee) {
+    const data = await this.data(CONTRACTS, {
+      sort: "",
+      group: "",
+      filter: "",
+      employeeCode: employee.EmployeeCode,
+    });
+    const rows = Array.isArray(data) ? data : data?.Data;
+    if (!Array.isArray(rows)) throw new Error("not a list of contracts");
+    return rows
+      .map((row) => row.ContractExpireDate)
+      .filter((v) => dayOf(v))
+      .sort((a, b) => dayOf(b).localeCompare(dayOf(a)))[0];
+  }
+
+  /** Email and photo address as the employee's card shows them. */
+  async readCard(employee) {
+    const page = await this.open(
+      `${CARD}?id=${encodeURIComponent(employee.EmployeeCode)}`,
+    );
+    if (page.status !== 200) throw new Error(`HR answered ${page.status}`);
+    const texts = visibleTexts(page.text);
+    const names = [employee.Name, employee.Arabic_Name]
+      .filter(Boolean)
+      .map(plain);
+    if (!texts.some((t) => names.some((n) => plain(t).includes(n))))
+      throw new Error("the page does not show this employee's name");
+    return {
+      Email: valueOf(texts, EMAIL_LABELS, EMAIL),
+      ImagePath: [...page.text.matchAll(tagPattern("img"))]
+        .map((m) => attributes(m[1]).src ?? "")
+        .find((src) => src.split("/").includes(employee.EmployeeCode)),
+    };
   }
 
   /** Birth date and address. */
@@ -564,9 +642,15 @@ class HrClient {
     // HR gives the address as seen from its own server; only the path counts.
     const { pathname } = new URL(String(address), this.base);
     // Anyone without a photo gets a shared picture from elsewhere.
-    if (!pathname.split("/").includes(employee.EmployeeCode)) return undefined;
+    if (!pathname.split("/").includes(employee.EmployeeCode)) {
+      this.why.Photo = "HR shows its shared picture, not one of their own";
+      return undefined;
+    }
     const { status, bytes } = await this.open(pathname, { binary: true });
-    if (status === 404) return undefined;
+    if (status === 404) {
+      this.why.Photo = "HR has no file for it";
+      return undefined;
+    }
     if (status !== 200) throw new Error(`HR answered ${status}`);
     const type = imageType(bytes);
     if (!type) throw new Error("not a PNG, JPEG or WebP picture");
@@ -579,15 +663,17 @@ class HrClient {
     if (!employees.length) return;
     this.sources = {};
     this.problems.clear();
-    const directory =
-      (await this.extra("directory", null, () => this.readDirectory())) ?? [];
+    this.why = {};
+    const directory = await this.extra("directory", null, () =>
+      this.readDirectory(),
+    );
     const add = async (e) => {
-      const inDirectory = directory.find(
-        (row) =>
-          sameName(row, e) &&
-          Object.values(row).some((v) => String(v).trim() === e.EmployeeCode),
-      );
-      if (!inDirectory) e.Incomplete = true;
+      const row =
+        directory &&
+        (await this.extra("directory", e, async () =>
+          this.findInDirectory(directory, e),
+        ));
+      if (!row) e.Incomplete = true;
       const info = await this.extra("details", e, () => this.readInfo(e));
       const profile = await this.extra("profile page", e, () =>
         this.readProfile(e, info?.BirthDate),
@@ -596,26 +682,37 @@ class HrClient {
         const value = values.find((v) => v != null && String(v).trim());
         if (value != null) e[field] = value;
       };
-      set("ContractExpireDate", inDirectory?.ContractExpireDate);
-      set("Email", inDirectory?.Email);
-      set("Mobile", inDirectory?.Mobile, info?.Mobile, profile?.Mobile);
+      set("ContractExpireDate", row?.ContractExpireDate);
+      if (!dayOf(e.ContractExpireDate))
+        set(
+          "ContractExpireDate",
+          await this.extra("contracts", e, () => this.readContractEnd(e)),
+        );
+      set("Email", row?.Email);
+      set("Mobile", row?.Mobile, info?.Mobile, profile?.Mobile);
       set("BirthDate", info?.BirthDate, dayOf(profile?.BirthDate));
       set("Address", info?.ArabicFullAddress, info?.EngFullAddress);
       set("IdNumber", profile?.IdNumber);
       set("Nationality", profile?.Nationality);
       set("Gender", profile?.Gender);
-      if (withPhoto && inDirectory?.ImagePath)
+      if (!withPhoto) return;
+      let image = row?.ImagePath;
+      if (!e.Email || !image) {
+        const card = await this.extra("card", e, () => this.readCard(e));
+        set("Email", card?.Email);
+        image ||= card?.ImagePath;
+      }
+      if (image)
         set(
           "Photo",
-          await this.extra("photo", e, () =>
-            this.readPhoto(e, inDirectory.ImagePath),
-          ),
+          await this.extra("photo", e, () => this.readPhoto(e, image)),
         );
+      else this.why.Photo = "HR gives no address for one";
     };
     const waiting = [...employees];
     await Promise.all(
       Array.from({ length: AT_ONCE }, async () => {
-        for (let e; (e = waiting.shift());) await add(e);
+        for (let e; (e = waiting.shift()); ) await add(e);
       }),
     );
   }
@@ -792,10 +889,10 @@ function need(config, part, names) {
 }
 
 /** What was read about one employee, without showing it. */
-function describe(e, problems) {
+function describe(e, { problems, why }) {
   const what = (field) => {
     const v = String(e[field] ?? "").trim();
-    if (!v) return "NOTHING";
+    if (!v) return `empty${why[field] ? ` (${why[field]})` : ""}`;
     if (field === "Photo") return `picture, ${Math.round(v.length / 1365)} KB`;
     if (field === "IdNumber" || field === "Mobile")
       return `${v.replace(/\D/g, "").length} digits`;
@@ -805,6 +902,9 @@ function describe(e, problems) {
     `HR works. Employee ${e.EmployeeCode} was found${e.LocationName ? ` in "${e.LocationName}"` : ""}.`,
     ...FIELDS.slice(1).map((f) => `  ${f.padEnd(20)} ${what(f)}`),
     ...[...problems].map(([s, p]) => `Could not read the ${s}: ${p}`),
+    ...(problems.size
+      ? []
+      : ["Every source answered: what is empty here is empty in HR."]),
   ].join("\n");
 }
 
@@ -818,7 +918,7 @@ async function tryHr(configs, code) {
   const [found] = await hr.employees(code);
   console.log(
     found
-      ? describe(found, hr.problems)
+      ? describe(found, hr)
       : `HR works, but it has no employee ${code} for this account.`,
   );
 }

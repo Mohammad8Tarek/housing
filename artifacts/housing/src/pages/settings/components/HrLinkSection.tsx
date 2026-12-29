@@ -322,17 +322,29 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
   );
 }
 
-/** The program's settings file: one per hotel, so one computer can serve two. */
-function downloadConfig(propertyId: number, key: string) {
-  const config = { housing: { url: window.location.origin, key } };
+function download(name: string, text: string) {
+  // A plain type: a browser may rename a file whose name does not fit it.
   const href = URL.createObjectURL(
-    new Blob([JSON.stringify(config, null, 2)], { type: "application/json" }),
+    new Blob([text], { type: "application/octet-stream" }),
   );
   const a = document.createElement("a");
   a.href = href;
-  a.download = `hr-link-bridge.config.${propertyId}.json`;
+  a.download = name;
   a.click();
-  URL.revokeObjectURL(href);
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+/** The program's settings file: one per hotel, so one computer can serve two. */
+const downloadConfig = (propertyId: number, key: string) =>
+  download(
+    `hr-link-bridge.config.${propertyId}.json`,
+    JSON.stringify({ housing: { url: window.location.origin, key } }, null, 2),
+  );
+
+async function downloadProgram() {
+  const { default: text } =
+    await import("../../../../../../interfaces/hr-link-bridge/hr-link-bridge.cjs?raw");
+  download("hr-link-bridge.cjs", text);
 }
 
 /** Whether the program in the hotel is running, and its key. */
@@ -461,6 +473,18 @@ function LinkCard({
           ]}
         >
           <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void downloadProgram().catch(() =>
+                  toast.error(ar ? "تعذّر التنزيل" : "Could not download"),
+                )
+              }
+            >
+              <Download className="w-4 h-4 me-1" />
+              {ar ? "تنزيل البرنامج" : "Download program"}
+            </Button>
             <Button
               size="sm"
               variant="outline"

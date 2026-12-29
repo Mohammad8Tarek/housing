@@ -490,11 +490,14 @@ function SourceDialog({
               maxLength={200}
               onChange={(e) => set({ branch: e.target.value })}
               placeholder={
-                ar
-                  ? "زي ما هو مكتوب في صفحة دخول الـ HR"
-                  : "As written on the HR sign-in page"
+                ar ? "اسم الفرع أو رقمه" : "The branch's name or number"
               }
             />
+            <span className="block text-[11px] text-muted-foreground mt-1">
+              {ar
+                ? "مش عارفه؟ سيبه فاضي ودوس اختبار، وهتختاره من القايمة."
+                : "Not sure? Leave it empty and press the test, then choose it from the list."}
+            </span>
           </label>
 
           <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -540,17 +543,11 @@ function SourceDialog({
                     size="sm"
                     variant="outline"
                     onClick={() =>
-                      set({
-                        // Two branches may share a name.
-                        branch:
-                          answer.branches.filter((x) => x.name === b.name)
-                            .length > 1
-                            ? b.number
-                            : b.name,
-                      })
+                      // The number: HR may show the names in another language.
+                      set({ branch: b.number })
                     }
                   >
-                    {b.name}
+                    {b.name} ({b.number})
                   </Button>
                 ))}
               </div>
