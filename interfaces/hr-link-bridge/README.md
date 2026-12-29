@@ -48,6 +48,9 @@ to Housing. Remove the part afterwards.
 node hr-link-bridge.cjs --test 1234
 ```
 
+`--fields 1234` lists the names of all the data HR has for that employee, with
+no values, for choosing what else to bring.
+
 ## If something fails
 
 | Message                                        | What to do                                                                                                                                 |

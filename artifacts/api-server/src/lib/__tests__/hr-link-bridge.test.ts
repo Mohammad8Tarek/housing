@@ -15,6 +15,7 @@ import type { AddressInfo } from "node:net";
 const {
   HrClient,
   describe: describeEmployee,
+  fieldNames,
   loadConfigs,
   runOnce,
 } = createRequire(import.meta.url)(
@@ -288,6 +289,21 @@ describe("reading from HR", () => {
     for (const private_ of ["29001011234567", "01000000000", "a@example.com"])
       expect(text).not.toContain(private_);
   });
+});
+
+it("lists the names of what HR has, and no values", async () => {
+  const text = (await fieldNames(client(), "50007")) as string;
+  for (const name of ["Internal", "IdNumber (empty)", "Salary", "Birth Date"])
+    expect(text).toContain(name);
+  for (const value of [
+    "secret",
+    "50007",
+    "29001011234567",
+    "1990/01/01",
+    "01000000000",
+    "شارع",
+  ])
+    expect(text).not.toContain(value);
 });
 
 describe("the directory", () => {

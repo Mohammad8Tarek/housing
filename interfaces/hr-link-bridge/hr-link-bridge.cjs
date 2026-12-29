@@ -10,6 +10,7 @@
  *
  *   node hr-link-bridge.cjs               run (leave it running)
  *   node hr-link-bridge.cjs --test 1234   try HR only; nothing goes to Housing
+ *   node hr-link-bridge.cjs --fields 1234 the names of all data HR has for them
  *
  * Needs Node.js 20 or newer and nothing else. Setup: README.md.
  */
@@ -468,7 +469,18 @@ class HrClient {
     }
   }
 
+  /** The list's row as HR sends it: only for the names of its columns. */
+  async rawRow(code) {
+    const data = await this.listPage(1, code);
+    return data.Data.find((row) => String(row.EmployeeCode).trim() === code);
+  }
+
   async readPage(page, code) {
+    const data = await this.listPage(page, code);
+    return { total: data.Total, rows: data.Data.map(listed) };
+  }
+
+  async listPage(page, code) {
     const data = await this.data(EMPLOYEES_READ, {
       page: String(page),
       pageSize: String(PAGE_SIZE),
@@ -482,7 +494,7 @@ class HrClient {
     });
     if (!Array.isArray(data?.Data) || !Number.isInteger(data.Total))
       throw new HrError("HR_UNEXPECTED", "HR's answer has changed its shape");
-    return { total: data.Total, rows: data.Data.map(listed) };
+    return data;
   }
 
   async readAll(code) {
@@ -908,13 +920,72 @@ function describe(e, { problems, why }) {
   ].join("\n");
 }
 
-async function tryHr(configs, code) {
-  if (!code) throw new Error("Usage: --test <employee number>");
+/**
+ * The names of everything HR has about an employee, with no values: for
+ * choosing what else to bring.
+ */
+async function fieldNames(hr, code) {
+  await hr.signIn();
+  const { rows } = await hr.readPage(1, code);
+  const e = rows.find((row) => row.EmployeeCode === code);
+  if (!e) return `HR has no employee ${code} for this account.`;
+  const names = (row) =>
+    Object.entries(row ?? {})
+      .map(([k, v]) =>
+        v == null || typeof v === "object" || String(v).trim() === ""
+          ? `${k} (empty)`
+          : k,
+      )
+      .join(", ");
+  // On a page only the titles next to the data, never the data.
+  const titles = (html) =>
+    [
+      ...new Set(
+        [...html.matchAll(/<(label|th|dt)\b[^>]*>([\s\S]*?)<\/\1>/gi)]
+          .map((m) => visibleTexts(m[2]).join(" "))
+          .filter((t) => t && t.length < 60 && !/\d{3}/.test(t)),
+      ),
+    ].join(", ");
+  const id = encodeURIComponent(code);
+  const page = async (url) => {
+    const res = await hr.open(url);
+    if (res.status !== 200) throw new Error(`HR answered ${res.status}`);
+    return `titles: ${titles(res.text)}\n  boxes: ${boxNames(res.text)}`;
+  };
+  const sources = {
+    "Employees list": async () => names(await hr.rawRow(code)),
+    Directory: async () =>
+      names(hr.findInDirectory(await hr.readDirectory(), e)),
+    Details: async () => names(await hr.readInfo(e)),
+    Contracts: async () => {
+      const data = await hr.data(CONTRACTS, {
+        sort: "",
+        group: "",
+        filter: "",
+        employeeCode: code,
+      });
+      return names((data?.Data ?? data)?.[0]);
+    },
+    "Profile page": () => page(`${PROFILE}?empCode=${id}`),
+    "Employee card": () => page(`${CARD}?id=${id}`),
+  };
+  const out = [];
+  for (const [source, read] of Object.entries(sources))
+    out.push(
+      `${source}:\n  ${await read().catch((err) => `not read: ${err.message}`)}`,
+    );
+  return out.join("\n\n");
+}
+
+async function tryHr(configs, code, onlyFields) {
+  if (!code)
+    throw new Error("Usage: --test or --fields, then an employee number");
   // Only for a try before Housing holds the account.
   const config = configs.find((c) => c.hr);
   if (!config) throw new Error('No config file here has an "hr" part to test');
   need(config, "hr", ["url", "username", "password"]);
   const hr = new HrClient(config.hr);
+  if (onlyFields) return console.log(await fieldNames(hr, code));
   const [found] = await hr.employees(code);
   console.log(
     found
@@ -939,8 +1010,9 @@ async function serve({ file, housing }) {
 
 async function main() {
   const configs = loadConfigs();
-  const test = process.argv.indexOf("--test");
-  if (test !== -1) return tryHr(configs, process.argv[test + 1]);
+  const [mode, code] = process.argv.slice(2);
+  if (mode === "--test" || mode === "--fields")
+    return tryHr(configs, code, mode === "--fields");
 
   for (const config of configs) {
     need(config, "housing", ["url", "key"]);
@@ -958,4 +1030,4 @@ if (require.main === module)
     process.exitCode = 1;
   });
 
-module.exports = { HrClient, describe, loadConfigs, runOnce };
+module.exports = { HrClient, describe, fieldNames, loadConfigs, runOnce };
