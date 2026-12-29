@@ -18,7 +18,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 /** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
 const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
 const LOGIN = "/Login";
@@ -1029,12 +1029,15 @@ async function runOnce(housing) {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
-/** The config files next to this program, each checked. */
+const HOW_TO_GET_ONE =
+  'In Housing open Settings > HR Employees, press "Download settings file", and put the file (hr-link-bridge.config.<number>.json) next to this program.';
+
+/** The config files next to this program. */
 function loadConfigs(folder = __dirname) {
   const files = fs.readdirSync(folder).filter((f) => CONFIG_FILE.test(f));
   if (!files.length)
     throw new Error(
-      "No hr-link-bridge.config.json here. Download it from Housing > Settings > HR Employees and put it next to this program",
+      `There is no settings file in ${folder}. ${HOW_TO_GET_ONE}`,
     );
   return files.map((file) => {
     let config;
@@ -1054,6 +1057,29 @@ function need(config, part, names) {
   for (const name of names)
     if (!String(config[part]?.[name] ?? "").trim())
       throw new Error(`${config.file}: "${part}.${name}" is empty`);
+}
+
+/**
+ * The files to run with. One with neither an address nor a key did not come
+ * from Housing (it is left from `--test`), so it does not stop the others.
+ */
+function housingConfigs(configs) {
+  const filled = (c, name) => !!String(c.housing?.[name] ?? "").trim();
+  const ours = configs.filter((c) => filled(c, "url") || filled(c, "key"));
+  const others = configs.filter((c) => !ours.includes(c)).map((c) => c.file);
+  if (!ours.length)
+    throw new Error(
+      `${others.join(", ")}: this is a test file, not the settings file from Housing. Delete it. ${HOW_TO_GET_ONE}`,
+    );
+  for (const file of others)
+    log(`${file} is a test file and is not used. You can delete it.`);
+  for (const config of ours) {
+    need(config, "housing", ["url", "key"]);
+    const { protocol, hostname } = new URL(config.housing.url);
+    if (protocol !== "https:" && !["localhost", "127.0.0.1"].includes(hostname))
+      throw new Error(`${config.file}: housing.url must start with https://`);
+  }
+  return ours;
 }
 
 /** What was read about one employee, without showing it. */
@@ -1168,14 +1194,9 @@ async function main() {
   const [mode, code] = process.argv.slice(2);
   if (mode === "--test") return tryHr(configs, code);
 
-  for (const config of configs) {
-    need(config, "housing", ["url", "key"]);
-    const { protocol, hostname } = new URL(config.housing.url);
-    if (protocol !== "https:" && !["localhost", "127.0.0.1"].includes(hostname))
-      throw new Error(`${config.file}: housing.url must start with https://`);
-  }
+  const ready = housingConfigs(configs);
   log(`HR Link bridge ${VERSION} is running. Leave this window open.`);
-  await Promise.all(configs.map(serve));
+  await Promise.all(ready.map(serve));
 }
 
 if (require.main === module)
@@ -1184,4 +1205,11 @@ if (require.main === module)
     process.exitCode = 1;
   });
 
-module.exports = { HrClient, describe, fieldNames, loadConfigs, runOnce };
+module.exports = {
+  HrClient,
+  describe,
+  fieldNames,
+  housingConfigs,
+  loadConfigs,
+  runOnce,
+};

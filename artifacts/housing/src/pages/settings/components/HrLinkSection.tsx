@@ -2,7 +2,7 @@
 // everyone, review what is new or changed, then save. A program in the hotel
 // (interfaces/hr-link-bridge) reads HR; this screen makes its key and shows
 // whether it is running. Separate from the HR Sync tab (HrSyncSection).
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   keepPreviousData,
   useMutation,
@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import {
+  Check,
   Copy,
   Download,
   KeyRound,
@@ -62,6 +63,7 @@ import {
 import { requestError } from "@/pages/accommodation/waiting-list/types";
 import { useProperty } from "@/context/PropertyContext";
 import { formatDate, formatDateTime } from "@/lib/date-utils";
+import type { Action, Module } from "@/lib/permissions";
 import { maritalStatusText } from "@/pages/profiles/marital-status";
 import { HrLinkSources } from "./HrLinkSources";
 import { FAILURE, post, type LinkStatus, type Text } from "./hr-link-shared";
@@ -361,9 +363,11 @@ function download(name: string, text: string) {
 }
 
 /** The program's settings file: one per hotel, so one computer can serve two. */
+const configName = (propertyId: number) =>
+  `hr-link-bridge.config.${propertyId}.json`;
 const downloadConfig = (propertyId: number, key: string) =>
   download(
-    `hr-link-bridge.config.${propertyId}.json`,
+    configName(propertyId),
     JSON.stringify({ housing: { url: window.location.origin, key } }, null, 2),
   );
 
@@ -373,7 +377,53 @@ async function downloadProgram() {
   download("hr-link-bridge.cjs", text);
 }
 
-/** Whether the program in the hotel is running, and its key. */
+const CAN_EDIT: [Module, Action][] = [
+  ["hr_sync", "edit"],
+  ["settings", "edit"],
+];
+const RUN_COMMAND = "node hr-link-bridge.cjs";
+
+/** One step of starting the program: done, the one missing now, or later. */
+function Step({
+  number,
+  state,
+  title,
+  children,
+}: {
+  number: number;
+  state: "done" | "now" | "later";
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <li
+      aria-current={state === "now" ? "step" : undefined}
+      className={`flex gap-3 rounded-md border p-3 ${
+        state === "now"
+          ? "border-amber-300 bg-amber-50 dark:bg-amber-950/30"
+          : ""
+      }`}
+    >
+      <span
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+          state === "done"
+            ? "bg-emerald-600 text-white"
+            : state === "now"
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted text-muted-foreground"
+        }`}
+      >
+        {state === "done" ? <Check className="w-4 h-4" /> : number}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <p className="text-sm font-semibold">{title}</p>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+/** Whether the program in the hotel is running, and the steps to start it. */
 function LinkCard({
   propertyId,
   link,
@@ -396,6 +446,7 @@ function LinkCard({
       post<{ apiKey: string }>("/api/hr-link/key", { propertyId }),
     onSuccess: (r) => {
       setApiKey(r.apiKey);
+      downloadConfig(propertyId, r.apiKey);
       void refresh();
     },
     onError: (e) => toast.error(requestError(e, ar)),
@@ -412,6 +463,10 @@ function LinkCard({
     },
     onError: (e) => toast.error(requestError(e, ar)),
   });
+
+  // The key is shown to this page once, so after a reload only a program that
+  // has connected proves that the file was downloaded.
+  const hasFile = !!apiKey || !!link?.lastSeenAt;
 
   const copy = (text: string) =>
     navigator.clipboard.writeText(text).then(
@@ -446,8 +501,8 @@ function LinkCard({
         </CardTitle>
         <CardDescription className="text-xs">
           {ar
-            ? "السيرفر هنا مش بيوصل لسيستم الـ HR، فبرنامج صغير على جهاز في الفندق بيقرا منه. البرنامج محتاج ملف الإعدادات ده بس. الربط ده منفصل عن تبويب HR Sync."
-            : "This server cannot reach the HR system, so a small program on a computer in the hotel reads it. The program needs only this settings file. This link is separate from the HR Sync tab."}
+            ? "السيرفر هنا مش بيوصل لسيستم الـ HR، فبرنامج صغير على جهاز في الفندق بيقرا منه. الربط ده منفصل عن تبويب HR Sync."
+            : "This server cannot reach the HR system, so a small program on a computer in the hotel reads it. This link is separate from the HR Sync tab."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -463,84 +518,117 @@ function LinkCard({
                 : "never connected"}
           </p>
         )}
-        {apiKey && (
-          <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2">
-            <p className="text-sm">
+        <ol className="space-y-2">
+          <Step
+            number={1}
+            state={link?.lastSeenAt ? "done" : "later"}
+            title={ar ? "نزّل البرنامج" : "Download the program"}
+          >
+            <p className="text-xs text-muted-foreground">
               {ar
-                ? "نزّل الملف دلوقتي وحطه جنب البرنامج على الجهاز، وشغّل البرنامج من جديد. المفتاح اللي جواه مش هيظهر تاني."
-                : "Download the file now, put it next to the program on the computer and start the program again. The key in it will not be shown again."}
+                ? "مرة واحدة لكل جهاز. اسم الملف "
+                : "Once per computer. The file is "}
+              <bdi className="font-mono">hr-link-bridge.cjs</bdi>
             </p>
-            <Button
-              size="sm"
-              onClick={() => downloadConfig(propertyId, apiKey)}
-            >
-              <Download className="w-4 h-4 me-1" />
-              {ar ? "تنزيل ملف الإعدادات" : "Download settings file"}
-            </Button>
+            <PermissionGate anyPermission={CAN_EDIT}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void downloadProgram().catch(() =>
+                    toast.error(ar ? "تعذّر التنزيل" : "Could not download"),
+                  )
+                }
+              >
+                <Download className="w-4 h-4 me-1" />
+                {ar ? "تنزيل البرنامج" : "Download program"}
+              </Button>
+            </PermissionGate>
+          </Step>
+          <Step
+            number={2}
+            state={!link ? "later" : hasFile ? "done" : "now"}
+            title={
+              ar
+                ? "نزّل ملف الإعدادات للبروبرتي دي"
+                : "Download this property's settings file"
+            }
+          >
+            <p className="text-xs text-muted-foreground">
+              {ar
+                ? "ملف تاني غير البرنامج، وفيه المفتاح. اسمه "
+                : "A second file, not the program, with the key in it. It is "}
+              <bdi className="font-mono">{configName(propertyId)}</bdi>
+              {link?.linked &&
+                !apiKey &&
+                (ar
+                  ? ". لو معاك كمّل على الخطوة 3. لو لأ نزّله تاني، والقديم هيقف."
+                  : ". If you have it, go on to step 3. If not, download a new one; the old one stops working.")}
+            </p>
+            <PermissionGate anyPermission={CAN_EDIT}>
+              <Button
+                size="sm"
+                variant={hasFile ? "outline" : "default"}
+                disabled={!link || createKey.isPending}
+                onClick={() =>
+                  apiKey
+                    ? downloadConfig(propertyId, apiKey)
+                    : link?.linked
+                      ? setConfirming("key")
+                      : createKey.mutate()
+                }
+              >
+                <KeyRound className="w-4 h-4 me-1" />
+                {ar ? "تنزيل ملف الإعدادات" : "Download settings file"}
+              </Button>
+            </PermissionGate>
+          </Step>
+          <Step
+            number={3}
+            state={link?.online ? "done" : hasFile ? "now" : "later"}
+            title={
+              ar
+                ? "شغّل البرنامج وسيبه مفتوح"
+                : "Start the program and leave it open"
+            }
+          >
+            <p className="text-xs text-muted-foreground">
+              {ar
+                ? "حط الملفين في فولدر واحد على جهاز بيفتح سيستم الـ HR وعليه Node.js 20 أو أحدث، وشغّل الأمر ده من الفولدر:"
+                : "Put both files in one folder on a computer that opens the HR system and has Node.js 20 or later, then run this in that folder:"}
+            </p>
             <div className="flex items-center gap-2">
-              <code dir="ltr" className="text-xs break-all flex-1">
-                {apiKey}
+              <code
+                dir="ltr"
+                className="rounded bg-muted px-2 py-1 text-xs break-all"
+              >
+                {RUN_COMMAND}
               </code>
               <Button
                 size="icon"
                 variant="outline"
-                onClick={() => void copy(apiKey)}
+                onClick={() => void copy(RUN_COMMAND)}
                 title={ar ? "نسخ" : "Copy"}
+                aria-label={ar ? "نسخ" : "Copy"}
               >
                 <Copy className="w-4 h-4" />
               </Button>
             </div>
-          </div>
+          </Step>
+        </ol>
+        {link?.linked && (
+          <PermissionGate anyPermission={CAN_EDIT}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={remove.isPending}
+              onClick={() => setConfirming("remove")}
+            >
+              <Unplug className="w-4 h-4 me-1" />
+              {ar ? "إيقاف الربط" : "Remove link"}
+            </Button>
+          </PermissionGate>
         )}
-        <PermissionGate
-          anyPermission={[
-            ["hr_sync", "edit"],
-            ["settings", "edit"],
-          ]}
-        >
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                void downloadProgram().catch(() =>
-                  toast.error(ar ? "تعذّر التنزيل" : "Could not download"),
-                )
-              }
-            >
-              <Download className="w-4 h-4 me-1" />
-              {ar ? "تنزيل البرنامج" : "Download program"}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!link || createKey.isPending}
-              onClick={() =>
-                link?.linked ? setConfirming("key") : createKey.mutate()
-              }
-            >
-              <KeyRound className="w-4 h-4 me-1" />
-              {link?.linked
-                ? ar
-                  ? "مفتاح جديد"
-                  : "New key"
-                : ar
-                  ? "إنشاء مفتاح"
-                  : "Create key"}
-            </Button>
-            {link?.linked && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={remove.isPending}
-                onClick={() => setConfirming("remove")}
-              >
-                <Unplug className="w-4 h-4 me-1" />
-                {ar ? "إيقاف الربط" : "Remove link"}
-              </Button>
-            )}
-          </div>
-        </PermissionGate>
       </CardContent>
 
       <AlertDialog
@@ -555,13 +643,13 @@ function LinkCard({
                   ? "إيقاف الربط؟"
                   : "Remove the link?"
                 : ar
-                  ? "إنشاء مفتاح جديد؟"
-                  : "Create a new key?"}
+                  ? "تنزيل ملف إعدادات جديد؟"
+                  : "Download a new settings file?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {ar
-                ? "البرنامج اللي شغال بالمفتاح الحالي هيقف لحد ما تحط له مفتاح جديد. الموظفين اللي اتحفظوا مش هيتأثروا."
-                : "The program using the current key stops until it gets a new one. Employees already saved are not affected."}
+                ? "البرنامج اللي شغال بالملف الحالي هيقف لحد ما تحط الملف الجديد مكانه. الموظفين اللي اتحفظوا مش هيتأثروا."
+                : "The program using the current file stops until you replace it with the new one. Employees already saved are not affected."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -576,8 +664,8 @@ function LinkCard({
                   ? "إيقاف الربط"
                   : "Remove link"
                 : ar
-                  ? "مفتاح جديد"
-                  : "New key"}
+                  ? "تنزيل ملف جديد"
+                  : "Download new file"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
