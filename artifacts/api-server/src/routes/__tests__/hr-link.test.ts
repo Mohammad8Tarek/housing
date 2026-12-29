@@ -147,7 +147,7 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     app.use(express.json());
     app.use((req: any, _res, next) => {
       req.session = { userId: 1, username: "t" };
-      req.authUser = mayViewSensitive ? { role: "super_admin" } : undefined;
+      req.authUser = mayViewSensitive ? { roles: ["super_admin"] } : undefined;
       next();
     });
     app.use(
