@@ -18,6 +18,8 @@ COPY scripts/package.json ./scripts/
 RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY lib/ ./lib/
 COPY artifacts/housing/ ./artifacts/housing/
+# Settings offers this program as a download.
+COPY interfaces/hr-link-bridge/ ./interfaces/hr-link-bridge/
 ENV PORT=9000
 ENV API_PORT=4000
 ENV NODE_ENV=production

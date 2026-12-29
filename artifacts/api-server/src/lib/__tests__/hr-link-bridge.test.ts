@@ -46,6 +46,11 @@ let branches: string;
 let loginAnswer: object | null;
 /** The directory's rows, from the usual ones. */
 let directory: (rows: any[]) => any[];
+/** What the contracts tab answers. */
+let contracts: object;
+const contractRows = (...ends: unknown[]) => ({
+  Data: ends.map((ContractExpireDate) => ({ ContractExpireDate })),
+});
 /** The profile page, for an employee. */
 let profilePage: (e: any) => string | null;
 
@@ -78,6 +83,11 @@ beforeEach(async () => {
   loginAnswer = null;
   profilePage = usualPage;
   directory = (rows) => rows;
+  contracts = contractRows(
+    "/Date(1577829600000)/",
+    "/Date(1893448800000)/",
+    null,
+  );
   hr = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -158,11 +168,7 @@ beforeEach(async () => {
         ),
       );
     if (url.pathname === "/MyEmployee/EmployeesSubContractsView_Read")
-      return json({
-        Data: ["/Date(1577829600000)/", "/Date(1893448800000)/", null].map(
-          (ContractExpireDate) => ({ ContractExpireDate }),
-        ),
-      });
+      return json(contracts);
     if (url.pathname === "/Personal/Employee/Employee_Read") {
       const found =
         form.get("isQuickSearch") === "true"
@@ -205,7 +211,7 @@ describe("reading from HR", () => {
       DepartmentName: "Kitchen",
       HiringDate: "/Date(1388527200000)/",
       Active: true,
-      ContractExpireDate: "/Date(1893448800000)/",
+      ContractExpireDate: "2030-01-01",
       BirthDate: "/Date(631144800000)/",
       IdNumber: "29001011234567",
       Nationality: "Egyptian",
@@ -326,11 +332,11 @@ describe("the directory", () => {
     expect(e).toMatchObject({
       Incomplete: true,
       Email: "card@example.com",
-      ContractExpireDate: "/Date(1893448800000)/",
+      ContractExpireDate: "2030-01-01",
     });
     expect(e.Photo).toBeTruthy();
     const text = describeEmployee(e, c) as string;
-    expect(text).toContain("1 rows, 1 with the number");
+    expect(text).toContain("1 rows, 1 with the number, 0 with the name");
     expect(text).toContain("DepartmentCode");
     expect(text).not.toContain("Employee 50002");
   });
@@ -345,6 +351,49 @@ describe("the directory", () => {
     const text = describeEmployee(e, c) as string;
     expect(text).toContain("shared picture");
     expect(text).toContain("empty in HR");
+  });
+});
+
+describe("the contract end", () => {
+  const read = async (inDirectory: unknown, tab: object) => {
+    directory = (rows) =>
+      rows.map((row) => ({ ...row, ContractExpireDate: inDirectory }));
+    contracts = tab;
+    const c = client();
+    const [e] = await c.employees("50007");
+    return [e.ContractExpireDate, describeEmployee(e, c) as string];
+  };
+
+  it("is read in every way HR writes a date", async () => {
+    for (const end of ["2030/1/5", "05/01/2030", "2030-01-05T00:00:00"])
+      expect((await read(end, contractRows()))[0]).toBe("2030-01-05");
+  });
+
+  it("is the latest one when a renewal is only in the contracts tab", async () => {
+    const old = "2020/01/05";
+    expect((await read(old, contractRows(old, "2030/1/5")))[0]).toBe(
+      "2030-01-05",
+    );
+    const [end, text] = await read(old, contractRows());
+    expect(end).toBe("2020-01-05");
+    expect(text).toContain("it has passed");
+  });
+
+  it("says why there is none, without showing what it found", async () => {
+    // HR's blank date.
+    const blank = "/Date(-62135596800000)/";
+    for (const [inDirectory, tab, reason] of [
+      [null, contractRows(), "directory: nothing recorded; contracts tab: no"],
+      [null, contractRows("soon 77"), "cannot read (aaaa 99)"],
+      [blank, contractRows(), "cannot read (/aaaa(-9"],
+      [null, { Data: [{ Salary: 5 }] }, "Its columns: Salary"],
+      [null, { Errors: "x" }, "Could not read the contracts"],
+    ] as const) {
+      const [end, text] = await read(inDirectory, tab);
+      expect(end).toBeUndefined();
+      expect(text).toContain(reason);
+      expect(text).not.toContain("77");
+    }
   });
 });
 

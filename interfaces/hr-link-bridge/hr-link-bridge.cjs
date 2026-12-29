@@ -10,7 +10,6 @@
  *
  *   node hr-link-bridge.cjs               run (leave it running)
  *   node hr-link-bridge.cjs --test 1234   try HR only; nothing goes to Housing
- *   node hr-link-bridge.cjs --fields 1234 the names of all data HR has for them
  *
  * Needs Node.js 20 or newer and nothing else. Setup: README.md.
  */
@@ -19,7 +18,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 /** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
 const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
 const LOGIN = "/Login";
@@ -280,6 +279,31 @@ const sameName = (a, b) =>
   ["Name", "Arabic_Name"].some(
     (k) => a[k] && b[k] && plain(a[k]) === plain(b[k]),
   );
+
+/** What a value looks like, without what it says: "9999-99-99". */
+const shape = (v) =>
+  String(v).slice(0, 40).replace(/\d/g, "9").replace(/\p{L}/gu, "a");
+
+/** The contract ends in HR's rows, and in words why there is none. */
+function contractEnds(rows) {
+  const isEnd = /^contract.*(expir|end)/i;
+  const cells = rows.flatMap((row) =>
+    Object.entries(row ?? {}).filter(([k]) => isEnd.test(k)),
+  );
+  const filled = cells.map(([, v]) => v).filter((v) => v != null && v !== "");
+  const days = filled
+    .map(dayOf)
+    // HR's blank date is in the year 1 or 1900.
+    .filter((day) => day > "1950");
+  const why = !rows.length
+    ? "no rows"
+    : !cells.length
+      ? `no such column. Its columns: ${Object.keys(rows[0]).slice(0, 40).join(", ")}`
+      : !filled.length
+        ? "nothing recorded"
+        : `a date this program cannot read (${shape(filled[0])})`;
+  return { days, why };
+}
 
 const hasPasswordBox = (html) =>
   inputsOf(html).some((i) => i.type === "password");
@@ -556,37 +580,53 @@ class HrClient {
     const names = [employee.Name, employee.Arabic_Name]
       .filter(Boolean)
       .map(plain);
-    const withCode = directory.filter((row) =>
-      Object.values(row).some((v) => unpadded(v) === code),
-    );
+    const hasCode = (row) =>
+      Object.values(row).some((v) =>
+        String(v ?? "")
+          .split(/\D+/)
+          .some((digits) => unpadded(digits) === code),
+      );
+    const hasName = (row) =>
+      Object.values(row).some(
+        (v) => typeof v === "string" && names.some((n) => plain(v).includes(n)),
+      );
     // A department can have the same number, so the name has to agree too. It
     // may stand under another title, or together with the number.
-    const row = withCode.find((candidate) =>
-      Object.values(candidate).some(
-        (v) => typeof v === "string" && names.some((n) => plain(v).includes(n)),
-      ),
-    );
+    const withCode = directory.filter(hasCode);
+    const row = withCode.find(hasName);
     if (row) return row;
     // Titles only, never what is in them.
     throw new Error(
-      `this employee was not found in it (${directory.length} rows, ${withCode.length} with the number). Its columns: ${Object.keys(directory[0]).slice(0, 40).join(", ")}`,
+      `this employee was not found in it (${directory.length} rows, ${withCode.length} with the number, ${directory.filter(hasName).length} with the name). Its columns: ${Object.keys(directory[0]).slice(0, 40).join(", ")}`,
     );
   }
 
-  /** The end of the latest contract. */
-  async readContractEnd(employee) {
+  /** The employee's contracts, as the contracts tab in HR lists them. */
+  async readContracts(code) {
     const data = await this.data(CONTRACTS, {
       sort: "",
       group: "",
       filter: "",
-      employeeCode: employee.EmployeeCode,
+      employeeCode: code,
     });
+    if (data?.Errors) throw new Error("HR answered with an error");
     const rows = Array.isArray(data) ? data : data?.Data;
     if (!Array.isArray(rows)) throw new Error("not a list of contracts");
-    return rows
-      .map((row) => row.ContractExpireDate)
-      .filter((v) => dayOf(v))
-      .sort((a, b) => dayOf(b).localeCompare(dayOf(a)))[0];
+    return rows;
+  }
+
+  /** The end of the latest contract, wherever HR has it. */
+  async readContractEnd(employee, row) {
+    const listed = contractEnds(row ? [row] : []);
+    const latest = (days) => [...days].sort().at(-1);
+    // A renewal may only be in the contracts tab.
+    if (latest(listed.days) >= today()) return latest(listed.days);
+    const rows = await this.extra("contracts", employee, () =>
+      this.readContracts(employee.EmployeeCode),
+    );
+    const contracts = contractEnds(rows ?? []);
+    this.why.ContractExpireDate = `directory: ${row ? listed.why : "not read, see below"}; contracts tab: ${rows ? contracts.why : "not read, see below"}`;
+    return latest([...listed.days, ...contracts.days]);
   }
 
   /** Email and photo address as the employee's card shows them. */
@@ -694,12 +734,7 @@ class HrClient {
         const value = values.find((v) => v != null && String(v).trim());
         if (value != null) e[field] = value;
       };
-      set("ContractExpireDate", row?.ContractExpireDate);
-      if (!dayOf(e.ContractExpireDate))
-        set(
-          "ContractExpireDate",
-          await this.extra("contracts", e, () => this.readContractEnd(e)),
-        );
+      set("ContractExpireDate", await this.readContractEnd(e, row));
       set("Email", row?.Email);
       set("Mobile", row?.Mobile, info?.Mobile, profile?.Mobile);
       set("BirthDate", info?.BirthDate, dayOf(profile?.BirthDate));
@@ -772,17 +807,27 @@ function listed(row) {
   return out;
 }
 
-/** "/Date(ms)/" (midnight in Egypt) or "2001/2/3" as YYYY-MM-DD. */
+/**
+ * "/Date(ms)/" (midnight in Egypt), "2001/2/3", "03/02/2001" (day first, as HR
+ * writes it) or an ISO date, with or without a time, as YYYY-MM-DD.
+ */
 function dayOf(value) {
-  const ms = /^\/Date\((-?\d+)/.exec(value ?? "")?.[1];
+  const text = String(value ?? "").trim();
+  const ms = /^\/Date\((-?\d+)/.exec(text)?.[1];
   // Midnight in Egypt is 21:00 or 22:00 UTC the day before.
   if (ms)
     return new Date(Number(ms) + 3 * 3_600_000).toISOString().slice(0, 10);
-  const day = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(value ?? "");
-  return day
-    ? `${day[1]}-${day[2].padStart(2, "0")}-${day[3].padStart(2, "0")}`
-    : undefined;
+  const [, y, m, d] =
+    /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/.exec(text) ?? [];
+  const [, d2, m2, y2] =
+    /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?!\d)/.exec(text) ?? [];
+  const day = [y ?? y2, m ?? m2, d ?? d2]
+    .map((part) => part?.padStart(2, "0"))
+    .join("-");
+  return Number.isNaN(Date.parse(day)) ? undefined : day;
 }
+
+const today = () => new Date().toISOString().slice(0, 10);
 
 /** By content: HR may call a JPEG "0.png". */
 function imageType(bytes) {
@@ -905,6 +950,10 @@ function describe(e, { problems, why }) {
   const what = (field) => {
     const v = String(e[field] ?? "").trim();
     if (!v) return `empty${why[field] ? ` (${why[field]})` : ""}`;
+    if (field === "ContractExpireDate")
+      return v >= today()
+        ? "read, and it is still ahead"
+        : "read, but it has passed: Housing shows it and does not save it";
     if (field === "Photo") return `picture, ${Math.round(v.length / 1365)} KB`;
     if (field === "IdNumber" || field === "Mobile")
       return `${v.replace(/\D/g, "").length} digits`;
@@ -925,10 +974,9 @@ function describe(e, { problems, why }) {
  * choosing what else to bring.
  */
 async function fieldNames(hr, code) {
-  await hr.signIn();
-  const { rows } = await hr.readPage(1, code);
-  const e = rows.find((row) => row.EmployeeCode === code);
-  if (!e) return `HR has no employee ${code} for this account.`;
+  if (!hr.token) await hr.signIn();
+  const list = await hr.rawRow(code);
+  const e = listed(list);
   const names = (row) =>
     Object.entries(row ?? {})
       .map(([k, v]) =>
@@ -953,18 +1001,13 @@ async function fieldNames(hr, code) {
     return `titles: ${titles(res.text)}\n  boxes: ${boxNames(res.text)}`;
   };
   const sources = {
-    "Employees list": async () => names(await hr.rawRow(code)),
+    "Employees list": async () => names(list),
     Directory: async () =>
       names(hr.findInDirectory(await hr.readDirectory(), e)),
     Details: async () => names(await hr.readInfo(e)),
     Contracts: async () => {
-      const data = await hr.data(CONTRACTS, {
-        sort: "",
-        group: "",
-        filter: "",
-        employeeCode: code,
-      });
-      return names((data?.Data ?? data)?.[0]);
+      const rows = await hr.readContracts(code);
+      return `${rows.length} rows. ${names(rows[0])}`;
     },
     "Profile page": () => page(`${PROFILE}?empCode=${id}`),
     "Employee card": () => page(`${CARD}?id=${id}`),
@@ -977,20 +1020,21 @@ async function fieldNames(hr, code) {
   return out.join("\n\n");
 }
 
-async function tryHr(configs, code, onlyFields) {
-  if (!code)
-    throw new Error("Usage: --test or --fields, then an employee number");
+async function tryHr(configs, code) {
+  if (!code) throw new Error("Usage: --test <employee number>");
   // Only for a try before Housing holds the account.
   const config = configs.find((c) => c.hr);
   if (!config) throw new Error('No config file here has an "hr" part to test');
   need(config, "hr", ["url", "username", "password"]);
   const hr = new HrClient(config.hr);
-  if (onlyFields) return console.log(await fieldNames(hr, code));
   const [found] = await hr.employees(code);
+  if (!found)
+    return console.log(
+      `HR works, but it has no employee ${code} for this account.`,
+    );
+  console.log(`HR Link bridge ${VERSION}\n${describe(found, hr)}`);
   console.log(
-    found
-      ? describe(found, hr)
-      : `HR works, but it has no employee ${code} for this account.`,
+    `\nThe names of everything HR has about them, without the data itself:\n\n${await fieldNames(hr, code)}`,
   );
 }
 
@@ -1011,8 +1055,7 @@ async function serve({ file, housing }) {
 async function main() {
   const configs = loadConfigs();
   const [mode, code] = process.argv.slice(2);
-  if (mode === "--test" || mode === "--fields")
-    return tryHr(configs, code, mode === "--fields");
+  if (mode === "--test") return tryHr(configs, code);
 
   for (const config of configs) {
     need(config, "housing", ["url", "key"]);
