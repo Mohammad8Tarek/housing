@@ -61,6 +61,47 @@ export const FAILURE: Record<string, Text> = {
   },
 };
 
+/** What the server found when it opened the HR sign-in page by itself. */
+export interface Reach {
+  outcome: string;
+  status: number | null;
+  ms: number;
+}
+export const REACH: Record<string, Text> = {
+  SIGN_IN_PAGE: {
+    ar: "السيرفر فتح صفحة دخول الـ HR بنفسه، فينفع يشتغل من غير برنامج.",
+    en: "The server opened the HR sign-in page by itself, so it can work without the program.",
+  },
+  OTHER_ANSWER: {
+    ar: "الموقع رد على السيرفر، بس مش بصفحة الدخول. ممكن يكون بيمنعه.",
+    en: "The site answered the server, but not with its sign-in page. It may be turning it away.",
+  },
+  OTHER_SITE: {
+    ar: "العنوان بيحوّل على موقع تاني، فالسيرفر وقف.",
+    en: "The address leads to another site, so the server stopped.",
+  },
+  NO_ANSWER: {
+    ar: "الموقع ما ردش على السيرفر. غالبًا الحماية بتاعته بتمنعه، والمسؤول عنها يقدر يسمحله.",
+    en: "The site did not answer the server. Its firewall probably blocks it, and whoever runs it can let it in.",
+  },
+  REFUSED: {
+    ar: "الموقع قفل الاتصال مع السيرفر.",
+    en: "The site closed the connection.",
+  },
+  UNKNOWN_HOST: {
+    ar: "عنوان الـ HR مش موجود على الإنترنت.",
+    en: "The HR address does not exist on the internet.",
+  },
+  BAD_CERTIFICATE: {
+    ar: "شهادة الأمان بتاعة الموقع فيها مشكلة.",
+    en: "There is a problem with the site's security certificate.",
+  },
+  INTERNAL_ADDRESS: {
+    ar: "ده عنوان شبكة داخلية، والسيرفر ما يوصلوش.",
+    en: "This is an address inside a private network, which the server cannot reach.",
+  },
+};
+
 export const post = <T>(url: string, body: object) =>
   customFetch<T>(url, {
     method: "POST",

@@ -296,6 +296,22 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     });
   });
 
+  it("opens only a saved source's own site, and nothing internal", async () => {
+    const reach = (id: number, propertyId = 1) =>
+      call("POST", `/sources/${id}/reach`, { propertyId });
+    expect((await reach(sourceId, 2)).status).toBe(404);
+    const { id } = (
+      await call("POST", "/sources", {
+        ...account({ url: "http://127.0.0.1:1" }),
+        label: "Inside",
+        isActive: false,
+      })
+    ).body;
+    const { site, secure } = (await reach(id)).body;
+    expect(site.outcome).toBe("INTERNAL_ADDRESS");
+    expect(secure.outcome).toBe("INTERNAL_ADDRESS");
+  });
+
   it("does not ask a bridge that is off", async () => {
     await q("UPDATE hr_link SET last_seen_at = now() - interval '1 hour'");
     const r = await call("POST", "/read", {

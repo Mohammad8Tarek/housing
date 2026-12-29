@@ -41,6 +41,7 @@ import {
   type ReviewRow,
   type RowKind,
 } from "../lib/hr-link/employees.js";
+import { reachSignInPage } from "../lib/hr-link/reach.js";
 import {
   MASKED_VALUE,
   canViewSensitive,
@@ -343,6 +344,35 @@ router.delete(
       entityId: source.id,
     });
     res.json({ success: true });
+  },
+);
+
+// ─── POST /hr-link/sources/:id/reach — can this server open the HR site? ─────
+// Opens the sign-in page of the saved address only; the account is not used.
+router.post(
+  "/sources/:id/reach",
+  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  validate({ params: IdParams }),
+  async (req, res): Promise<void> => {
+    const propertyId = getCheckedPropertyId(req);
+    if (!propertyId) {
+      res.status(400).json({ error: "propertyId is required" });
+      return;
+    }
+    const source = await findSource(propertyId, Number(req.params.id));
+    if (!source) {
+      res.status(404).json(SOURCE_NOT_FOUND);
+      return;
+    }
+    const url = new URL(source.url);
+    const isPlain = url.protocol === "http:";
+    // Without the program the password would cross the internet, so whether
+    // the same site also answers over https matters.
+    const [site, secure] = await Promise.all([
+      reachSignInPage(source.url),
+      isPlain ? reachSignInPage(`https://${url.hostname}`) : null,
+    ]);
+    res.json({ site, secure });
   },
 );
 

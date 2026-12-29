@@ -50,7 +50,13 @@ import { PermissionGate } from "@/components/ui/permission-gate";
 import { Switch } from "@/components/ui/switch";
 import { useProperty } from "@/context/PropertyContext";
 import { requestError } from "@/pages/accommodation/waiting-list/types";
-import { FAILURE, post, type HrSource } from "./hr-link-shared";
+import {
+  FAILURE,
+  REACH,
+  post,
+  type HrSource,
+  type Reach,
+} from "./hr-link-shared";
 
 type Draft = Omit<HrSource, "id" | "hasPassword"> & {
   id: number | null;
@@ -183,6 +189,13 @@ export function HrLinkSources({
                       ["settings", "edit"],
                     ]}
                   >
+                    <ReachCheck
+                      // A changed address makes the old answer wrong.
+                      key={s.url}
+                      propertyId={propertyId}
+                      sourceId={s.id}
+                      ar={ar}
+                    />
                     <div className="flex justify-end gap-1 border-t pt-2">
                       <Button
                         size="icon"
@@ -249,6 +262,72 @@ export function HrLinkSources({
         </AlertDialogContent>
       </AlertDialog>
     </Card>
+  );
+}
+
+/** Asks the server to open the HR sign-in page without the program. */
+function ReachCheck({
+  propertyId,
+  sourceId,
+  ar,
+}: {
+  propertyId: number;
+  sourceId: number;
+  ar: boolean;
+}) {
+  const check = useMutation({
+    mutationFn: () =>
+      post<{ site: Reach; secure: Reach | null }>(
+        `/api/hr-link/sources/${sourceId}/reach`,
+        { propertyId },
+      ),
+    onError: (e) => toast.error(requestError(e, ar)),
+  });
+  const say = (r: Reach) => {
+    const text = REACH[r.outcome] ?? REACH.NO_ANSWER!;
+    return `${ar ? text.ar : text.en}${r.status && r.outcome !== "SIGN_IN_PAGE" ? ` (${r.status})` : ""}`;
+  };
+  const { site, secure } = check.data ?? {};
+  return (
+    <div className="space-y-1">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={check.isPending}
+        onClick={() => check.mutate()}
+      >
+        {check.isPending ? (
+          <Loader2 className="w-4 h-4 me-1 animate-spin" />
+        ) : (
+          <Server className="w-4 h-4 me-1" />
+        )}
+        {ar ? "جرّب من غير برنامج" : "Try without the program"}
+      </Button>
+      <div aria-live="polite" className="space-y-1 text-xs">
+        {site && (
+          <p
+            className={
+              site.outcome === "SIGN_IN_PAGE"
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-destructive"
+            }
+          >
+            {say(site)}
+          </p>
+        )}
+        {secure && (
+          <p className="text-muted-foreground">
+            {secure.outcome === "SIGN_IN_PAGE"
+              ? ar
+                ? "وبيفتح بـ https كمان. اكتب العنوان بـ https في المصدر."
+                : "It also opens over https. Use the https address in the source."
+              : ar
+                ? "مش بيفتح بـ https، فالاتصال بيه من غير تشفير."
+                : "It does not open over https, so a connection to it is not encrypted."}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 
