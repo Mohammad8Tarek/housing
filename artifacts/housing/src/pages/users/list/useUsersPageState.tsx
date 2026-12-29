@@ -184,8 +184,7 @@ export function useUsersPageState() {
         s.inactive++;
       }
       if (u.jobTitle && u.jobTitle !== "none") s.workflowUsers++;
-      if (u.jobTitle && u.jobTitle !== "none" && u.hasSignature)
-        s.signedWorkflowUsers++;
+      if (u.hasSignature) s.signedWorkflowUsers++;
       if ((u.permissions || []).length > 0) {
         s.customPermissionUsers++;
         s.customPermissionTotal += (u.permissions || []).length;
@@ -313,9 +312,7 @@ export function useUsersPageState() {
       list = list.filter((u: any) => u.jobTitle && u.jobTitle !== "none");
     }
     if (signedFilter === "signed") {
-      list = list.filter(
-        (u: any) => u.jobTitle && u.jobTitle !== "none" && u.hasSignature,
-      );
+      list = list.filter((u: any) => u.hasSignature);
     }
     if (customPermsFilter) {
       list = list.filter((u: any) => (u.permissions || []).length > 0);

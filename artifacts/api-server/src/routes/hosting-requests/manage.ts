@@ -2,7 +2,7 @@ import { Router } from "express";
 import { pool } from "@workspace/db";
 import { logActivity } from "../../lib/activity-logger.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
-import { refreshRequests } from "../../lib/hosting-signers.js";
+import { pendingStep, refreshRequests } from "../../lib/hosting-signers.js";
 import { requirePermission } from "../../middlewares/permissions.js";
 import {
   CreateFamilyVisitBody,
@@ -13,6 +13,7 @@ import {
   HOTEL_ACCESS_DENIED_MESSAGE,
 } from "./shared.js";
 import { buildHostingRequestUpdate } from "./update-query.js";
+import { tellSigners } from "./tell-signers.js";
 import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
@@ -48,7 +49,7 @@ router.put(
         await client.query("BEGIN");
 
         const lockRes = await client.query(
-          "SELECT id, status, property_id, hotel_id, visit_hotel_id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
+          "SELECT id, status, request_number, property_id, hotel_id, visit_hotel_id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
           [requestId],
         );
         if (lockRes.rows.length === 0) {
@@ -113,6 +114,28 @@ router.put(
         const update = buildHostingRequestUpdate(body, requestId);
         await client.query(update.text, update.values);
 
+        // Editing a returned request sends it back for signing: the step that
+        // returned it waits again, for the same post, with no trace of the
+        // earlier action (which would bar that person from signing it).
+        const resubmitted = reqStatus === "returned";
+        if (resubmitted) {
+          await client.query(
+            `UPDATE public.hosting_request_approval_steps
+                SET status = 'pending', signed_by_user_id = NULL,
+                    signed_at = NULL, signature_image_url_snapshot = NULL,
+                    comment = NULL
+              WHERE request_id = $1 AND status = 'returned'`,
+            [requestId],
+          );
+          await client.query(
+            `UPDATE public.hosting_requests
+                SET status = 'in_signing', rejected_at_step = NULL,
+                    rejection_reason = NULL
+              WHERE id = $1`,
+            [requestId],
+          );
+        }
+
         await client.query("COMMIT");
 
         await logActivity({
@@ -126,8 +149,20 @@ router.put(
           module: "accommodation",
           entityType: "hosting_request",
           entityId: requestId,
-          details: "Edited hosting request",
+          details: resubmitted
+            ? "Edited hosting request and sent it back for signing"
+            : "Edited hosting request",
         });
+        const step = resubmitted ? await pendingStep(requestId) : null;
+        const waitingWithNoSigner = step
+          ? tellSigners(step, {
+              requestId,
+              requestNumber: current.request_number,
+              propertyId: current.property_id,
+              titleEn: "Family visit request sent again",
+              titleAr: "أُعيد إرسال طلب الزيارة بعد التعديل",
+            })
+          : null;
 
         broadcastToProperty(user.propertyId, {
           type: "data_updated",
@@ -136,7 +171,12 @@ router.put(
         });
         refreshRequests(current.property_id);
 
-        res.json({ success: true, message: "Request updated successfully" });
+        res.json({
+          success: true,
+          message: "Request updated successfully",
+          resubmitted,
+          waitingWithNoSigner,
+        });
       } catch (txErr: unknown) {
         await client.query("ROLLBACK");
         throw txErr;

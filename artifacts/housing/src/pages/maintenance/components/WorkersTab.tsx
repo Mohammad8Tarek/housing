@@ -543,7 +543,7 @@ export function WorkersTab({
                             </span>
                           )}
                         </span>
-                        {w.dailyRate && (
+                        {Number(w.dailyRate) > 0 && (
                           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-muted text-muted-foreground">
                             {w.dailyRate} {ar ? "ج.م/يوم" : "EGP/d"}
                           </span>

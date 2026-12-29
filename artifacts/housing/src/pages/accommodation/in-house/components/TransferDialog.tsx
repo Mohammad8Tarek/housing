@@ -54,6 +54,7 @@ type Props = {
   transferArchiveSource: boolean;
   setTransferArchiveSource: (v: boolean) => void;
   filteredTransferRooms: any[];
+  roomsLoading: boolean;
   targetBuildingMap: Record<string, any>;
   transferRecommendations: { recommendedMap: Record<number, any> };
   bedOptions: number[];
@@ -83,6 +84,7 @@ export function TransferDialog({
   transferArchiveSource,
   setTransferArchiveSource,
   filteredTransferRooms,
+  roomsLoading,
   targetBuildingMap,
   transferRecommendations,
   bedOptions,
@@ -185,7 +187,13 @@ export function TransferDialog({
             <div className="border rounded-lg max-h-52 overflow-y-auto">
               {filteredTransferRooms.length === 0 ? (
                 <p className="p-3 text-sm text-muted-foreground text-center">
-                  {ar ? "لا توجد غرف متاحة" : "No available rooms"}
+                  {roomsLoading
+                    ? ar
+                      ? "جاري تحميل الغرف..."
+                      : "Loading rooms..."
+                    : ar
+                      ? "لا توجد غرف متاحة"
+                      : "No available rooms"}
                 </p>
               ) : (
                 filteredTransferRooms.map((r: any) => {
@@ -218,7 +226,9 @@ export function TransferDialog({
                             {r.roomType}
                           </span>
                           {rec?.badgeLabelAr && (
-                            <Badge className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 text-[10px] px-1.5 py-0 font-medium">
+                            <Badge
+                              className={`text-[10px] px-1.5 py-0 font-medium border ${rec.levelMatch && rec.score >= 0 ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300" : "bg-muted text-muted-foreground border-border"}`}
+                            >
                               {ar ? rec.badgeLabelAr : rec.badgeLabelEn}
                             </Badge>
                           )}

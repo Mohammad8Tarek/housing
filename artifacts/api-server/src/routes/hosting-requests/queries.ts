@@ -173,6 +173,7 @@ router.get(
         COUNT(*) FILTER (WHERE status = 'in_signing')::int AS in_signing,
         COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
         COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+        COUNT(*) FILTER (WHERE status = 'returned')::int AS returned,
         COUNT(*) FILTER (WHERE status = 'cancelled')::int AS cancelled
       FROM public.hosting_requests
       WHERE property_id = $1`,

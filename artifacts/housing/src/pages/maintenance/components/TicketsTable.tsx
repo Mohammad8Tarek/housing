@@ -36,6 +36,7 @@ import {
   CATEGORIES_EN,
   PROBLEM_TYPES_MAP,
   PRIORITY_AR,
+  isTicketDone,
   priorityColor,
   statusColor,
 } from "../utils/ticket-constants";
@@ -317,7 +318,13 @@ export function TicketsTable({
                           : undefined
                       }
                     >
-                      {ar ? "متأخر" : "Overdue"}
+                      {isTicketDone(req.status)
+                        ? ar
+                          ? "خلص بعد ميعاده"
+                          : "Done late"
+                        : ar
+                          ? "متأخر"
+                          : "Overdue"}
                     </span>
                   )}
                 </TableCell>

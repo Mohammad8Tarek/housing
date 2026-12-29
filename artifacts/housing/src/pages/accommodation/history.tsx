@@ -47,7 +47,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, stayDays } from "@/lib/date-utils";
 import { DataPagination } from "@/components/DataPagination";
 import {
   Building2,
@@ -366,17 +366,7 @@ export default function HistoryPage() {
       const jobTitle = a.profileJobTitle || emp?.jobTitle || "";
       const department = a.profileDepartment || emp?.department || "";
       const checkOutDate = a.checkOutDate || (a as any).actualCheckOutDate;
-      const daysStayed =
-        a.checkInDate && checkOutDate
-          ? Math.max(
-              0,
-              Math.round(
-                (new Date(checkOutDate).getTime() -
-                  new Date(a.checkInDate).getTime()) /
-                  86400000,
-              ),
-            )
-          : null;
+      const daysStayed = stayDays(a.checkInDate, checkOutDate);
       return {
         Name: empName,
         Code: empCode,
@@ -441,17 +431,7 @@ export default function HistoryPage() {
       : a.profileDepartment || emp?.department || "—";
 
     const checkOutDate = a.checkOutDate || (a as any).actualCheckOutDate;
-    const daysStayed =
-      a.checkInDate && checkOutDate
-        ? Math.max(
-            0,
-            Math.round(
-              (new Date(checkOutDate).getTime() -
-                new Date(a.checkInDate).getTime()) /
-                86400000,
-            ),
-          )
-        : null;
+    const daysStayed = stayDays(a.checkInDate, checkOutDate);
 
     return {
       empName,
@@ -947,17 +927,7 @@ export default function HistoryPage() {
                   a.roomNumber || room?.roomNumber || String(a.roomId);
                 const checkOutDate =
                   a.checkOutDate || (a as any).actualCheckOutDate;
-                const daysStayed =
-                  a.checkInDate && checkOutDate
-                    ? Math.max(
-                        0,
-                        Math.round(
-                          (new Date(checkOutDate).getTime() -
-                            new Date(a.checkInDate).getTime()) /
-                            86400000,
-                        ),
-                      )
-                    : null;
+                const daysStayed = stayDays(a.checkInDate, checkOutDate);
 
                 const isSelected = selectedRows.has(a.id);
                 return (

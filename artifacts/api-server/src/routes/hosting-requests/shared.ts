@@ -289,6 +289,7 @@ export async function getRequestWithSteps(
 ) {
   const requestRes = await pool.query(
     `SELECT fvr.*, p.display_name AS property_name, h1.display_name AS hotel_name, h2.display_name AS visit_hotel_name,
+      cu.username AS creator_name,
       json_agg(
         json_build_object(
           'id', fas.id,
@@ -311,8 +312,9 @@ export async function getRequestWithSteps(
     LEFT JOIN public.properties h2 ON h2.id = fvr.visit_hotel_id
     LEFT JOIN public.hosting_request_approval_steps fas ON fas.request_id = fvr.id
     LEFT JOIN public.users su ON su.id = fas.signed_by_user_id
+    LEFT JOIN public.users cu ON cu.id = fvr.requester_user_id
     WHERE fvr.id = $1
-    GROUP BY fvr.id, p.display_name, h1.display_name, h2.display_name`,
+    GROUP BY fvr.id, p.display_name, h1.display_name, h2.display_name, cu.username`,
     [requestId],
   );
   if (requestRes.rows.length === 0) return null;
@@ -344,6 +346,7 @@ export async function getRequestWithSteps(
     currentStepOrder: row.current_step_order,
     rejectedAtStep: row.rejected_at_step ?? null,
     rejectionReason: row.rejection_reason ?? null,
+    creatorName: row.creator_name ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     propertyName: row.property_name,

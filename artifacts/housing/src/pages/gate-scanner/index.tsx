@@ -186,11 +186,15 @@ export default function GateScannerPage() {
     onSuccess: (data, variables: any) => {
       const loggedDir =
         variables?.direction || data?.log?.direction || directionRef.current;
-      toast.success(
-        isAr
-          ? `تم تسجيل حركة ${loggedDir === "IN" ? "الدخول" : "الخروج"} بنجاح`
-          : `Recorded ${loggedDir} movement successfully`,
-      );
+      // A refused attempt is logged too, but nobody went through the gate, and
+      // the red "denied" message already says so.
+      if (variables?.status !== "DENIED") {
+        toast.success(
+          isAr
+            ? `تم تسجيل حركة ${loggedDir === "IN" ? "الدخول" : "الخروج"} بنجاح`
+            : `Recorded ${loggedDir} movement successfully`,
+        );
+      }
       queryClient.invalidateQueries({ queryKey: ["gate-logs"] });
       queryClient.invalidateQueries({ queryKey: ["gate-stats"] });
     },
@@ -690,34 +694,6 @@ export default function GateScannerPage() {
                       </Button>
                     </div>
                   </div>
-
-                  {/* Quick sample chips for testing */}
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1 flex-wrap">
-                    <span className="font-semibold">
-                      {isAr ? "تجربة سريعة:" : "Quick test:"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleVerify("203", "MANUAL")}
-                      className="px-2.5 py-1 rounded-lg bg-muted hover:bg-primary/15 hover:text-primary transition-colors font-mono font-bold cursor-pointer"
-                    >
-                      EMP #203
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleVerify("1001", "MANUAL")}
-                      className="px-2.5 py-1 rounded-lg bg-muted hover:bg-primary/15 hover:text-primary transition-colors font-mono font-bold cursor-pointer"
-                    >
-                      EMP #1001
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleVerify("99999", "MANUAL")}
-                      className="px-2.5 py-1 rounded-lg bg-muted hover:bg-red-500/15 hover:text-red-500 transition-colors font-mono font-bold cursor-pointer"
-                    >
-                      EMP #99999 (Invalid)
-                    </button>
-                  </div>
                 </div>
               )}
             </CardContent>
@@ -852,7 +828,7 @@ export default function GateScannerPage() {
                   </div>
 
                   {/* Manual Log Action Button (if auto-log is off) */}
-                  {!autoLogEnabled && (
+                  {!autoLogEnabled && lastVerification.verdict !== "DENIED" && (
                     <Button
                       onClick={() =>
                         logMovementMutation.mutate({

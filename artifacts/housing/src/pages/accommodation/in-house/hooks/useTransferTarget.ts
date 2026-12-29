@@ -47,7 +47,7 @@ export function useTransferTarget({
     transferPropertyId && transferPropertyId !== String(activePropertyId)
       ? Number(transferPropertyId)
       : numericPropertyId;
-  const { data: _targetRoomsWrapper } = useAllRows(
+  const { data: _targetRoomsWrapper, isLoading: roomsLoading } = useAllRows(
     "/api/rooms",
     { propertyId: targetPropId },
     { enabled: !!targetPropId },
@@ -261,5 +261,6 @@ export function useTransferTarget({
     bedOptions,
     transferRecommendations,
     filteredTransferRooms,
+    roomsLoading,
   };
 }

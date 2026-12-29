@@ -90,7 +90,7 @@ export function renderPortalAccessCard(
         </div>
         <div className="text-xs text-muted-foreground">
           {ar
-            ? `معرّ�? الدخول: ${portalProfileId || "—"}`
+            ? `معرّف الدخول: ${portalProfileId || "—"}`
             : `Login ID: ${portalProfileId || "—"}`}
         </div>
       </CardContent>

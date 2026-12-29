@@ -25,8 +25,7 @@ import {
   MessageSquare,
   QrCode,
 } from "lucide-react";
-import { differenceInDays } from "date-fns";
-import { formatDate } from "@/lib/date-utils";
+import { calendarDaysBetween, formatDate } from "@/lib/date-utils";
 import { formatNationality } from "@/lib/countries";
 import {
   getProfileDisplayName,
@@ -93,12 +92,8 @@ export function InHouseTableRow({
   const nationality = a.profileNationality || (emp as any)?.nationality;
   const photoUrl = a.profilePhotoUrl || emp?.photoUrl;
 
-  const daysStayed = a.checkInDate
-    ? differenceInDays(new Date(), new Date(a.checkInDate))
-    : 0;
-  const daysRemaining = a.expectedCheckOutDate
-    ? differenceInDays(new Date(a.expectedCheckOutDate), new Date())
-    : null;
+  const daysStayed = calendarDaysBetween(a.checkInDate, new Date()) ?? 0;
+  const daysRemaining = calendarDaysBetween(new Date(), a.expectedCheckOutDate);
   const isAlert =
     daysRemaining !== null && daysRemaining <= 3 && daysRemaining >= 0;
   const isOverdue = daysRemaining !== null && daysRemaining < 0;

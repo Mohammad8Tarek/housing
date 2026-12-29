@@ -16,12 +16,8 @@ import {
 import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
-import { sendWhatsAppMessageSafe } from "../../lib/whatsapp/send.js";
-import {
-  notify,
-  pendingStep,
-  refreshRequests,
-} from "../../lib/hosting-signers.js";
+import { pendingStep, refreshRequests } from "../../lib/hosting-signers.js";
+import { tellSigners } from "./tell-signers.js";
 import { createGuestHosting } from "./guest-hosting.js";
 
 const router: Router = Router();
@@ -346,30 +342,15 @@ router.post(
 
       // Tell whoever signs first.
       const step = await pendingStep(requestId);
-      if (step) {
-        notify(
-          step.signers.map((u) => u.id),
-          requestId,
-          {
-            title: "New family visit request",
-            message: `Request ${requestNumber} is waiting for your approval as ${step.labelEn}.`,
+      const waitingWithNoSigner = step
+        ? tellSigners(step, {
+            requestId,
+            requestNumber,
+            propertyId: user.propertyId,
+            titleEn: "New family visit request",
             titleAr: "طلب زيارة عائلية جديد",
-            messageAr: `الطلب ${requestNumber} ينتظر موافقتك كـ ${step.labelAr}.`,
-          },
-        );
-        for (const signer of step.signers) {
-          // Best-effort WhatsApp ping (safe no-op when the provider is off /
-          // number is missing / opted out).
-          if (!signer.phone) continue;
-          void sendWhatsAppMessageSafe(
-            user.propertyId,
-            String(signer.phone),
-            `طلب زيارة عائلية جديد ${requestNumber} ينتظر موافقتك كـ ${step.labelAr}.\nNew family visit request ${requestNumber} awaits your approval as ${step.labelEn}.`,
-            "HOSTING_APPROVAL",
-            signer.username,
-          ).catch(() => {});
-        }
-      }
+          })
+        : null;
       refreshRequests(user.propertyId);
 
       const created = await getRequestWithSteps(
@@ -380,10 +361,7 @@ router.post(
       res.status(201).json({
         success: true,
         data: created,
-        waitingWithNoSigner:
-          step && step.signers.length === 0
-            ? { labelAr: step.labelAr, labelEn: step.labelEn }
-            : null,
+        waitingWithNoSigner,
       });
     } catch (err: unknown) {
       logger.error({ err }, "ROUTE ERROR");

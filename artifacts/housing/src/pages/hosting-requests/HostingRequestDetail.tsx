@@ -40,6 +40,7 @@ import {
   ExternalLink,
   Users,
   Trash2,
+  Pencil,
   Printer,
 } from "lucide-react";
 import { printLuxuryReport } from "@/pages/reports/utils/luxury-report-engine";
@@ -687,7 +688,7 @@ export default function HostingRequestDetail() {
             <span className="text-foreground/50 mx-1">•</span>
             <span>{ar ? "المُنشئ" : "Creator"}:</span>
             <span className="text-foreground">
-              {request.creatorName || request.user_id}
+              {request.creatorName || "—"}
             </span>
           </div>
         </div>
@@ -710,6 +711,29 @@ export default function HostingRequestDetail() {
               variant={mainStatusVariant}
             />
           </div>
+          {canEdit("hosting_requests") &&
+            (request.status === "in_signing" ||
+              request.status === "returned") && (
+              <Button
+                variant={request.status === "returned" ? "default" : "outline"}
+                size="sm"
+                onClick={() =>
+                  setLocation(
+                    `/hosting-requests/${encodeURIComponent(request.requestNumber || requestId)}/edit`,
+                  )
+                }
+                className="rounded-full gap-1.5"
+              >
+                <Pencil className="w-4 h-4" />
+                {request.status === "returned"
+                  ? ar
+                    ? "تعديل وإعادة إرسال"
+                    : "Edit & resend"
+                  : ar
+                    ? "تعديل"
+                    : "Edit"}
+              </Button>
+            )}
           {canDelete("hosting_requests") && request.status === "in_signing" && (
             <Button
               variant="destructive"

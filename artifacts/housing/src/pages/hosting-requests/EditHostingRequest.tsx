@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { refreshHostingQueries } from "./hosting-request-helpers";
+import { refreshHostingQueries, warnNoSigner } from "./hosting-request-helpers";
 import { changed, dateOrderError, intRangeError } from "@/lib/field-rules";
 import { useLocation, useParams } from "wouter";
 import { FormSkeleton } from "@/components/ui/page-states";
@@ -216,11 +216,20 @@ export default function EditHostingRequest() {
       if (!res.ok) throw new Error(data.message || "Failed to update");
       return data;
     },
-    onSuccess: () => {
+    onSuccess: ({ resubmitted, waitingWithNoSigner }) => {
       // The PUT answers without the request, so name it from what we loaded.
       const ref = saved?.requestNumber || requestId;
       refreshHostingQueries(queryClient);
-      toast.success(ar ? `تم تحديث الطلب ${ref}` : `Request ${ref} updated`);
+      toast.success(
+        resubmitted
+          ? ar
+            ? `تم تعديل الطلب ${ref} وإعادة إرساله للتوقيع`
+            : `Request ${ref} updated and sent back for signing`
+          : ar
+            ? `تم تحديث الطلب ${ref}`
+            : `Request ${ref} updated`,
+      );
+      warnNoSigner(waitingWithNoSigner, ar);
       setLocation(`/hosting-requests/${ref}`);
     },
     onError: (err: Error) => {
@@ -626,7 +635,13 @@ export default function EditHostingRequest() {
             {updateMutation.isPending ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
             ) : null}
-            {ar ? "تقديم الطلب" : "Submit Request"}
+            {requestRes?.data?.status === "returned"
+              ? ar
+                ? "حفظ وإعادة الإرسال للتوقيع"
+                : "Save & resend for signing"
+              : ar
+                ? "حفظ التعديلات"
+                : "Save changes"}
           </Button>
         </div>
       </form>

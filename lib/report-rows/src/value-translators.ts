@@ -132,7 +132,19 @@ export function translateHostingStatus(val: string, ar: boolean): string {
     return "استضافة جارية";
   if (s === "completed" || s.includes("منتهي")) return "تمت المغادرة";
   if (s === "rejected" || s.includes("مرفوض")) return "مرفوض";
+  if (s === "cancelled") return "ملغي";
   return val;
+}
+
+export function translateHostingType(
+  val: string | null | undefined,
+  ar: boolean,
+): string {
+  if (!val) return "—";
+  const s = val.toUpperCase().trim();
+  if (s === "SEPARATE_ROOM") return ar ? "غرفة منفصلة" : "Separate room";
+  if (s === "SAME_ROOM") return ar ? "نفس غرفة الموظف" : "Same room";
+  return val.replace(/_/g, " ");
 }
 
 export function translateHostingRelation(val: string, ar: boolean): string {

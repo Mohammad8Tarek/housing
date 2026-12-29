@@ -418,6 +418,7 @@ export default function InHouse() {
     bedOptions,
     transferRecommendations,
     filteredTransferRooms,
+    roomsLoading: transferRoomsLoading,
   } = useTransferTarget({
     transferPropertyId,
     activePropertyId,
@@ -1272,6 +1273,7 @@ export default function InHouse() {
         transferArchiveSource={transferArchiveSource}
         setTransferArchiveSource={setTransferArchiveSource}
         filteredTransferRooms={filteredTransferRooms}
+        roomsLoading={transferRoomsLoading}
         targetBuildingMap={targetBuildingMap}
         transferRecommendations={transferRecommendations}
         bedOptions={bedOptions}

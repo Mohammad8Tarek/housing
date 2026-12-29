@@ -1,4 +1,5 @@
 ﻿import { useState } from "react";
+import { useLanguage } from "@/context/LanguageContext";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -59,8 +60,10 @@ export function ColumnChooser({
   onToggle,
   onShowAll,
   onHideAll,
-  ar,
+  ar: arProp,
 }: ColumnChooserProps) {
+  const { language } = useLanguage();
+  const ar = arProp ?? language === "ar";
   const actualCols = cols || columns || [];
   const visibleCount = actualCols.filter((col) => visible?.has(col.key)).length;
 
