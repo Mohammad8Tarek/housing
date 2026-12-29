@@ -46,7 +46,7 @@ export function renderAdminTab(s: PropertiesState) {
           <p className="font-mono font-bold text-blue-700 dark:text-blue-400 mt-0.5">
             {form.code ||
               (ar
-                ? "— أدخل الكود �?ي تبويب عام —"
+                ? "— أدخل الكود في تبويب عام —"
                 : "— enter code in General tab —")}
           </p>
         </div>

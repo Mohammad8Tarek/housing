@@ -1,4 +1,63 @@
 // Pure helpers shared by the create and edit profile dialogs.
+import {
+  splitCompoundName,
+  transliterateToken,
+} from "@/lib/bilingual-name-engine";
+
+export interface EnglishNameFields {
+  firstName: string;
+  lastName: string;
+  thirdName: string;
+  fourthName: string;
+}
+export interface ArabicNameFields {
+  firstNameAr: string;
+  lastNameAr: string;
+  thirdNameAr: string;
+  fourthNameAr: string;
+}
+
+const englishFields = (p: string[]): EnglishNameFields => ({
+  firstName: p[0],
+  lastName: p[1],
+  thirdName: p[2],
+  fourthName: p[3],
+});
+const arabicFields = (p: string[]): ArabicNameFields => ({
+  firstNameAr: p[0],
+  lastNameAr: p[1],
+  thirdNameAr: p[2],
+  fourthNameAr: p[3],
+});
+
+/**
+ * The form fields for a full name typed in one language. The other language is
+ * filled in by transliteration, unless `keepOther`: a name somebody typed (or
+ * that was already saved) is never replaced by a guess. `otherFull` is the
+ * text for the other language's box, null when it stays as it is.
+ */
+export function fullNameFields(
+  full: string,
+  language: "ar" | "en",
+  keepOther: boolean,
+): {
+  fields: Partial<EnglishNameFields & ArabicNameFields>;
+  otherFull: string | null;
+} {
+  const split = splitCompoundName(full, language === "ar");
+  const parts = [split.first, split.second, split.third, split.fourth];
+  const own = language === "ar" ? arabicFields(parts) : englishFields(parts);
+  if (keepOther) return { fields: own, otherFull: null };
+  const target = language === "ar" ? "en" : "ar";
+  const other = parts.map((p) => (p ? transliterateToken(p, target) : ""));
+  return {
+    fields: {
+      ...own,
+      ...(target === "ar" ? arabicFields(other) : englishFields(other)),
+    },
+    otherFull: other.filter(Boolean).join(" "),
+  };
+}
 
 /** Largest profile photo accepted by the create and edit dialogs. */
 export const PROFILE_PHOTO_MAX_BYTES = 2 * 1024 * 1024;

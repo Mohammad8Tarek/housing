@@ -94,7 +94,9 @@ export function CheckinDialog({
                           {ar ? "غرفة" : "Room"} {r.roomNumber}
                         </p>
                         {rec?.badgeLabelAr && (
-                          <Badge className="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 text-[10px] px-1.5 py-0 font-medium">
+                          <Badge
+                            className={`text-[10px] px-1.5 py-0 font-medium border ${rec.levelMatch && rec.score >= 0 ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-300" : "bg-muted text-muted-foreground border-border"}`}
+                          >
                             {ar ? rec.badgeLabelAr : rec.badgeLabelEn}
                           </Badge>
                         )}

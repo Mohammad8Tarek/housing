@@ -1,3 +1,4 @@
+import { ticketTab } from "@workspace/report-rows/ticket-status";
 import { Wrench, Sparkles, FileText } from "lucide-react";
 
 export const CATEGORIES = ["maintenance", "housekeeping", "general"];
@@ -99,11 +100,20 @@ export const PROBLEM_TYPES_MAP: Record<
   inspection: { labelEn: "Room Inspection", labelAr: "فحص ومعاينة" },
   pest_control: { labelEn: "Pest Control", labelAr: "مكافحة حشرات" },
   other: { labelEn: "Other", labelAr: "طلب آخر" },
+  // Written by the system or the resident portal, not offered in the form.
+  out_of_service: { labelEn: "Room Out of Service", labelAr: "صيانة مؤقتة" },
+  out_of_order: { labelEn: "Room Out of Order", labelAr: "غرفة خارج الخدمة" },
+  ac_issue: { labelEn: "AC Problem", labelAr: "عطل تكييف" },
 };
+
+/** Finished: a late one is then "done late", not still overdue. */
+export const isTicketDone = (status?: string | null): boolean =>
+  ["resolved", "closed"].includes(ticketTab(status));
 
 export const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 export const PRIORITY_AR: Record<string, string> = {
   LOW: "منخفضة",
+  NORMAL: "عادية",
   MEDIUM: "متوسطة",
   HIGH: "عالية",
   URGENT: "عاجلة",

@@ -1,3 +1,4 @@
+import { isTicketDone } from "../utils/ticket-constants";
 import { useMemo } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -283,7 +284,13 @@ export function TicketsKanbanBoard({
                         {ticket.ticketNo ?? `#${ticket.id}`}
                         {ticket.isOverdue && (
                           <span className="rounded-full bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30 px-1.5 text-[9px] font-sans font-semibold">
-                            {ar ? "متأخر" : "Overdue"}
+                            {isTicketDone(ticket.status)
+                              ? ar
+                                ? "خلص بعد ميعاده"
+                                : "Done late"
+                              : ar
+                                ? "متأخر"
+                                : "Overdue"}
                           </span>
                         )}
                       </span>

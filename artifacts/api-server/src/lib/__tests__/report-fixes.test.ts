@@ -137,6 +137,52 @@ describe("processDailyMovement", () => {
     expect(String(t.rawDate)).toBe("2026-12-15T07:30:00Z");
   });
 
+  it("lists a room move once, without a new check-in for the new room", () => {
+    const at = "2026-12-20T09:00:00.000Z";
+    const rows = processDailyMovement(
+      ctx(
+        [
+          {
+            ...moved,
+            checkInDate: "2026-12-01",
+            checkOutDate: at,
+            notes: "تم النقل إلى الغرفة 341",
+          },
+          {
+            ...moved,
+            id: 2,
+            status: "ACTIVE",
+            checkInDate: at,
+            checkOutDate: null,
+            notes: "",
+          },
+        ],
+        [],
+      ) as any,
+    );
+    expect(rows.map((r: any) => [r.typeKey, r.rawDate])).toEqual([
+      ["transfer", at],
+      ["check_in", "2026-12-01"],
+    ]);
+  });
+
+  it("names an arrival from another hotel as that", () => {
+    const [row] = processDailyMovement(
+      ctx(
+        [
+          {
+            ...moved,
+            status: "ACTIVE",
+            checkOutDate: null,
+            notes: "تم النقل بين الفنادق من Taal (الغرفة 204)",
+          },
+        ],
+        [],
+      ) as any,
+    );
+    expect(row.movementType).toBe("Arrival From Another Hotel");
+  });
+
   it("still lists an ordinary check-out", () => {
     const rows = processDailyMovement(
       ctx(

@@ -440,6 +440,72 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
     expect(told("تم رفض طلب الاستضافة")).toEqual(["clerk"]);
   });
 
+  it("goes back for signing once a returned request is edited", async () => {
+    const { number, clock } = await create();
+    const back = await as(
+      "housing",
+      "POST",
+      `/hosting-requests/${number}/reback`,
+      { reason: "wrong dates" },
+    );
+    expect(back.body.data).toMatchObject({
+      status: "returned",
+      creatorName: "clerk",
+    });
+    expect(told("تم إرجاع طلب الاستضافة")).toEqual(["clerk"]);
+    const counts = async () =>
+      (await as("clerk", "GET", "/hosting-requests/counts?propertyId=1")).body
+        .data.returned;
+    expect(await counts()).toBe(1);
+    expect((await sign("housing", number)).status).toBe(400);
+
+    notifyUsers.mockClear();
+    const edit = await as("clerk", "PUT", `/hosting-requests/${number}`, {
+      numberOfRooms: 1,
+      familyMembersCount: 3,
+      fromDate: day(11),
+      toDate: day(14),
+      consumedDays: 3,
+    });
+    expect(edit.body).toMatchObject({
+      resubmitted: true,
+      waitingWithNoSigner: null,
+    });
+    expect(told("أُعيد إرسال طلب الزيارة بعد التعديل")).toEqual(["housing"]);
+    expect(await counts()).toBe(0);
+    const { body } = await as("clerk", "GET", `/hosting-requests/${number}`);
+    expect(body.data).toMatchObject({
+      status: "in_signing",
+      rejectionReason: null,
+      rejectedAtStep: null,
+    });
+
+    // Whoever returned it can sign it now, and the rest follows as usual.
+    expect(
+      (await bell("housing", TAAL)).some((n) =>
+        n.descriptionAr?.includes(number),
+      ),
+    ).toBe(true);
+    expect((await sign("housing", number)).status).toBe(200);
+    expect((await sign("hr", number)).status).toBe(200);
+    expect((await sign("accounts", number)).body.data.status).toBe("approved");
+    expect((await guestHosting(TAAL, clock))[0].guestsCount).toBe(3);
+  });
+
+  it("does not notify again when a request in signing is edited", async () => {
+    const { number } = await create();
+    notifyUsers.mockClear();
+    const edit = await as("clerk", "PUT", `/hosting-requests/${number}`, {
+      numberOfRooms: 1,
+      familyMembersCount: 2,
+      fromDate: day(10),
+      toDate: day(12),
+      consumedDays: 2,
+    });
+    expect(edit.body.resubmitted).toBe(false);
+    expect(notifyUsers).not.toHaveBeenCalled();
+  });
+
   it("lists and counts the hotel on screen, not the session's", async () => {
     // HR's session is on Waha, which has no requests of its own.
     const onScreen = async (hotel: number) => {

@@ -19,6 +19,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DataPagination } from "@/components/DataPagination";
+import {
+  translateHostingStatus,
+  translateHostingType,
+} from "@workspace/report-rows/value-translators";
+import { getRoomStatusLabel } from "@/pages/housing/utils";
 import { statusColor } from "./GuestHostingPage.constants";
 import type { GuestHostingState } from "./useGuestHostingState";
 
@@ -211,7 +216,7 @@ export function renderHostingsTable(s: GuestHostingState) {
                   {isHVisible("type") && (
                     <TableCell className="text-sm">
                       <Badge variant="outline" className="text-xs capitalize">
-                        {h.hostingType?.replace("_", " ") ?? "—"}
+                        {translateHostingType(h.hostingType, ar)}
                       </Badge>
                     </TableCell>
                   )}
@@ -249,7 +254,7 @@ export function renderHostingsTable(s: GuestHostingState) {
                   )}
                   {isHVisible("roomStatus") && (
                     <TableCell className="text-sm capitalize">
-                      {room?.status ?? "—"}
+                      {room?.status ? getRoomStatusLabel(room.status, ar) : "—"}
                     </TableCell>
                   )}
                   {isHVisible("roomGender") && (
@@ -282,7 +287,7 @@ export function renderHostingsTable(s: GuestHostingState) {
                       <span
                         className={`px-2 py-0.5 rounded-full text-xs font-semibold ${statusColor(h.status)}`}
                       >
-                        {h.status}
+                        {translateHostingStatus(h.status, ar)}
                       </span>
                     </TableCell>
                   )}

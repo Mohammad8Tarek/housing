@@ -13,11 +13,18 @@ import { Plus, Search } from "lucide-react";
 import { usePermission } from "@/hooks/use-permission";
 import { useProperty } from "@/context/PropertyContext";
 
-const STATUS_TABS = ["all", "in_signing", "approved", "rejected"] as const;
+const STATUS_TABS = [
+  "all",
+  "in_signing",
+  "returned",
+  "approved",
+  "rejected",
+] as const;
 
 const statusLabels: Record<string, Record<string, string>> = {
   all: { en: "All", ar: "الكل" },
   in_signing: { en: "In Signing", ar: "قيد التوقيع" },
+  returned: { en: "Returned", ar: "مُعاد للتعديل" },
   approved: { en: "Approved", ar: "معتمد" },
   rejected: { en: "Rejected", ar: "مرفوض" },
 };
@@ -25,6 +32,7 @@ const statusLabels: Record<string, Record<string, string>> = {
 const statusColors: Record<string, string> = {
   all: "",
   in_signing: "bg-muted-foreground",
+  returned: "bg-orange-500",
   approved: "bg-green-500",
   rejected: "bg-red-500",
 };
@@ -36,6 +44,7 @@ const statusBadgeVariant: Record<
   in_signing: "warning",
   approved: "success",
   rejected: "danger",
+  returned: "info",
   cancelled: "muted",
 };
 
@@ -104,6 +113,7 @@ export default function HostingRequestsList() {
     if (status === "approved") return ar ? "معتمد" : "Approved";
     if (status === "in_signing") return ar ? "قيد التوقيع" : "In Signing";
     if (status === "rejected") return ar ? "مرفوض" : "Rejected";
+    if (status === "returned") return ar ? "مُعاد للتعديل" : "Returned";
     if (status === "cancelled") return ar ? "ملغي" : "Cancelled";
     return status;
   };
@@ -181,9 +191,9 @@ export default function HostingRequestsList() {
       </div>
 
       {/* Status Tabs */}
-      <div className="flex gap-1 bg-muted p-1 rounded-lg w-fit">
+      <div className="flex flex-wrap gap-1 bg-muted p-1 rounded-lg w-fit">
         {STATUS_TABS.map((tab) => {
-          const count = countsData?.[tab] ?? countsData?.total;
+          const count = tab === "all" ? countsData?.total : countsData?.[tab];
           return (
             <button
               key={tab}

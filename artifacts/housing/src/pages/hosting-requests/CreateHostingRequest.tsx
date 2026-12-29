@@ -279,13 +279,14 @@ export default function CreateHostingRequest() {
       return data;
     },
     onSuccess: ({ data: created, waitingWithNoSigner }) => {
-      warnNoSigner(waitingWithNoSigner, ar);
       refreshHostingQueries(queryClient);
       toast.success(
         ar
           ? `تم إنشاء الطلب ${created.requestNumber || created.request_number}`
           : `Request ${created.requestNumber || created.request_number} created`,
       );
+      // After the success toast: the newest toast covers the older ones.
+      warnNoSigner(waitingWithNoSigner, ar);
       setLocation(
         `/hosting-requests/${created.requestNumber || created.request_number || created.id}`,
       );
@@ -339,6 +340,7 @@ export default function CreateHostingRequest() {
       !form.visitHotelId ||
       !form.assignedRoomNumber ||
       !form.familyMembersCount ||
+      !form.familyMembersIncluded ||
       !form.fromDate ||
       !form.toDate
     ) {

@@ -33,8 +33,7 @@ import {
   FileText,
   Image as ImageIcon,
 } from "lucide-react";
-import { differenceInDays } from "date-fns";
-import { formatDate } from "@/lib/date-utils";
+import { calendarDaysBetween, formatDate } from "@/lib/date-utils";
 import { Link } from "wouter";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { useAllRows } from "@/lib/use-all-rows";
@@ -182,7 +181,7 @@ export function ProfileProfilePopup({
   const building = room ? buildingMap[room.buildingId] : null;
   const floorNum = room ? floorMap[room.floorId] : null;
   const daysStayed = currentAssignment
-    ? differenceInDays(new Date(), new Date(currentAssignment.checkInDate))
+    ? calendarDaysBetween(currentAssignment.checkInDate, new Date())
     : null;
   const profileHostings = (hostings as any[])
     .filter((h) => h.profileId === profileId)

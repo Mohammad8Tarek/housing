@@ -46,6 +46,9 @@ const PROBLEM_TYPES_AR = {
   Cleaning: "نظافة",
   Internet: "إنترنت",
   Other: "أخرى",
+  out_of_service: "صيانة مؤقتة",
+  out_of_order: "غرفة خارج الخدمة",
+  ac_issue: "عطل تكييف",
 };
 const CATEGORIES_AR: Record<string, string> = {
   maintenance: "صيانة",
@@ -59,6 +62,7 @@ const CATEGORIES_EN: Record<string, string> = {
 };
 const PRIORITY_AR: Record<string, string> = {
   LOW: "منخفضة",
+  NORMAL: "عادية",
   MEDIUM: "متوسطة",
   HIGH: "عالية",
   URGENT: "عاجلة",

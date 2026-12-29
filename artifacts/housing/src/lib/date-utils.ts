@@ -1,4 +1,9 @@
-import { formatDMY, formatDMYTime, type DateInput } from "@workspace/dates";
+import {
+  calendarDaysBetween,
+  formatDMY,
+  formatDMYTime,
+  type DateInput,
+} from "@workspace/dates";
 
 export {
   SYSTEM_DATE_FORMAT,
@@ -8,6 +13,7 @@ export {
   todayISO,
   parseDMY,
   isoToDate,
+  calendarDaysBetween,
 } from "@workspace/dates";
 
 /**
@@ -23,6 +29,15 @@ export function formatDateTime(
   fallback: string = "—",
 ): string {
   return formatDMYTime(date, fallback);
+}
+
+/** Length of a stay in days, never below 0; null while a date is missing. */
+export function stayDays(
+  checkIn: DateInput,
+  checkOut: DateInput,
+): number | null {
+  const days = calendarDaysBetween(checkIn, checkOut);
+  return days === null ? null : Math.max(0, days);
 }
 
 /**

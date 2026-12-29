@@ -751,8 +751,8 @@ router.post(
         return;
       }
       const scannedBy =
-        (req as any).user?.username ||
-        (req as any).user?.fullName ||
+        (req as any).authUser?.username ||
+        (req.session as any)?.username ||
         "Security Officer";
 
       // Insert into public.gate_logs

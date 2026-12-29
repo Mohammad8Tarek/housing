@@ -10,7 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Building2, BedDouble, History } from "lucide-react";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, stayDays } from "@/lib/date-utils";
 import { statusBadge } from "./detail.constants";
 import type {
   ProfileDetailState,
@@ -63,17 +63,7 @@ export function renderHousingHistoryCard(
                 : (a.floorNumber ?? null);
               const checkOutDate =
                 a.checkOutDate || (a as any).actualCheckOutDate;
-              const days =
-                a.checkInDate && checkOutDate
-                  ? Math.max(
-                      0,
-                      Math.round(
-                        (new Date(checkOutDate).getTime() -
-                          new Date(a.checkInDate).getTime()) /
-                          86400000,
-                      ),
-                    )
-                  : null;
+              const days = stayDays(a.checkInDate, checkOutDate);
               return (
                 <TableRow key={a.id} className="hover:bg-muted/20">
                   <TableCell className="text-sm whitespace-nowrap">

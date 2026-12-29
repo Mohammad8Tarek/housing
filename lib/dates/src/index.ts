@@ -96,6 +96,21 @@ export function todayISO(): string {
   return toISODate(new Date());
 }
 
+/**
+ * Calendar days from `from` to `to`, whatever the time of day: tomorrow is 1,
+ * today 0, yesterday -1. Null when either is missing or invalid.
+ */
+export function calendarDaysBetween(
+  from: DateInput,
+  to: DateInput,
+): number | null {
+  const a = toDate(from);
+  const b = toDate(to);
+  if (!a || !b) return null;
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((day(b) - day(a)) / 86_400_000);
+}
+
 /** "YYYY-MM-DD" → Date at local midnight (null when invalid). */
 export function isoToDate(iso: string | null | undefined): Date | null {
   if (!iso) return null;

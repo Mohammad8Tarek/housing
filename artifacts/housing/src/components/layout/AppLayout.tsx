@@ -1,3 +1,4 @@
+import { translateMaintenancePriority } from "@workspace/report-rows/value-translators";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { applyBrandColors } from "@/lib/brand-colors";
 import { Link, useLocation } from "wouter";
@@ -1086,7 +1087,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                     : "border-gray-300 text-gray-500"
                               }`}
                             >
-                              {n.priority}
+                              {translateMaintenancePriority(n.priority, ar)}
                             </Badge>
                           </div>
                           {!isSeen && (

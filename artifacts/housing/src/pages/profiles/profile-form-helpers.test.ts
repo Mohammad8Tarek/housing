@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PROFILE_PHOTO_MAX_BYTES,
   formSnapshot,
+  fullNameFields,
   profilePhotoError,
   propertyDisplayName,
 } from "./profile-form-helpers";
@@ -54,5 +55,25 @@ describe("formSnapshot", () => {
       ),
     ).not.toBe(start);
     expect(formSnapshot(base, "data:image/png;base64,x")).not.toBe(start);
+  });
+});
+
+describe("fullNameFields", () => {
+  it("splits the typed name and fills in the other language", () => {
+    const { fields, otherFull } = fullNameFields("Mohamed Tarek", "en", false);
+    expect(fields).toMatchObject({ firstName: "Mohamed", lastName: "Tarek" });
+    expect(fields.firstNameAr).toBe("محمد");
+    expect(otherFull).toMatch(/^محمد /);
+  });
+
+  it("leaves the other language alone once it has its own text", () => {
+    const { fields, otherFull } = fullNameFields("محمد طارق", "ar", true);
+    expect(fields).toEqual({
+      firstNameAr: "محمد",
+      lastNameAr: "طارق",
+      thirdNameAr: "",
+      fourthNameAr: "",
+    });
+    expect(otherFull).toBeNull();
   });
 });

@@ -889,6 +889,15 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
   const movements: any[] = [];
   let counter = 1;
 
+  // A room move closes the old stay and starts the new one at the same moment.
+  // It is listed once, as the transfer (C), so remember those starts here.
+  const moveKey = (profileId: unknown, date: unknown) => `${profileId}|${date}`;
+  const movedInto = new Set<string>();
+  assignments.forEach((a: any) => {
+    if (/^(TRANSFERRED|MOVED)$/i.test(a.status || "") && a.checkOutDate)
+      movedInto.add(moveKey(a.profileId, a.checkOutDate));
+  });
+
   // A. Check-Ins from assignments
   assignments.forEach((a: any) => {
     // The profile list leaves out archived profiles (e.g. the copy left in a
@@ -910,11 +919,22 @@ export function processDailyMovement(ctx: ReportProcessorContext): any[] {
     )
       return;
 
-    if (a.checkInDate) {
+    if (a.checkInDate && !movedInto.has(moveKey(a.profileId, a.checkInDate))) {
+      // The first stay after a move between hotels is an arrival here, but
+      // not a new resident.
+      const fromOtherHotel = /تم النقل بين الفنادق من/.test(
+        String(a.notes ?? ""),
+      );
       movements.push({
         id: counter++,
         typeKey: "check_in",
-        movementType: ar ? "تسكين جديد" : "New Check-In",
+        movementType: fromOtherHotel
+          ? ar
+            ? "وصول من فندق آخر"
+            : "Arrival From Another Hotel"
+          : ar
+            ? "تسكين جديد"
+            : "New Check-In",
         date: formatDate(a.checkInDate, "—"),
         rawDate: a.checkInDate,
         profileName: getProfileDisplayName(emp, ar) || `#${a.profileId}`,

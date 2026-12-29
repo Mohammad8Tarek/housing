@@ -14,6 +14,10 @@ import {
   FileText,
   FileDown,
 } from "lucide-react";
+import {
+  translateHostingStatus,
+  translateHostingType,
+} from "@workspace/report-rows/value-translators";
 import { ColumnChooser } from "@/components/ui/column-chooser";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import {
@@ -191,11 +195,11 @@ export default function GuestHosting() {
                         {ar ? "بروفايل التسكين" : "Hosting Profile"}
                       </p>
                       <p className="text-sm font-bold">
-                        {hosting.hostingType?.replace("_", " ") ?? "—"}
+                        {translateHostingType(hosting.hostingType, ar)}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {hosting.status} • {hosting.guestsCount}{" "}
-                        {ar ? "ضيف" : "guest(s)"}
+                        {translateHostingStatus(hosting.status, ar)} •{" "}
+                        {hosting.guestsCount} {ar ? "ضيف" : "guest(s)"}
                       </p>
                     </div>
                     <div>

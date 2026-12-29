@@ -390,7 +390,8 @@ router.get(
         if (status === "LOCKED") acc.locked += 1;
         if (status === "INACTIVE") acc.inactive += 1;
         if (u.job_title) acc.workflowUsers += 1;
-        if (u.job_title && u.has_signature) acc.signedWorkflowUsers += 1;
+        // Everyone with a saved signature, whether or not they hold a post.
+        if (u.has_signature) acc.signedWorkflowUsers += 1;
         if (permissions.length > 0) {
           acc.customPermissionUsers += 1;
           acc.customPermissionTotal += permissions.length;

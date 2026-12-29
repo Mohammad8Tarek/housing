@@ -10,8 +10,7 @@ import {
   Printer,
   CalendarPlus,
 } from "lucide-react";
-import { differenceInDays } from "date-fns";
-import { formatDate } from "@/lib/date-utils";
+import { calendarDaysBetween, formatDate } from "@/lib/date-utils";
 import { roomAssignmentPath } from "@/lib/room-assignment-link";
 import type {
   ProfileDetailState,
@@ -78,16 +77,13 @@ export function renderCurrentHousingCard(
             const floorNum = room
               ? floorMap[room.floorId]
               : (currentAssignment.floorNumber ?? null);
-            const daysStayed = differenceInDays(
+            const daysStayed =
+              calendarDaysBetween(currentAssignment.checkInDate, new Date()) ??
+              0;
+            const daysRemaining = calendarDaysBetween(
               new Date(),
-              new Date(currentAssignment.checkInDate),
+              currentAssignment.expectedCheckOutDate,
             );
-            const daysRemaining = currentAssignment.expectedCheckOutDate
-              ? differenceInDays(
-                  new Date(currentAssignment.expectedCheckOutDate),
-                  new Date(),
-                )
-              : null;
             return (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[

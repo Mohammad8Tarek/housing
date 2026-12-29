@@ -49,10 +49,7 @@ import {
   Languages,
   Loader2,
 } from "lucide-react";
-import {
-  transliterateToken,
-  splitCompoundName,
-} from "@/lib/bilingual-name-engine";
+import { transliterateToken } from "@/lib/bilingual-name-engine";
 import {
   translateDepartment,
   translateJobTitle,
@@ -86,6 +83,7 @@ import {
 } from "./profile-form-parts";
 import {
   formSnapshot,
+  fullNameFields,
   profilePhotoError,
   propertyDisplayName,
   scrollToFirstError,
@@ -208,61 +206,37 @@ export function EditProfileDialog({
       .filter(Boolean)
       .join(" "),
   );
+  // A name that is already saved, or that somebody types here, is never
+  // replaced by a transliteration of the other one.
+  const typedName = useRef({
+    ar: Boolean(fullArabicInput.trim()),
+    en: Boolean(fullEnglishInput.trim()),
+  });
   const [isManualDept, setIsManualDept] = useState(false);
   const [isManualJobTitle, setIsManualJobTitle] = useState(false);
 
   const handleFullArabicNameChange = (val: string) => {
     setFullArabicInput(val);
-    const parts = splitCompoundName(val, true);
-    const p1 = parts.first;
-    const p2 = parts.second;
-    const p3 = parts.third;
-    const p4 = parts.fourth;
-
-    const fnEn = p1 ? transliterateToken(p1, "en") : "";
-    const lnEn = p2 ? transliterateToken(p2, "en") : "";
-    const tnEn = p3 ? transliterateToken(p3, "en") : "";
-    const foEn = p4 ? transliterateToken(p4, "en") : "";
-
-    setForm((prev) => ({
-      ...prev,
-      firstNameAr: p1,
-      lastNameAr: p2,
-      thirdNameAr: p3,
-      fourthNameAr: p4,
-      firstName: fnEn,
-      lastName: lnEn,
-      thirdName: tnEn,
-      fourthName: foEn,
-    }));
-    setFullEnglishInput([fnEn, lnEn, tnEn, foEn].filter(Boolean).join(" "));
+    typedName.current.ar = Boolean(val.trim());
+    const { fields, otherFull } = fullNameFields(
+      val,
+      "ar",
+      typedName.current.en,
+    );
+    setForm((prev) => ({ ...prev, ...fields }));
+    if (otherFull !== null) setFullEnglishInput(otherFull);
   };
 
   const handleFullEnglishNameChange = (val: string) => {
     setFullEnglishInput(val);
-    const parts = splitCompoundName(val, false);
-    const p1 = parts.first;
-    const p2 = parts.second;
-    const p3 = parts.third;
-    const p4 = parts.fourth;
-
-    const fnAr = p1 ? transliterateToken(p1, "ar") : "";
-    const lnAr = p2 ? transliterateToken(p2, "ar") : "";
-    const tnAr = p3 ? transliterateToken(p3, "ar") : "";
-    const foAr = p4 ? transliterateToken(p4, "ar") : "";
-
-    setForm((prev) => ({
-      ...prev,
-      firstName: p1,
-      lastName: p2,
-      thirdName: p3,
-      fourthName: p4,
-      firstNameAr: fnAr,
-      lastNameAr: lnAr,
-      thirdNameAr: tnAr,
-      fourthNameAr: foAr,
-    }));
-    setFullArabicInput([fnAr, lnAr, tnAr, foAr].filter(Boolean).join(" "));
+    typedName.current.en = Boolean(val.trim());
+    const { fields, otherFull } = fullNameFields(
+      val,
+      "en",
+      typedName.current.ar,
+    );
+    setForm((prev) => ({ ...prev, ...fields }));
+    if (otherFull !== null) setFullArabicInput(otherFull);
   };
 
   const handleAutoTranslateNames = () => {
@@ -307,6 +281,8 @@ export function EditProfileDialog({
       thirdNameAr: tnAr || p.thirdNameAr,
       fourthNameAr: foAr || p.fourthNameAr,
     }));
+    setFullEnglishInput([fnEn, lnEn, tnEn, foEn].filter(Boolean).join(" "));
+    setFullArabicInput([fnAr, lnAr, tnAr, foAr].filter(Boolean).join(" "));
     toast.success(
       ar
         ? "تمت الترجمة والتعريب الصوتي للأسماء تلقائياً"
