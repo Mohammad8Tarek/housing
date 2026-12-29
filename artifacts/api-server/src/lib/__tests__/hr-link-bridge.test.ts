@@ -49,7 +49,10 @@ let directory: (rows: any[]) => any[];
 /** What the contracts tab answers. */
 let contracts: object;
 const contractRows = (...ends: unknown[]) => ({
-  Data: ends.map((ContractExpireDate) => ({ ContractExpireDate })),
+  Data: ends.map((ContractExpireDate) => ({
+    ContractExpireDate,
+    Amount: 987654,
+  })),
 });
 /** The profile page, for an employee. */
 let profilePage: (e: any) => string | null;
@@ -377,6 +380,16 @@ describe("the contract end", () => {
     const [end, text] = await read(old, contractRows());
     expect(end).toBe("2020-01-05");
     expect(text).toContain("it has passed");
+  });
+
+  it("never brings the amount along", async () => {
+    directory = (rows) =>
+      rows.map((row) => ({ ...row, ContractExpireDate: null }));
+    const c = client();
+    const [e] = await c.employees("50007");
+    expect(e.ContractExpireDate).toBe("2030-01-01");
+    expect(JSON.stringify(e)).not.toContain("987654");
+    expect(describeEmployee(e, c)).not.toContain("987654");
   });
 
   it("says why there is none, without showing what it found", async () => {
