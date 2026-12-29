@@ -12,7 +12,7 @@
       "destination": "wss://sunrise-api-production-098dcd85.up.railway.app/ws"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }
   ],
