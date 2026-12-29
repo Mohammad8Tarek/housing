@@ -66,7 +66,13 @@ import { FAILURE, post, type LinkStatus, type Text } from "./hr-link-shared";
 
 type Gender = "M" | "F";
 type RowKind =
-  "new" | "update" | "differs" | "same" | "check" | "duplicate" | "inactive";
+  | "new"
+  | "update"
+  | "differs"
+  | "same"
+  | "check"
+  | "duplicate"
+  | "inactive";
 
 interface ReviewRow {
   code: string;
