@@ -61,7 +61,11 @@ router.post(
         req.body.hireDate = new Date().toISOString().split("T")[0];
       if (req.body.contractEndDate === "") req.body.contractEndDate = null;
       // ID card / passport expiry: an empty field means "not recorded".
-      for (const k of ["idExpiryDate", "passportExpiryDate"]) {
+      for (const k of [
+        "idExpiryDate",
+        "passportExpiryDate",
+        "contractStartDate",
+      ]) {
         if (req.body[k] === "") req.body[k] = null;
       }
       // Open-ended contract (عقد مفتوح): normalize the flag and, when set,

@@ -15,6 +15,9 @@ const SKIP_PATTERNS = [
   // Without this, every successful auth POST was ALSO auto-logged here as a
   // generic "إضافة عنصر جديد في auth", so each login produced two rows.
   /^\/api\/auth(\/|$)/,
+  // The HR Link bridge's answers hold employee records; what is saved from
+  // them is logged by POST /hr-link/apply.
+  /^\/api\/hr-link\/bridge\//,
 ];
 
 // POST endpoints that only READ data (report queries, previews, look-ups,
@@ -38,6 +41,8 @@ export const READ_ONLY_POST_PATTERNS: RegExp[] = [
   new RegExp(`^/api/portal-chat/conversations/\\d+/typing${END}`),
   // Reads the card on the lock encoder; no database change (routes/smart-lock.ts).
   new RegExp(`^/api/encoder/read-card${END}`),
+  // Asks the HR system for employees; saving them (/hr-link/apply) stays logged.
+  new RegExp(`^/api/hr-link/read${END}`),
 ];
 
 /**
@@ -131,7 +136,7 @@ function inferModule(path: string): string {
   )
     return "smart_locks";
   if (p.includes("auth")) return "auth";
-  if (p.includes("hr-sync")) return "hr_sync";
+  if (p.includes("hr-sync") || p.includes("hr-link")) return "hr_sync";
   if (p.includes("inventory")) return "inventory";
   if (p.includes("whatsapp")) return "whatsapp";
   if (p.includes("activities")) return "activities";

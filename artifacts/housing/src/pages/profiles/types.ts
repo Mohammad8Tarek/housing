@@ -28,6 +28,10 @@ export type ProfileForm = {
   contractEndDate?: string;
   idExpiryDate?: string;
   passportExpiryDate?: string;
+  section?: string;
+  contractType?: string;
+  contractStartDate?: string;
+  maritalStatus?: string;
   openContract?: boolean;
   idDocuments?: { fileName: string; fileType: string; fileData: string }[];
 };
@@ -62,6 +66,10 @@ export const EMPTY_FORM: ProfileForm = {
   contractEndDate: "",
   idExpiryDate: "",
   passportExpiryDate: "",
+  section: "",
+  contractType: "",
+  contractStartDate: "",
+  maritalStatus: "",
   openContract: false,
   idDocuments: [],
 };
@@ -95,6 +103,10 @@ export type EditEmpForm = {
   contractEndDate?: string;
   idExpiryDate?: string;
   passportExpiryDate?: string;
+  section?: string;
+  contractType?: string;
+  contractStartDate?: string;
+  maritalStatus?: string;
   openContract?: boolean;
   idDocuments?: {
     id?: number;

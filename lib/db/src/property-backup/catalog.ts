@@ -25,6 +25,8 @@ export const EXCLUDED_TABLES: ReadonlySet<string> = new Set([
   "ws_sessions",
   "session",
   "whatsapp_outbox_queue",
+  // Answers from the HR system waiting to be reviewed (deleted after a day).
+  "hr_link_requests",
 ]);
 
 /**

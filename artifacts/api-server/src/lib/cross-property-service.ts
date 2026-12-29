@@ -132,6 +132,11 @@ export async function syncProfileAcrossProperties(options: SyncProfileOptions) {
           idImage: sourceProfile.idImage || existing.idImage,
           emergencyContact:
             sourceProfile.emergencyContact || existing.emergencyContact,
+          section: sourceProfile.section || existing.section,
+          contractType: sourceProfile.contractType || existing.contractType,
+          contractStartDate:
+            sourceProfile.contractStartDate || existing.contractStartDate,
+          maritalStatus: sourceProfile.maritalStatus || existing.maritalStatus,
           ...documentDatesForMove(sourceProfile, existing),
         })
         .where(eq(profilesTable.id, existing.id))
@@ -177,6 +182,10 @@ export async function syncProfileAcrossProperties(options: SyncProfileOptions) {
         email: sourceProfile.email || "",
         emergencyContact: sourceProfile.emergencyContact || "",
         dateOfBirth: sourceProfile.dateOfBirth || "",
+        section: sourceProfile.section,
+        contractType: sourceProfile.contractType,
+        contractStartDate: sourceProfile.contractStartDate,
+        maritalStatus: sourceProfile.maritalStatus,
         ...documentDatesForMove(sourceProfile),
       })
       .returning();

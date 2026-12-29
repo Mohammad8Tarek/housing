@@ -12,6 +12,8 @@ export const SENSITIVE_PROFILE_FIELDS = [
   "id_image",
   "photoUrl",
   "photo_url",
+  "maritalStatus",
+  "marital_status",
 ] as const;
 
 export const MASKED_VALUE = "***";

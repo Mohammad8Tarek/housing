@@ -1,0 +1,65 @@
+// Shared by the HR Employees tab's parts (HrLinkSection, HrLinkSources).
+import { customFetch } from "@workspace/api-client-react";
+
+export type Text = { ar: string; en: string };
+
+/** An HR account as the server shows it: never with its password. */
+export interface HrSource {
+  id: number;
+  label: string;
+  isActive: boolean;
+  url: string;
+  username: string;
+  branch: string;
+  hasPassword: boolean;
+}
+export interface LinkStatus {
+  sources: HrSource[];
+  linked: boolean;
+  online: boolean;
+  keyHint: string | null;
+  lastSeenAt: string | null;
+}
+
+/** Why the link program could not do what it was asked. */
+export const FAILURE: Record<string, Text> = {
+  TIMEOUT: {
+    ar: "برنامج الربط ما ردش في الوقت. اتأكد إنه شغال وجرّب تاني.",
+    en: "The link program did not answer in time. Check that it is running and try again.",
+  },
+  HR_UNREACHABLE: {
+    ar: "جهاز الربط مش قادر يفتح سيستم الـ HR. اتأكد إن الموقع بيفتح عليه.",
+    en: "The link computer cannot open the HR system. Check that the site opens there.",
+  },
+  HR_LOGIN_FAILED: {
+    ar: "سيستم الـ HR رفض الحساب. راجع اليوزر والباسورد والفرع في المصدر، واختبره.",
+    en: "The HR system refused the account. Check the user, password and branch of the source, then test it.",
+  },
+  HR_LOGIN_PAGE: {
+    ar: "صفحة دخول سيستم الـ HR شكلها مختلف عن اللي البرنامج يعرفه.",
+    en: "The HR sign-in page is not one the link program knows.",
+  },
+  HR_BRANCH: {
+    ar: "الفرع ناقص أو مش موجود في الـ HR.",
+    en: "The branch is missing, or HR does not have it.",
+  },
+  HR_PASSWORD: {
+    ar: "الباسورد المحفوظ ما بقاش يتقرا. اكتبه تاني في المصدر.",
+    en: "The saved password can no longer be read. Type it again in the source.",
+  },
+  HR_INCOMPLETE: {
+    ar: "سيستم الـ HR بعت جزء من الموظفين بس، فما عرضناش حاجة. جرّب تاني.",
+    en: "The HR system sent only part of the employees, so nothing is shown. Try again.",
+  },
+  HR_UNEXPECTED: {
+    ar: "سيستم الـ HR رد بشكل مش متوقع. ممكن يكون اتحدّث أو الحساب مالوش صلاحية على صفحة الموظفين.",
+    en: "The HR system gave an unexpected answer. It may have been updated, or the account may not open the employees page.",
+  },
+};
+
+export const post = <T>(url: string, body: object) =>
+  customFetch<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });

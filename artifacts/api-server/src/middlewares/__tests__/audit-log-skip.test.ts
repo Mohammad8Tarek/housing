@@ -18,6 +18,8 @@ describe("shouldSkipAuditLog", () => {
       "/api/gate/verify",
       "/api/portal-chat/conversations/12/typing",
       "/api/encoder/read-card",
+      "/api/hr-link/read",
+      "/api/hr-link/bridge/result",
     ]) {
       expect(shouldSkipAuditLog("POST", url), url).toBe(true);
     }
@@ -29,6 +31,8 @@ describe("shouldSkipAuditLog", () => {
       "/api/reports/custom/query-saved",
       "/api/whatsapp/broadcast/send",
       "/api/gate/log",
+      "/api/hr-link/apply",
+      "/api/hr-link/key",
       "/api/portal-chat/conversations/12/messages",
       "/api/jobs/export",
       "/api/reservations",

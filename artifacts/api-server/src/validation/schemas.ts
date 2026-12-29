@@ -850,6 +850,87 @@ export const EsignRangeSyncBody = body({
   sourceId: o(bSourceId),
 });
 export const EsignRefreshBody = body({ sourceId: o(bSourceId) });
+// HR Link: the HR web system through the on-site bridge (routes/hr-link*.ts)
+const employeeCode = z.string().trim().min(1).max(30);
+const bGender = z.enum(["M", "F"]);
+export const HrLinkKeyBody = z.object({ propertyId: zId });
+const hrAccount = {
+  // Only the site: the bridge adds the pages it opens.
+  url: z
+    .string()
+    .trim()
+    .max(300)
+    .refine(
+      (v) => {
+        try {
+          const u = new URL(v);
+          return /^https?:$/.test(u.protocol) && !u.username && !u.password;
+        } catch {
+          return false;
+        }
+      },
+      {
+        message:
+          "عنوان السيستم لازم يبدأ بـ http:// أو https:// / The address must start with http:// or https://",
+      },
+    )
+    .transform((v) => new URL(v).origin),
+  username: z.string().trim().min(1).max(200),
+  /** Left out when the saved one stays. */
+  password: z.string().max(500).optional(),
+  branch: z.string().trim().max(200).default(""),
+};
+export const HrLinkSourceBody = z.object({
+  propertyId: zId,
+  label: z.string().trim().min(1).max(100),
+  isActive: z.boolean(),
+  ...hrAccount,
+});
+export const HrLinkReadBody = z.discriminatedUnion("kind", [
+  z.object({
+    propertyId: zId,
+    kind: z.literal("ONE"),
+    sourceId: zId,
+    employeeCode,
+  }),
+  z.object({ propertyId: zId, kind: z.literal("ALL"), sourceId: zId }),
+  // A test may be of an account that is not saved yet.
+  z.object({
+    propertyId: zId,
+    kind: z.literal("TEST"),
+    sourceId: zId.optional(),
+    ...hrAccount,
+  }),
+]);
+export const HrLinkReviewQuery = paginationQuery(100, 20)
+  .extend({
+    propertyId: zId,
+    show: z
+      .enum([
+        "new",
+        "update",
+        "differs",
+        "same",
+        "check",
+        "duplicate",
+        "inactive",
+      ])
+      .optional()
+      .catch(undefined),
+    search: z.string().trim().max(200).optional(),
+  })
+  .passthrough();
+export const HrLinkApplyBody = z.object({
+  propertyId: zId,
+  requestId: zId,
+  codes: z.array(employeeCode).max(10000).optional(),
+  addNew: z.boolean(),
+  updateExisting: z.boolean(),
+  confirmedCodes: z.array(employeeCode).max(10000).default([]),
+  takeHrCodes: z.array(employeeCode).max(10000).default([]),
+  genders: z.record(z.string().max(30), bGender).default({}),
+  defaultGender: bGender.optional(),
+});
 // maintenance
 export const PropertyIdOnlyBody = body({ propertyId: o(bId) });
 export const SubTicketBody = body({
