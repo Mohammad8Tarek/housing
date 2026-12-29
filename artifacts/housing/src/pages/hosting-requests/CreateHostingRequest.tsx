@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLanguage } from "@/context/LanguageContext";
 import { formatDate } from "@/lib/date-utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,6 +30,7 @@ import {
   CalendarCheck,
 } from "lucide-react";
 import { useProperty } from "@/context/PropertyContext";
+import { refreshHostingQueries, warnNoSigner } from "./hosting-request-helpers";
 import { useAuth } from "@/context/AuthContext";
 import {
   Table,
@@ -113,6 +114,11 @@ export default function CreateHostingRequest() {
   const ar = language === "ar";
   const [, setLocation] = useLocation();
   const { properties, activePropertyId } = useProperty();
+  const queryClient = useQueryClient();
+  const hotelQuery =
+    typeof activePropertyId === "number"
+      ? `?propertyId=${activePropertyId}`
+      : "";
   const { user } = useAuth();
 
   const [form, setForm] = useState({
@@ -248,7 +254,7 @@ export default function CreateHostingRequest() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetch("/api/hosting-requests", {
+      const res = await fetch(`/api/hosting-requests${hotelQuery}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -270,9 +276,11 @@ export default function CreateHostingRequest() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed to create");
-      return data.data;
+      return data;
     },
-    onSuccess: (created) => {
+    onSuccess: ({ data: created, waitingWithNoSigner }) => {
+      warnNoSigner(waitingWithNoSigner, ar);
+      refreshHostingQueries(queryClient);
       toast.success(
         ar
           ? `تم إنشاء الطلب ${created.requestNumber || created.request_number}`
@@ -295,7 +303,7 @@ export default function CreateHostingRequest() {
     queryFn: async () => {
       if (!profile?.profileId) return [];
       const res = await fetch(
-        `/api/hosting-requests/history/${encodeURIComponent(String(profile.profileId))}`,
+        `/api/hosting-requests/history/${encodeURIComponent(String(profile.profileId))}${hotelQuery}`,
       );
       if (!res.ok) return [];
       const data = await res.json();

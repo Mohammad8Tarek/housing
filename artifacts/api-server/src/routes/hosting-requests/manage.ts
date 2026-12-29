@@ -2,6 +2,7 @@ import { Router } from "express";
 import { pool } from "@workspace/db";
 import { logActivity } from "../../lib/activity-logger.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
+import { refreshRequests } from "../../lib/hosting-signers.js";
 import { requirePermission } from "../../middlewares/permissions.js";
 import {
   CreateFamilyVisitBody,
@@ -133,6 +134,7 @@ router.put(
           module: "accommodation",
           action: "updated",
         });
+        refreshRequests(current.property_id);
 
         res.json({ success: true, message: "Request updated successfully" });
       } catch (txErr: unknown) {
@@ -170,12 +172,12 @@ router.delete(
         let checkRes;
         if (user.isSystemAdmin) {
           checkRes = await client.query(
-            "SELECT id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
+            "SELECT id, property_id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
             [requestId],
           );
         } else {
           checkRes = await client.query(
-            "SELECT id FROM public.hosting_requests WHERE id = $1 AND property_id = ANY($2::int[]) FOR UPDATE",
+            "SELECT id, property_id FROM public.hosting_requests WHERE id = $1 AND property_id = ANY($2::int[]) FOR UPDATE",
             [requestId, user.propertyIds],
           );
         }
@@ -218,6 +220,7 @@ router.delete(
           module: "accommodation",
           action: "deleted",
         });
+        refreshRequests(checkRes.rows[0].property_id);
 
         res.json({ success: true, message: "Request deleted successfully" });
       } catch (txErr: unknown) {

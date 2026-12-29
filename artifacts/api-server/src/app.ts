@@ -337,8 +337,8 @@ function detectRouteModule(path: string): WsModule | null {
   if (path.startsWith("/profiles")) return "profiles";
   if (path.startsWith("/maintenance")) return "maintenance";
   if (path.startsWith("/housekeeping")) return "housekeeping";
-  if (path.startsWith("/hostings") || path.startsWith("/hosting-requests"))
-    return "hosting-requests";
+  if (path.startsWith("/hostings")) return "accommodation";
+  if (path.startsWith("/hosting-requests")) return "hosting-requests";
   if (path.startsWith("/room-inventory")) return "housing";
   if (path.startsWith("/workers")) return "workers";
   if (path.startsWith("/evaluations")) return "evaluations";

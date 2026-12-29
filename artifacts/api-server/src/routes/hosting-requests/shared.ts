@@ -4,6 +4,9 @@ import { logger } from "../../lib/logger.js";
 import { safeSchemaName } from "../../lib/pg-ident.js";
 import { z } from "zod/v4";
 import { parseDay } from "../../validation/field-rules.js";
+import { getTenantId } from "../../lib/request-utils.js";
+import { approvalRoleKey, postKeys } from "../../lib/hosting-signers.js";
+import { guestHostingPropertyId } from "./guest-hosting.js";
 
 export const APPROVAL_ROLES = [
   "housing_manager",
@@ -160,95 +163,18 @@ export function su(req: any) {
   const a = req.authUser as any;
   return {
     userId: s.userId,
-    propertyId: s.propertyId,
+    // The hotel on screen when the client names it (requirePermission has
+    // checked the user may use it), else the one the session was opened on.
+    propertyId: getTenantId(req) || s.propertyId,
     propertyIds: a?.propertyIds ?? (s.propertyId ? [s.propertyId] : []),
     username: s.username,
     userRole: Array.isArray(s.userRole) ? s.userRole[0] : s.userRole || "",
-    roles: s.userRole
-      ? Array.isArray(s.userRole)
-        ? s.userRole
-        : [s.userRole]
-      : [],
-    jobTitle: s.jobTitle || "",
+    // Every role and the current job title; the session only has the first
+    // role, and the title as it was at login.
+    roles: (a?.roles ?? [s.userRole].flat().filter(Boolean)) as string[],
+    jobTitle: a?.jobTitle ?? s.jobTitle ?? "",
     isSystemAdmin: !!s.isSystemAdmin,
   };
-}
-
-export async function ensureProfileInTargetSchema(
-  client: any,
-  sourcePropertyId: number,
-  targetPropertyId: number,
-  clockNumber: string,
-) {
-  if (!clockNumber) return null;
-
-  const propRes = await client.query(
-    "SELECT id, schema_name FROM public.properties WHERE id IN ($1, $2)",
-    [sourcePropertyId, targetPropertyId],
-  );
-  let sourceSchema = `prop_${sourcePropertyId}`;
-  let targetSchema = `prop_${targetPropertyId}`;
-  for (const p of propRes.rows) {
-    if (p.id === sourcePropertyId && p.schema_name)
-      sourceSchema = p.schema_name;
-    if (p.id === targetPropertyId && p.schema_name)
-      targetSchema = p.schema_name;
-  }
-
-  if (
-    !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(sourceSchema) ||
-    !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(targetSchema)
-  ) {
-    return null;
-  }
-
-  // 1. Check target
-  const targetCheck = await client.query(
-    `SELECT id FROM "${targetSchema}".profiles WHERE profile_id = $1 LIMIT 1`,
-    [clockNumber],
-  );
-  if (targetCheck.rows.length > 0)
-    return { profileId: targetCheck.rows[0].id, targetSchema };
-
-  // 2. Try source if different
-  if (sourceSchema !== targetSchema) {
-    const sourceCheck = await client.query(
-      `SELECT * FROM "${sourceSchema}".profiles WHERE profile_id = $1 LIMIT 1`,
-      [clockNumber],
-    );
-    if (sourceCheck.rows.length > 0) {
-      const emp = sourceCheck.rows[0];
-      const insertRes = await client.query(
-        `
-        INSERT INTO "${targetSchema}".profiles 
-        (profile_id, first_name, last_name, national_id, nationality, address, job_title, level, phone, department, status, hire_date, gender, id_image, photo_url, email)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-        RETURNING id
-      `,
-        [
-          emp.profile_id,
-          emp.first_name,
-          emp.last_name,
-          emp.national_id,
-          emp.nationality,
-          emp.address,
-          emp.job_title,
-          emp.level,
-          emp.phone,
-          emp.department,
-          emp.status,
-          emp.hire_date,
-          emp.gender,
-          emp.id_image,
-          emp.photo_url,
-          emp.email,
-        ],
-      );
-      return { profileId: insertRes.rows[0].id, targetSchema };
-    }
-  }
-
-  return null;
 }
 
 export async function resolveRequestId(
@@ -264,14 +190,6 @@ export async function resolveRequestId(
     return lookupRes.rows[0].id;
   }
   return requestId;
-}
-
-export function approvalRoleKey(value: unknown): string {
-  return String(value ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
 }
 
 export function canAccessProperty(
@@ -312,17 +230,7 @@ export function userMatchesApprovalRole(
   requiredRole: string,
 ): boolean {
   const required = approvalRoleKey(requiredRole);
-  if (!required) return false;
-
-  // Check by job title first (normalized comparison)
-  if (approvalRoleKey(user.jobTitle) === required) return true;
-
-  // Also check by user roles array
-  for (const role of user.roles) {
-    if (approvalRoleKey(role) === required) return true;
-  }
-
-  return false;
+  return !!required && postKeys(user.jobTitle, user.roles).has(required);
 }
 
 export async function hasAlreadyActedOnRequest(
@@ -441,17 +349,22 @@ export async function getRequestWithSteps(
     propertyName: row.property_name,
     approvalSteps: row.approval_steps || [],
     guestHostingId: row.guest_hosting_id,
+    guestHostingStatus: row.guest_hosting_status ?? null,
+    // The hotel whose Guest Hosting page lists it.
+    guestHostingPropertyId: await guestHostingPropertyId(row),
     attachmentData: row.attachment_data,
   };
 
   if (request.assignedRoomId) {
     try {
+      // The room is in the hotel being visited.
+      const roomPropertyId = row.visit_hotel_id || row.property_id;
       const propRes = await pool.query(
         "SELECT schema_name FROM public.properties WHERE id = $1",
-        [row.property_id],
+        [roomPropertyId],
       );
       const schemaName = safeSchemaName(
-        propRes.rows[0]?.schema_name || `prop_${row.property_id}`,
+        propRes.rows[0]?.schema_name || `prop_${roomPropertyId}`,
       );
       const roomRes = await pool.query(
         `SELECT room_number FROM "${schemaName}".rooms WHERE id = $1`,

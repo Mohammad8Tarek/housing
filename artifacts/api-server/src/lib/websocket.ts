@@ -4,7 +4,7 @@
  * Features:
  * 1. SYNC_DATA global broadcast → triggers full re-fetch on clients
  * 2. data_updated targeted broadcast → module-specific invalidation
- * 3. No duplicate connections — one socket per userId+propertyId
+ * 3. A user may have several tabs open: every one of them gets the updates
  * 4. Clean disconnect: removes from map on close/error
  * 5. Heartbeat ping/pong every 30s to detect dead connections
  * 6. Auth validation on connect (rejects missing params)
@@ -79,41 +79,43 @@ interface Client {
 }
 
 // ─── Client Registry ────────────────────────────────────────────────────────
-// Key: `${userId}:${propertyId}` — enforces one connection per user+property.
-// If the same user opens a new tab, the old connection is closed first.
-const clients = new Map<string, Client>();
-// Secondary index: propertyId -> Set of Clients for O(1) instant property broadcasts
+// Every open socket. A second tab must not push out the first: both would
+// reconnect and push each other out for ever, each missing the updates sent
+// while it was away.
+const clients = new Set<Client>();
+// Indexes: `${userId}:${propertyId}` and propertyId -> their open sockets.
+const clientsByKey = new Map<string, Set<Client>>();
 const clientsByProperty = new Map<number, Set<Client>>();
+/** Sockets one user may hold per property before new ones are refused. */
+const MAX_SOCKETS_PER_USER = 20;
 
-function registerClient(key: string, client: Client): void {
-  const existing = clients.get(key);
-  if (existing && existing.ws !== client.ws) {
-    try {
-      existing.ws.close(1000, "Replaced by new connection from same user.");
-    } catch {}
-    unregisterClient(key, existing);
-  }
-  clients.set(key, client);
-  let propSet = clientsByProperty.get(client.propertyId);
-  if (!propSet) {
-    propSet = new Set();
-    clientsByProperty.set(client.propertyId, propSet);
-  }
-  propSet.add(client);
+function addTo<K>(index: Map<K, Set<Client>>, key: K, client: Client): void {
+  const set = index.get(key) ?? new Set<Client>();
+  set.add(client);
+  index.set(key, set);
 }
 
-function unregisterClient(key: string, client: Client): void {
-  const current = clients.get(key);
-  if (current?.ws === client.ws) {
-    clients.delete(key);
-  }
-  const propSet = clientsByProperty.get(client.propertyId);
-  if (propSet) {
-    propSet.delete(client);
-    if (propSet.size === 0) {
-      clientsByProperty.delete(client.propertyId);
-    }
-  }
+function removeFrom<K>(
+  index: Map<K, Set<Client>>,
+  key: K,
+  client: Client,
+): void {
+  const set = index.get(key);
+  if (!set) return;
+  set.delete(client);
+  if (set.size === 0) index.delete(key);
+}
+
+function registerClient(client: Client): void {
+  clients.add(client);
+  addTo(clientsByKey, makeKey(client.userId, client.propertyId), client);
+  addTo(clientsByProperty, client.propertyId, client);
+}
+
+function unregisterClient(client: Client): void {
+  clients.delete(client);
+  removeFrom(clientsByKey, makeKey(client.userId, client.propertyId), client);
+  removeFrom(clientsByProperty, client.propertyId, client);
 }
 
 // ─── Real-Time Presence Registry ──────────────────────────────────────────
@@ -123,7 +125,7 @@ export function getOnlineEmployeeIds(propertyId?: number): number[] {
   const result: number[] = [];
   const targetClients = propertyId
     ? clientsByProperty.get(propertyId)
-    : clients.values();
+    : clients;
   if (!targetClients) return result;
   for (const client of targetClients) {
     if (typeof client.userId === "string" && client.userId.startsWith("emp_")) {
@@ -142,10 +144,11 @@ export function isEmployeeOnline(
 ): boolean {
   if (propertyId) {
     const key = makeKey(`emp_${profileDbId}`, propertyId);
-    const client = clients.get(key);
-    return Boolean(client && client.ws.readyState === WebSocket.OPEN);
+    return [...(clientsByKey.get(key) ?? [])].some(
+      (client) => client.ws.readyState === WebSocket.OPEN,
+    );
   }
-  for (const client of clients.values()) {
+  for (const client of clients) {
     if (
       client.userId === `emp_${profileDbId}` &&
       client.ws.readyState === WebSocket.OPEN
@@ -529,6 +532,10 @@ export function initWebSocket(server: Server): WebSocketServer {
     const { userId, username } = auth;
 
     const key = makeKey(userId, propertyId);
+    if ((clientsByKey.get(key)?.size ?? 0) >= MAX_SOCKETS_PER_USER) {
+      ws.close(1013, "Too many open tabs. Try again later.");
+      return;
+    }
 
     const client: Client = {
       ws,
@@ -538,7 +545,7 @@ export function initWebSocket(server: Server): WebSocketServer {
       connectedAt: Date.now(),
       isAlive: true,
     };
-    registerClient(key, client);
+    registerClient(client);
 
     // Broadcast online presence for portal employees
     if (typeof userId === "string" && userId.startsWith("emp_")) {
@@ -601,7 +608,7 @@ export function initWebSocket(server: Server): WebSocketServer {
 
     // Clean disconnect
     ws.on("close", () => {
-      unregisterClient(key, client);
+      unregisterClient(client);
       handleClientDisconnect(userId, propertyId);
       logger.info(
         { userId, propertyId, total: clients.size },
@@ -614,7 +621,7 @@ export function initWebSocket(server: Server): WebSocketServer {
         { err: err.message, userId, propertyId },
         "[WS] Client error",
       );
-      unregisterClient(key, client);
+      unregisterClient(client);
       handleClientDisconnect(userId, propertyId);
       try {
         ws.close();
@@ -624,13 +631,13 @@ export function initWebSocket(server: Server): WebSocketServer {
 
   // ─── Fast Heartbeat: detect and terminate zombie/dead connections every 25s ──
   setInterval(() => {
-    for (const [key, client] of clients.entries()) {
+    for (const client of [...clients]) {
       if (!client.isAlive) {
         // Zombie socket detected (lost connection silently, e.g. mobile sleep)
         try {
           client.ws.terminate();
         } catch {}
-        unregisterClient(key, client);
+        unregisterClient(client);
         handleClientDisconnect(client.userId, client.propertyId);
         continue;
       }
@@ -638,7 +645,7 @@ export function initWebSocket(server: Server): WebSocketServer {
         client.isAlive = false;
         client.ws.ping();
       } else {
-        unregisterClient(key, client);
+        unregisterClient(client);
         handleClientDisconnect(client.userId, client.propertyId);
       }
     }
@@ -750,8 +757,38 @@ export function sendToUsers(
     const key = makeKey(userId, propertyId);
     if (seen.has(key)) continue;
     seen.add(key);
-    const client = clients.get(key);
-    if (client && fastSend(client.ws, serialized)) sent++;
+    for (const client of clientsByKey.get(key) ?? [])
+      if (fastSend(client.ws, serialized)) sent++;
+  }
+  return sent;
+}
+
+/**
+ * notifyUsers — sends an event to every open screen of the given staff users,
+ * whichever hotel each screen is showing. For a personal notice: a manager of
+ * three hotels must hear about a request of one while looking at another.
+ */
+export function notifyUsers(
+  userIds: Iterable<number>,
+  event: {
+    type?: WsPayload["type"];
+    module: WsModule;
+    action: WsAction;
+    data?: Record<string, unknown>;
+  },
+): number {
+  const ids = new Set<number | string>(userIds);
+  let sent = 0;
+  for (const client of clients) {
+    if (!ids.has(client.userId)) continue;
+    const payload: WsPayload = {
+      type: event.type ?? "data_updated",
+      module: event.module,
+      action: event.action,
+      data: { ...event.data, targetUserId: client.userId },
+      timestamp: new Date().toISOString(),
+    };
+    if (fastSend(client.ws, JSON.stringify(payload))) sent++;
   }
   return sent;
 }
@@ -785,7 +822,7 @@ export function broadcastSyncEverywhere(): void {
   const serialized = JSON.stringify(payload);
 
   let sent = 0;
-  for (const client of clients.values()) {
+  for (const client of clients) {
     if (fastSend(client.ws, serialized)) sent++;
   }
   logger.info({ recipients: sent }, "[WS] Global SYNC_DATA broadcast");
@@ -804,7 +841,7 @@ export function broadcastDataUpdatedAll(
   const serialized = JSON.stringify(payload);
 
   let sent = 0;
-  for (const client of clients.values()) {
+  for (const client of clients) {
     if (fastSend(client.ws, serialized)) sent++;
   }
   logger.info(
@@ -822,11 +859,12 @@ export function closeWebSocket(): void {
     "[WS] Closing all connections for shutdown...",
   );
 
-  for (const [key, client] of clients.entries()) {
+  for (const client of clients) {
     if (client.ws.readyState === WebSocket.OPEN) {
       client.ws.close(1001, "Server is shutting down.");
     }
-    clients.delete(key);
   }
+  clients.clear();
+  clientsByKey.clear();
   clientsByProperty.clear();
 }

@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { refreshHostingQueries } from "./hosting-request-helpers";
 import { changed, dateOrderError, intRangeError } from "@/lib/field-rules";
 import { useLocation, useParams } from "wouter";
 import { FormSkeleton } from "@/components/ui/page-states";
@@ -218,8 +219,7 @@ export default function EditHostingRequest() {
     onSuccess: () => {
       // The PUT answers without the request, so name it from what we loaded.
       const ref = saved?.requestNumber || requestId;
-      queryClient.invalidateQueries({ queryKey: ["/api/hosting-requests"] });
-      queryClient.invalidateQueries({ queryKey: ["hosting-requests"] });
+      refreshHostingQueries(queryClient);
       toast.success(ar ? `تم تحديث الطلب ${ref}` : `Request ${ref} updated`);
       setLocation(`/hosting-requests/${ref}`);
     },

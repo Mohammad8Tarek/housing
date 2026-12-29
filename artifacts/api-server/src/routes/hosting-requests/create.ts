@@ -1,13 +1,11 @@
 import { Router } from "express";
 import { pool, withTenant, settingsTable } from "@workspace/db";
 import { logActivity } from "../../lib/activity-logger.js";
-import { broadcastToProperty } from "../../lib/websocket.js";
 import { requirePermission } from "../../middlewares/permissions.js";
 import {
   getPropertySignaturePolicy,
   CreateFamilyVisitBody,
   su,
-  ensureProfileInTargetSchema,
   resolveRequestId,
   canAccessProperty,
   inaccessibleHotelIds,
@@ -19,6 +17,12 @@ import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
 import { sendWhatsAppMessageSafe } from "../../lib/whatsapp/send.js";
+import {
+  notify,
+  pendingStep,
+  refreshRequests,
+} from "../../lib/hosting-signers.js";
+import { createGuestHosting } from "./guest-hosting.js";
 
 const router: Router = Router();
 
@@ -62,12 +66,13 @@ router.post(
       const requester = userRes.rows[0];
 
       // Look up profile in tenant schema to get real name, clock number, dept & position
-      const requestedClock = body.clockNumber || requester.username;
+      const requestedClock = body.clockNumber?.trim() || requester.username;
       let profileName = requestedClock;
       let clockNumber = requestedClock;
       // Always start from requester's dept/position, override with profile data if found
       let profileDepartment = requester.department ?? "";
       let profilePosition = requester.job_title ?? "";
+      let hostMissing = false;
       try {
         const propRes = await pool.query(
           "SELECT schema_name FROM public.properties WHERE id = $1",
@@ -80,6 +85,7 @@ router.post(
               `SELECT first_name, last_name, profile_id, department, job_title FROM "${schemaName}".profiles WHERE profile_id = $1 LIMIT 1`,
               [requestedClock],
             );
+            hostMissing = empRes.rows.length === 0;
             if (empRes.rows.length > 0) {
               const emp = empRes.rows[0];
               profileName = `${emp.first_name} ${emp.last_name}`;
@@ -92,6 +98,16 @@ router.post(
         }
       } catch {
         // If lookup fails, fall back to requester's info
+      }
+      // Without a profile the approved request could never be housed, so say
+      // so now instead of after every signature.
+      if (hostMissing) {
+        res.status(400).json({
+          success: false,
+          code: "HOST_NOT_FOUND",
+          message: `الموظف رقم ${requestedClock} غير موجود في الملفات الشخصية لهذا الفندق / Employee ${requestedClock} is not in this hotel's profiles`,
+        });
+        return;
       }
 
       // ── Duplicate Detection ────────────────────────────────────────────────
@@ -328,48 +344,47 @@ router.post(
         details: `Created request ${requestNumber}`,
       });
 
-      // Notify the first-step approver
-      const firstStepItem = signaturePolicy[0];
-      const firstRole = firstStepItem?.roleRequired || "housing_manager";
-      const firstRoleLabel = firstStepItem?.labelAr || firstRole;
-      const firstRoleUsers = await pool.query(
-        `SELECT id, username, phone FROM public.users WHERE property_id = $1 AND (roles @> ARRAY[$2]::text[] OR LOWER(REPLACE(job_title, ' ', '_')) = $2)`,
-        [user.propertyId, firstRole],
-      );
-      for (const row of firstRoleUsers.rows) {
-        broadcastToProperty(user.propertyId, {
-          type: "notification",
-          module: "notifications",
-          action: "created",
-          data: {
+      // Tell whoever signs first.
+      const step = await pendingStep(requestId);
+      if (step) {
+        notify(
+          step.signers.map((u) => u.id),
+          requestId,
+          {
             title: "New family visit request",
-            message: `Request ${requestNumber} is waiting for your approval as ${firstStepItem?.labelEn || firstRole}.`,
+            message: `Request ${requestNumber} is waiting for your approval as ${step.labelEn}.`,
             titleAr: "طلب زيارة عائلية جديد",
-            messageAr: `الطلب ${requestNumber} ينتظر موافقتك كـ ${firstRoleLabel}.`,
-            entityId: requestId,
-            targetUserId: row.id,
+            messageAr: `الطلب ${requestNumber} ينتظر موافقتك كـ ${step.labelAr}.`,
           },
-        });
-
-        // Best-effort WhatsApp ping to the first approver (safe no-op when the
-        // provider is off / number is missing / opted out).
-        if (row.phone) {
+        );
+        for (const signer of step.signers) {
+          // Best-effort WhatsApp ping (safe no-op when the provider is off /
+          // number is missing / opted out).
+          if (!signer.phone) continue;
           void sendWhatsAppMessageSafe(
             user.propertyId,
-            String(row.phone),
-            `طلب زيارة عائلية جديد ${requestNumber} ينتظر موافقتك كـ ${firstRoleLabel}.\nNew family visit request ${requestNumber} awaits your approval as ${firstStepItem?.labelEn || firstRole}.`,
+            String(signer.phone),
+            `طلب زيارة عائلية جديد ${requestNumber} ينتظر موافقتك كـ ${step.labelAr}.\nNew family visit request ${requestNumber} awaits your approval as ${step.labelEn}.`,
             "HOSTING_APPROVAL",
-            row.username,
+            signer.username,
           ).catch(() => {});
         }
       }
+      refreshRequests(user.propertyId);
 
       const created = await getRequestWithSteps(
         requestId,
         user.propertyIds,
         user.isSystemAdmin,
       );
-      res.status(201).json({ success: true, data: created });
+      res.status(201).json({
+        success: true,
+        data: created,
+        waitingWithNoSigner:
+          step && step.signers.length === 0
+            ? { labelAr: step.labelAr, labelEn: step.labelEn }
+            : null,
+      });
     } catch (err: unknown) {
       logger.error({ err }, "ROUTE ERROR");
       const message = err instanceof Error ? err.message : String(err);
@@ -392,142 +407,74 @@ router.post(
         return;
       }
 
-      if (!user.propertyId) {
-        res
-          .status(400)
-          .json({ success: false, message: "No property selected" });
+      const owner = await pool.query(
+        "SELECT property_id, profile_name FROM public.hosting_requests WHERE id = $1",
+        [requestId],
+      );
+      if (
+        owner.rows.length === 0 ||
+        !canAccessProperty(
+          owner.rows[0].property_id,
+          user.propertyIds,
+          user.isSystemAdmin,
+        )
+      ) {
+        res.status(404).json({ success: false, message: "Request not found" });
         return;
       }
 
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-
-        // 1. Lock family visit request row (with property scoping)
-        const lockRes = await client.query(
-          `SELECT id, status, guest_hosting_id, profile_name, clock_number,
-                family_members_count, from_date, to_date, remarks, property_id, assigned_room_id
-         FROM public.hosting_requests
-         WHERE id = $1 AND property_id = ANY($2::int[]) FOR UPDATE`,
-          [requestId, user.propertyIds],
-        );
-        if (lockRes.rows.length === 0) {
-          await client.query("ROLLBACK");
+      const result = await createGuestHosting(
+        requestId,
+        user.username || String(user.userId),
+      );
+      switch (result.status) {
+        case "not_found":
           res
             .status(404)
             .json({ success: false, message: "Request not found" });
           return;
-        }
-        if (
-          !canAccessProperty(
-            lockRes.rows[0].property_id,
-            user.propertyIds,
-            user.isSystemAdmin,
-          )
-        ) {
-          await client.query("ROLLBACK");
-          res
-            .status(403)
-            .json({ success: false, message: "Cross-tenant access denied" });
-          return;
-        }
-
-        const visit = lockRes.rows[0];
-
-        if (visit.status !== "approved") {
-          await client.query("ROLLBACK");
+        case "not_approved":
           res.status(400).json({
             success: false,
             message:
               "يجب الموافقة على طلب الزيارة أولاً / Request must be approved first",
           });
           return;
-        }
-
-        if (visit.guest_hosting_id) {
-          await client.query("ROLLBACK");
+        case "exists":
           res.status(409).json({
             success: false,
             message:
               "تم إنشاء طلب استضافة مسبقاً / Guest hosting already created",
           });
           return;
-        }
-
-        // 2. Resolve target schema and ensure profile exists there
-        const targetPropId = visit.visit_hotel_id || visit.property_id;
-        const profileCheck = await ensureProfileInTargetSchema(
-          client,
-          visit.property_id,
-          targetPropId,
-          visit.clock_number,
-        );
-
-        if (!profileCheck) {
-          await client.query("ROLLBACK");
-          res.status(404).json({
+        case "host_missing":
+        case "failed":
+          res.status(result.status === "failed" ? 500 : 404).json({
             success: false,
-            message:
-              "لم يتم العثور على الموظف في النظام لتسكينه / Profile not found in housing system to accommodate",
+            message: `${result.messageAr} / ${result.messageEn}`,
+            messageAr: result.messageAr,
+            messageEn: result.messageEn,
           });
           return;
-        }
-
-        const { profileId, targetSchema: schemaName } = profileCheck;
-
-        // 3. Set search_path to tenant schema
-        await client.query(
-          "SET LOCAL search_path TO " + schemaName + ", public",
-        );
-
-        // 4. Create hosting record
-        const hostingRes = await client.query(
-          `INSERT INTO "${schemaName}".hostings
-         (profile_id, hosting_type, guests_count, expected_from, expected_to, notes, created_by, status, room_id)
-         VALUES ($1, 'SEPARATE_ROOM', $2, $3, $4, $5, $6, 'APPROVED', $7)
-         RETURNING id`,
-          [
-            profileId,
-            visit.family_members_count,
-            visit.from_date,
-            visit.to_date,
-            visit.remarks || "",
-            user.username || String(user.userId),
-            visit.assigned_room_id || null,
-          ],
-        );
-        const hostingId = hostingRes.rows[0].id;
-
-        // 6. Update family visit request with hosting ID
-        await client.query(
-          `UPDATE public.hosting_requests
-         SET guest_hosting_id = $1, guest_hosting_status = 'APPROVED', updated_at = NOW()
-         WHERE id = $2`,
-          [hostingId, requestId],
-        );
-
-        await client.query("COMMIT");
-
-        await logActivity({
-          req,
-          propertyId: user.propertyId ?? 0,
-          username: user.username,
-          userId: user.userId,
-          userRole: user.userRole,
-          module: "accommodation",
-          action: `إنشاء طلب استضافة ضيوف للموظف #${visit.profile_name}`,
-          entityType: "hosting",
-          entityId: hostingId,
-          details: `Created from hosting request #${requestId}`,
-        });
-
-        res.json({ success: true, data: { hostingId } });
-      } catch (txErr: unknown) {
-        await client.query("ROLLBACK");
-        throw txErr;
-      } finally {
-        client.release();
       }
+
+      refreshRequests(owner.rows[0].property_id);
+      await logActivity({
+        req,
+        propertyId: result.propertyId,
+        username: user.username,
+        userId: user.userId,
+        userRole: user.userRole,
+        module: "accommodation",
+        action: `إنشاء طلب استضافة ضيوف للموظف #${owner.rows[0].profile_name}`,
+        entityType: "hosting",
+        entityId: result.hostingId,
+        details: `Created from hosting request #${requestId}`,
+      });
+      res.json({
+        success: true,
+        data: { hostingId: result.hostingId, propertyId: result.propertyId },
+      });
     } catch (err: unknown) {
       if (res.headersSent) return;
       logger.error({ err }, "ROUTE ERROR");

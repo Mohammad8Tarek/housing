@@ -1,0 +1,54 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { isQueryOfModule } from "@/lib/ws-query-keys";
+
+/** Same rule as the server's approvalRoleKey: "HR Manager" -> "hr_manager". */
+export function approvalRoleKey(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/**
+ * May this user sign a step of `role`? By approval post only (job title or
+ * role), like the server: a super admin without the post is refused there, so
+ * showing the button would only end in an error.
+ */
+export function holdsPost(
+  user: { jobTitle?: string | null; roles?: string[] | null } | null,
+  role: unknown,
+): boolean {
+  const required = approvalRoleKey(role);
+  return (
+    !!required &&
+    [user?.jobTitle, ...(user?.roles ?? [])]
+      .map(approvalRoleKey)
+      .includes(required)
+  );
+}
+
+/** Reload every open list a change to a hosting request can show up in. */
+export function refreshHostingQueries(queryClient: QueryClient): void {
+  queryClient.invalidateQueries({
+    predicate: (query) =>
+      ["hosting-requests", "accommodation", "notifications"].some((module) =>
+        isQueryOfModule(query.queryKey, module),
+      ),
+  });
+}
+
+/** The request waits on a post no active user of the hotel holds. */
+export function warnNoSigner(
+  step: { labelAr: string; labelEn: string } | null | undefined,
+  ar: boolean,
+): void {
+  if (!step) return;
+  toast.warning(
+    ar
+      ? `الطلب ينتظر توقيع ${step.labelAr}، ولا يوجد مستخدم نشط بهذا المنصب في الفندق ليصله الإشعار. حدّد «منصب الاعتماد» لأحد المستخدمين`
+      : `The request waits for ${step.labelEn}, and no active user of this hotel holds that post, so nobody was notified. Set the approval post on a user`,
+    { duration: 12_000 },
+  );
+}

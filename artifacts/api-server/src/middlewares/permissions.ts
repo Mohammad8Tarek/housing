@@ -165,6 +165,8 @@ type AuthUser = {
   propertyId: number | null;
   propertyIds: number[];
   username: string;
+  /** Holds the approval post (hr_manager, ...). */
+  jobTitle?: string;
   roles: string[];
   permissions: string[];
   deniedPermissions?: string[];
@@ -574,6 +576,8 @@ import { getRedisConnection } from "@workspace/queue";
 interface CachedUserData {
   id: number;
   username: string;
+  /** Absent in entries cached before it was added. */
+  jobTitle?: string;
   status: string;
   roles: string[];
   permissions: string[];
@@ -717,6 +721,7 @@ export async function loadAuthUser(
     cached = {
       id: Number(userRow.id),
       username: String(userRow.username),
+      jobTitle: String((userRow as any).jobTitle ?? ""),
       status: normalize((userRow as any).status),
       roles,
       permissions: normalizePermissions((userRow as any).permissions),
@@ -784,6 +789,7 @@ export async function loadAuthUser(
     propertyId: cached.propertyId,
     propertyIds,
     username: cached.username,
+    jobTitle: cached.jobTitle,
     roles,
     permissions: cached.permissions,
     deniedPermissions: cached.deniedPermissions ?? [],

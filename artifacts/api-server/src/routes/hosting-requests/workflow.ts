@@ -10,7 +10,6 @@ import {
   RejectBody,
   RebackBody,
   su,
-  ensureProfileInTargetSchema,
   resolveRequestId,
   canAccessProperty,
   userMatchesApprovalRole,
@@ -20,6 +19,15 @@ import {
 import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
 import { sendWhatsAppMessageSafe } from "../../lib/whatsapp/send.js";
+import {
+  notify,
+  pendingStep,
+  refreshRequests,
+} from "../../lib/hosting-signers.js";
+import {
+  createGuestHosting,
+  type GuestHostingResult,
+} from "./guest-hosting.js";
 
 const router: Router = Router();
 
@@ -52,11 +60,7 @@ router.post(
 
         // Lock the request row
         const lockRes = await client.query(
-          // The auto-create of the guest hosting after the final signature
-          // reads the visit hotel, host, dates and room from this row.
-          `SELECT id, status, current_step_order, request_number, property_id,
-                  visit_hotel_id, clock_number, family_members_count,
-                  from_date, to_date, remarks, assigned_room_id
+          `SELECT id, status, current_step_order, request_number, property_id
              FROM public.hosting_requests WHERE id = $1 FOR UPDATE`,
           [requestId],
         );
@@ -159,20 +163,6 @@ router.post(
             details: `Sign attempt blocked: user has no saved signature for step ${stepOrder}`,
           });
 
-          broadcastToProperty(user.propertyId, {
-            type: "notification",
-            module: "notifications",
-            action: "created",
-            data: {
-              title: "Signature required",
-              message:
-                "You must upload your signature before signing this request.",
-              titleAr: "مطلوب توقيع",
-              messageAr: "يجب رفع توقيعك قبل توقيع هذا الطلب.",
-              entityId: requestId,
-            },
-          });
-
           res.status(400).json({
             success: false,
             message:
@@ -249,13 +239,6 @@ router.post(
       // Use the request's own property_id for broadcast — supports cross-property requests
       const requestPropertyId = request.property_id ?? user.propertyId;
 
-      // Notify clients to refresh hosting-requests data
-      broadcastToProperty(requestPropertyId, {
-        type: "data_updated",
-        module: "hosting-requests",
-        action: "updated",
-      });
-
       // Broadcast signed notification to all users in that property
       broadcastToProperty(requestPropertyId, {
         type: "notification",
@@ -270,70 +253,52 @@ router.post(
         },
       });
 
-      // If there's a next step, notify the users whose role matches
+      let waitingWithNoSigner: { labelAr: string; labelEn: string } | null =
+        null;
+      let guestHosting: GuestHostingResult | null = null;
+
       if (nextStepOrder) {
-        const nextStepRow = await pool.query(
-          "SELECT role_required, label_ar, label_en FROM public.hosting_request_approval_steps WHERE request_id = $1 AND step_order = $2",
-          [requestId, nextStepOrder],
-        );
-        const nextRole =
-          nextStepRow.rows[0]?.role_required ||
-          STEP_ROLES[nextStepOrder] ||
-          "admin";
-        const nextRoleLabelAr = nextStepRow.rows[0]?.label_ar || nextRole;
-        const nextRoleLabelEn = nextStepRow.rows[0]?.label_en || nextRole;
-
-        // Search across all properties the current user manages (cross-property support)
-        const propertyIdsForQuery = user.isSystemAdmin
-          ? null
-          : user.propertyIds.length > 0
-            ? user.propertyIds
-            : [requestPropertyId];
-
-        const nextRoleUsers = propertyIdsForQuery
-          ? await pool.query(
-              `SELECT id, username, phone FROM public.users
-               WHERE property_id = ANY($1::int[])
-                 AND (roles @> ARRAY[$2]::text[] OR LOWER(REPLACE(job_title, ' ', '_')) = $2)`,
-              [propertyIdsForQuery, nextRole],
-            )
-          : await pool.query(
-              `SELECT id, username, phone FROM public.users
-               WHERE roles @> ARRAY[$1]::text[] OR LOWER(REPLACE(job_title, ' ', '_')) = $1`,
-              [nextRole],
-            );
-
-        for (const row of nextRoleUsers.rows) {
-          broadcastToProperty(requestPropertyId, {
-            type: "notification",
-            module: "notifications",
-            action: "created",
-            data: {
+        // Tell whoever signs next.
+        const step = await pendingStep(requestId);
+        if (step) {
+          if (step.signers.length === 0)
+            waitingWithNoSigner = {
+              labelAr: step.labelAr,
+              labelEn: step.labelEn,
+            };
+          notify(
+            step.signers.map((u) => u.id),
+            requestId,
+            {
               title: "Pending your signature",
-              message: `Request ${request.request_number} is waiting for your approval as ${nextRoleLabelEn}.`,
+              message: `Request ${request.request_number} is waiting for your approval as ${step.labelEn}.`,
               titleAr: "في انتظار توقيعك",
-              messageAr: `الطلب ${request.request_number} ينتظر توقيعك كـ ${nextRoleLabelAr}.`,
-              entityId: requestId,
-              targetUserId: row.id,
+              messageAr: `الطلب ${request.request_number} ينتظر توقيعك كـ ${step.labelAr}.`,
             },
-          });
-
-          // Best-effort WhatsApp ping to the next approver. sendWhatsAppMessageSafe
-          // is defensive (no provider / opted-out / duplicate / bad number all
-          // return a reason instead of throwing) and never blocks the response.
-          if (row.phone) {
+          );
+          for (const signer of step.signers) {
+            // Best-effort WhatsApp ping. sendWhatsAppMessageSafe is defensive
+            // (no provider / opted-out / duplicate / bad number all return a
+            // reason instead of throwing) and never blocks the response.
+            if (!signer.phone) continue;
             void sendWhatsAppMessageSafe(
               requestPropertyId,
-              String(row.phone),
-              `طلب زيارة عائلية ${request.request_number} ينتظر توقيعك كـ ${nextRoleLabelAr}.\nFamily visit request ${request.request_number} is awaiting your approval as ${nextRoleLabelEn}.`,
+              String(signer.phone),
+              `طلب زيارة عائلية ${request.request_number} ينتظر توقيعك كـ ${step.labelAr}.\nFamily visit request ${request.request_number} is awaiting your approval as ${step.labelEn}.`,
               "HOSTING_APPROVAL",
-              row.username,
+              signer.username,
             ).catch(() => {});
           }
         }
       } else {
-        // No next step → the request is now fully APPROVED. Tell the person who
-        // submitted it, in-app and (best-effort) over WhatsApp.
+        // No next step → the request is now fully APPROVED: put it on the
+        // visit hotel's Guest Hosting page, however many steps the policy has.
+        guestHosting = await createGuestHosting(
+          requestId,
+          user.username || String(user.userId),
+        );
+        // Tell the person who submitted it, in-app and (best-effort) over
+        // WhatsApp.
         try {
           const reqRow = await pool.query(
             `SELECT u.id, u.username, u.phone, hr.profile_name
@@ -344,18 +309,11 @@ router.post(
           );
           const r = reqRow.rows[0];
           if (r?.id) {
-            broadcastToProperty(requestPropertyId, {
-              type: "notification",
-              module: "notifications",
-              action: "created",
-              data: {
-                title: "Hosting request approved",
-                message: `Family visit request ${request.request_number} has been fully approved.`,
-                titleAr: "تمت الموافقة على طلب الاستضافة",
-                messageAr: `تمت الموافقة النهائية على طلب الزيارة ${request.request_number}.`,
-                entityId: requestId,
-                targetUserId: r.id,
-              },
+            notify([r.id], requestId, {
+              title: "Hosting request approved",
+              message: `Family visit request ${request.request_number} has been fully approved.`,
+              titleAr: "تمت الموافقة على طلب الاستضافة",
+              messageAr: `تمت الموافقة النهائية على طلب الزيارة ${request.request_number}.`,
             });
           }
           if (r?.phone) {
@@ -371,83 +329,19 @@ router.post(
           // Notifying the requester must never fail the approval itself.
         }
       }
-
-      // Auto create-guest-hosting when request is fully approved (final step)
-      if (stepOrder >= 3) {
-        try {
-          // Check if guest_hosting_id is not yet set
-          const checkGH = await pool.query(
-            `SELECT guest_hosting_id FROM public.hosting_requests WHERE id = $1`,
-            [requestId],
-          );
-          if (!checkGH.rows[0]?.guest_hosting_id) {
-            // Call create-guest-hosting internally
-            const ghClient = await pool.connect();
-            try {
-              await ghClient.query("BEGIN");
-              const targetPropId = request.visit_hotel_id || requestPropertyId;
-              const profileCheck = await ensureProfileInTargetSchema(
-                ghClient,
-                requestPropertyId,
-                targetPropId,
-                request.clock_number,
-              );
-
-              if (profileCheck) {
-                const { profileId, targetSchema: schemaName } = profileCheck;
-
-                if (profileId) {
-                  const hostingRes = await ghClient.query(
-                    `INSERT INTO "${schemaName}".hostings
-                       (profile_id, hosting_type, guests_count, expected_from, expected_to, notes, created_by, status, room_id)
-                       VALUES ($1, 'SEPARATE_ROOM', $2, $3, $4, $5, $6, 'APPROVED', $7)
-                       RETURNING id`,
-                    [
-                      profileId,
-                      request.family_members_count,
-                      request.from_date,
-                      request.to_date,
-                      request.remarks || "",
-                      user.username || String(user.userId),
-                      request.assigned_room_id || null,
-                    ],
-                  );
-                  const hostingId = hostingRes.rows[0].id;
-                  await ghClient.query(
-                    `UPDATE public.hosting_requests SET guest_hosting_id = $1, guest_hosting_status = 'APPROVED', updated_at = NOW() WHERE id = $2`,
-                    [hostingId, requestId],
-                  );
-                  await ghClient.query("COMMIT");
-                  // Notify to refresh accommodation
-                  broadcastToProperty(requestPropertyId, {
-                    type: "data_updated",
-                    module: "accommodation",
-                    action: "updated",
-                  });
-                } else {
-                  await ghClient.query("ROLLBACK");
-                }
-              } else {
-                await ghClient.query("ROLLBACK");
-              }
-            } catch (e: any) {
-              await ghClient.query("ROLLBACK").catch(() => {});
-              logger.error("Auto guest-hosting creation failed: " + e.message);
-            } finally {
-              ghClient.release();
-            }
-          }
-        } catch {
-          // Auto-create failed silently — user can create manually
-        }
-      }
+      refreshRequests(requestPropertyId);
 
       const updated = await getRequestWithSteps(
         requestId,
         user.propertyIds,
         user.isSystemAdmin,
       );
-      res.json({ success: true, data: updated });
+      res.json({
+        success: true,
+        data: updated,
+        waitingWithNoSigner,
+        guestHosting,
+      });
     } catch (err: unknown) {
       logger.error({ err }, "ROUTE ERROR");
       const message = err instanceof Error ? err.message : String(err);
@@ -593,6 +487,26 @@ router.post(
         entityId: requestId,
         details: `Step ${stepOrder} (${requiredRole}) rejected: ${reason}`,
       });
+
+      try {
+        const info = await pool.query(
+          "SELECT request_number, requester_user_id FROM public.hosting_requests WHERE id = $1",
+          [requestId],
+        );
+        const { request_number: number, requester_user_id: requesterId } =
+          info.rows[0] ?? {};
+        if (requesterId) {
+          notify([requesterId], requestId, {
+            title: "Hosting request rejected",
+            message: `Family visit request ${number} was rejected: ${reason}`,
+            titleAr: "تم رفض طلب الاستضافة",
+            messageAr: `تم رفض طلب الزيارة ${number}: ${reason}`,
+          });
+        }
+      } catch {
+        // Notifying the requester must never fail the rejection itself.
+      }
+      refreshRequests(request.property_id);
 
       const updated = await getRequestWithSteps(
         requestId,
@@ -785,21 +699,13 @@ router.post(
 
         if (stepOrder > 1) {
           // Returned one step back → the previous approver must re-sign.
-          const prevRole = await pool.query(
-            "SELECT role_required FROM public.hosting_request_approval_steps WHERE request_id = $1 AND step_order = $2",
-            [requestId, stepOrder - 1],
-          );
-          const role = prevRole.rows[0]?.role_required;
-          if (role) {
-            const prevUsers = await pool.query(
-              `SELECT id, username, phone FROM public.users
-                WHERE property_id = $1
-                  AND (roles @> ARRAY[$2]::text[] OR LOWER(REPLACE(job_title, ' ', '_')) = $2)`,
-              [rebackPropertyId, role],
-            );
-            for (const u of prevUsers.rows)
-              targets.push({ id: u.id, username: u.username, phone: u.phone });
-          }
+          const step = await pendingStep(requestId);
+          for (const u of step?.signers ?? [])
+            targets.push({
+              id: u.id,
+              username: u.username,
+              phone: u.phone ?? undefined,
+            });
         } else if (info.rows[0]?.requester_id) {
           // Returned to the requester.
           targets.push({
@@ -811,18 +717,11 @@ router.post(
 
         for (const t of targets) {
           if (t.id) {
-            broadcastToProperty(rebackPropertyId, {
-              type: "notification",
-              module: "notifications",
-              action: "created",
-              data: {
-                title: "Hosting request returned",
-                message: `Family visit request ${reqNumber} was returned: ${reason}`,
-                titleAr: "تم إرجاع طلب الاستضافة",
-                messageAr: `تم إرجاع طلب الزيارة ${reqNumber}: ${reason}`,
-                entityId: requestId,
-                targetUserId: t.id,
-              },
+            notify([t.id], requestId, {
+              title: "Hosting request returned",
+              message: `Family visit request ${reqNumber} was returned: ${reason}`,
+              titleAr: "تم إرجاع طلب الاستضافة",
+              messageAr: `تم إرجاع طلب الزيارة ${reqNumber}: ${reason}`,
             });
           }
           if (t.phone) {
@@ -838,6 +737,7 @@ router.post(
       } catch {
         // Notification failures must never fail the reback itself.
       }
+      refreshRequests(request.property_id);
 
       const updated = await getRequestWithSteps(
         requestId,
