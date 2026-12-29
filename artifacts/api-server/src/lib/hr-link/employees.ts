@@ -40,7 +40,8 @@ export const HrRowSchema = z.object({
   HiringDate: text,
   HiringDateString: text,
   Gender: text,
-  Active: z.boolean().nullish(),
+  // HR sends 1 or 0.
+  Active: text.transform((v) => !/^(0|false|no)$/i.test(v)),
   IdNumber: text,
   BirthDate: text,
   Nationality: text,

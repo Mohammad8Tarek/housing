@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
+import { HrRowSchema } from "../hr-link/employees.js";
 
 const {
   HrClient,
@@ -62,8 +63,10 @@ const employee = (n: number) => ({
   Arabic_Name: `موظف ${n}`,
   DepartmentName: "Kitchen",
   SectionName: "Pastry",
+  LevelCode: 4,
   HiringDate: "/Date(1388527200000)/",
-  Active: true,
+  // A number in the real HR, not true.
+  Active: 1,
   IdNumber: null,
   Secret: "secret",
   Internal: "x",
@@ -218,8 +221,9 @@ describe("reading from HR", () => {
       Arabic_Name: "موظف 50007",
       DepartmentName: "Kitchen",
       SectionName: "Pastry",
+      LevelCode: 4,
       HiringDate: "/Date(1388527200000)/",
-      Active: true,
+      Active: 1,
       ContractExpireDate: "2030-01-01",
       MaritalStatus: "Married",
       BirthDate: "/Date(631144800000)/",
@@ -611,6 +615,13 @@ describe("answering Housing", () => {
       test: { total: 205, locations: [] },
     });
     expect(answers[1].employees[0].EmployeeCode).toBe("50007");
+    // Housing accepts it as HR sends it.
+    expect(HrRowSchema.parse(answers[1].employees[0])).toMatchObject({
+      EmployeeCode: "50007",
+      LevelCode: "4",
+      Active: true,
+      IdNumber: "29001011234567",
+    });
     expect(answers[2].errorCode).toBe("HR_BRANCH");
     expect(answers[2].branches).toHaveLength(2);
     expect(answers[3].errorCode).toBe("HR_LOGIN_FAILED");
