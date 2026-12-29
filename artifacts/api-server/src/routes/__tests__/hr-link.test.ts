@@ -312,6 +312,66 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     expect(secure.outcome).toBe("INTERNAL_ADDRESS");
   });
 
+  it("reads without the bridge, over https only", async () => {
+    await q("UPDATE hr_link SET last_seen_at = NULL");
+    const test = { ...account(), kind: "TEST", direct: true };
+    const plain = await call("POST", "/read", test);
+    expect(plain.status).toBe(409);
+    expect(plain.body.code).toBe("NOT_ENCRYPTED");
+    // An internal address is not opened, and the screen is told.
+    const inside = await call("POST", "/read", {
+      ...test,
+      url: "https://127.0.0.1:1",
+    });
+    expect(inside.status).toBe(201);
+    await vi.waitFor(async () =>
+      expect(await review(inside.body.id)).toMatchObject({
+        status: "FAILED",
+        errorCode: "HR_UNREACHABLE",
+      }),
+    );
+
+    const { readDirectly } = await import("../../lib/hr-link/direct.js");
+    const { encryptSecret } = await import("../../lib/mfa.js");
+    const [{ id }] = await q(
+      `INSERT INTO hr_link_requests (property_id, kind, status)
+       VALUES (1, 'TEST', 'RUNNING') RETURNING id`,
+    );
+    const opened: string[] = [];
+    await readDirectly(
+      {
+        id,
+        kind: "TEST",
+        employeeCode: null,
+        account: {
+          url: "https://hr.example.com",
+          username: "reader",
+          passwordEnc: encryptSecret("hr-pass-1"),
+          branch: "7",
+        },
+      },
+      async (url, init) => {
+        opened.push(`${init.method} ${url.pathname}`);
+        const token = `<input name="__RequestVerificationToken" value="t">`;
+        if (url.pathname === "/Login" && init.method === "GET")
+          return new Response(`${token}<input type="password">`);
+        if (url.pathname === "/Login") {
+          expect(JSON.parse(String(init.body)).Password).toBe("hr-pass-1");
+          return Response.json({ Success: true });
+        }
+        if (init.method === "GET") return new Response(token);
+        return Response.json({ Data: [person("1")], Total: 605 });
+      },
+    );
+    expect(opened).toHaveLength(4);
+    expect(await review(id)).toEqual({
+      status: "DONE",
+      kind: "TEST",
+      total: 605,
+      locations: ["White Hills"],
+    });
+  });
+
   it("does not ask a bridge that is off", async () => {
     await q("UPDATE hr_link SET last_seen_at = now() - interval '1 hour'");
     const r = await call("POST", "/read", {

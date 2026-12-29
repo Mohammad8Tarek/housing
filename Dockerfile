@@ -22,6 +22,8 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 
 COPY lib/ ./lib/
 COPY artifacts/api-server/ ./artifacts/api-server/
+# The server reads HR with this program's code.
+COPY interfaces/hr-link-bridge/ ./interfaces/hr-link-bridge/
 RUN cd artifacts/api-server && node ./build.mjs
 EXPOSE 4000
 ENV NODE_ENV=production

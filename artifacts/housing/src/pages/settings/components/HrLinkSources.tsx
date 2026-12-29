@@ -71,6 +71,7 @@ const NEW: Draft = {
   username: "",
   password: "",
   branch: "",
+  direct: false,
   hasPassword: false,
 };
 
@@ -360,6 +361,7 @@ function SourceDialog({
     url: draft.url.trim(),
     username: draft.username.trim(),
     branch: draft.branch.trim(),
+    direct: draft.direct,
     // Left out: the saved one stays.
     ...(draft.password && { password: draft.password }),
   };
@@ -578,6 +580,28 @@ function SourceDialog({
                 : "Not sure? Leave it empty and press the test, then choose it from the list."}
             </span>
           </label>
+
+          <div className="flex items-center justify-between gap-3 rounded-md border p-2">
+            <div>
+              <span id="hr-link-direct" className="font-semibold block">
+                {ar ? "من غير برنامج" : "Without the program"}
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                {draft.direct && !/^https:/i.test(account.url)
+                  ? ar
+                    ? "محتاج عنوان https، عشان الباسورد ما يتبعتش من غير تشفير."
+                    : "Needs an https address, so that the password is not sent unencrypted."
+                  : ar
+                    ? "السيرفر يفتح سيستم الـ HR بنفسه. جرّب الأول من زرار «جرّب من غير برنامج»."
+                    : 'The server opens the HR system by itself. Check first with "Try without the program".'}
+              </span>
+            </div>
+            <Switch
+              aria-labelledby="hr-link-direct"
+              checked={draft.direct}
+              onCheckedChange={(direct) => set({ direct })}
+            />
+          </div>
 
           <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
             <Button

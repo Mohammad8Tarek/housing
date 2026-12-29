@@ -875,6 +875,8 @@ const hrAccount = {
       },
     )
     .transform((v) => new URL(v).origin),
+  /** Read by the server itself, without the program in the hotel */
+  direct: z.boolean().default(false),
   username: z.string().trim().min(1).max(200),
   /** Left out when the saved one stays. */
   password: z.string().max(500).optional(),

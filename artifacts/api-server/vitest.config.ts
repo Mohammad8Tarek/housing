@@ -5,5 +5,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // A plain Node program outside this package; Node loads it as it is.
+    server: { deps: { external: [/hr-link-bridge\.cjs$/] } },
   },
 });
