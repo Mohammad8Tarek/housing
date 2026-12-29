@@ -15,7 +15,7 @@ employees and presses save.
 
 1. من الهاوسنج افتح **الإعدادات > موظفين الـ HR**، وضيف مصدر: العنوان واليوزر
    والباسورد والفرع. استخدم حساب HR للقراءة بس.
-2. من نفس الصفحة نزّل **البرنامج**، ودوس **إنشاء مفتاح** ونزّل ملف الإعدادات.
+2. من نفس الصفحة نزّل **البرنامج**، و**ملف الإعدادات** (`hr-link-bridge.config.<رقم>.json`).
 3. على جهاز في الفندق بيفتح موقع الـ HR، نزّل Node.js 20 أو أحدث، وحط
    الملفين في فولدر واحد.
 4. شغّله وسيبه شغال:
@@ -38,7 +38,8 @@ the key in the settings file is enough to receive the HR account.
 
 Add an `hr` part to the settings file, then run `--test` with an employee
 number. It shows which fields were read, not what is in them, and sends nothing
-to Housing. Remove the part afterwards.
+to Housing. Remove the part afterwards (a file with only an `hr` part is
+skipped when the program runs normally).
 
 ```json
 { "hr": { "url": "", "branch": "", "username": "", "password": "" } }

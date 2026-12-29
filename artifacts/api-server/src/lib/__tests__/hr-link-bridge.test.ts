@@ -16,6 +16,7 @@ const {
   HrClient,
   describe: describeEmployee,
   fieldNames,
+  housingConfigs,
   loadConfigs,
   runOnce,
 } = createRequire(import.meta.url)(
@@ -634,5 +635,22 @@ describe("answering Housing", () => {
         .map((c: any) => c.housing.key)
         .sort(),
     ).toEqual(["a", "b"]);
+  });
+
+  it("does not stop for a file left from --test", () => {
+    const test = {
+      file: "hr-link-bridge.config.json",
+      housing: { url: "", key: "" },
+      hr: { url: "http://hr.test" },
+    };
+    const real = {
+      file: "hr-link-bridge.config.1.json",
+      housing: { url: "https://housing.test", key: "k" },
+    };
+    expect(housingConfigs([test, real])).toEqual([real]);
+    expect(() => housingConfigs([test])).toThrow(/test file.*Download/);
+    // One that is half filled is a mistake to correct, not a test file.
+    const half = { ...real, housing: { url: real.housing.url, key: "" } };
+    expect(() => housingConfigs([half])).toThrow(/"housing.key" is empty/);
   });
 });
