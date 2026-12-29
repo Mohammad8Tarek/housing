@@ -26,8 +26,8 @@ describe("opening an HR site from the server", () => {
       for await (const part of req) body += part;
       asked.push(`${req.method} ${req.url} ${body}`.trim());
       if (req.url === "/Login")
-        return res.writeHead(302, { location: "/login?x=1" }).end();
-      res.end(`<form><input name="Password" type="password"></form>`);
+        res.writeHead(302, { location: "/login?x=1" }).end();
+      else res.end(`<form><input name="Password" type="password"></form>`);
     });
     expect(await reach(url)).toBe("SIGN_IN_PAGE");
     expect(asked).toEqual(["GET /Login", "GET /login?x=1"]);
