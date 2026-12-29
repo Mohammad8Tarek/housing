@@ -1,17 +1,21 @@
 /**
  * hr-link/apply.ts — saves reviewed HR employees as profiles of one property:
  * adds the new ones and updates the ones already here, matched on the employee
- * number. It never changes a profile's status, stay, room, national ID or
- * gender, and never removes anyone.
+ * number. It never changes a profile's status, stay or room, never removes
+ * anyone, and replaces personal data typed in Housing (national ID, mobile,
+ * gender...) only for the employees the person chose.
  */
 import { eq, sql } from "drizzle-orm";
 import { profilesTable, withTenant } from "@workspace/db";
 import { enrichProfileBilingual } from "../bilingual-translator.js";
+import { shrinkImageDataUrl } from "../image-resize.js";
 import { autoRegisterLookups } from "../hr-sync/lookups.js";
 import { logger } from "../logger.js";
 import { ensureProfilePortalAccount } from "../portal-accounts.js";
 import {
   hrNameColumns,
+  hrPersonalColumns,
+  idOwnerFinder,
   profileChanges,
   profileFinder,
   reviewRow,
@@ -26,6 +30,8 @@ export interface ApplyChoice {
   updateExisting: boolean;
   /** Same number, different name: update these anyway. */
   confirmedCodes: string[];
+  /** Personal data typed here differs from HR: take HR's for these. */
+  takeHrCodes: string[];
   /** For new employees whose gender HR does not give. */
   genders: Record<string, Gender>;
   defaultGender?: Gender;
@@ -38,6 +44,8 @@ export interface ApplyResult {
   needGender: string[];
   /** Same number, different name, not confirmed. */
   needCheck: string[];
+  /** New number, but the national ID is already on another profile. */
+  duplicates: string[];
   failed: string[];
 }
 
@@ -51,25 +59,39 @@ export async function applyHrEmployees(
     updated: [],
     needGender: [],
     needCheck: [],
+    duplicates: [],
     failed: [],
   };
   const wanted = choice.codes ? new Set(choice.codes) : null;
   const confirmed = new Set(choice.confirmedCodes);
+  const takeHr = new Set(choice.takeHrCodes);
 
   await withTenant(propertyId, async (tenantDb) => {
     // A second press waits for the first and then finds nothing left to do.
     await tenantDb.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext('hr_link'), ${propertyId})`,
     );
-    const find = profileFinder(await tenantDb.select().from(profilesTable));
+    const profiles = await tenantDb.select().from(profilesTable);
+    const find = profileFinder(profiles);
+    const findIdOwner = idOwnerFinder(profiles);
+    const idsAdded = new Set<string>();
     const saved: HrEmployee[] = [];
 
     for (const e of employees) {
       if (wanted && !wanted.has(e.code)) continue;
       const profile = find(e.code);
-      const { kind } = reviewRow(e, profile);
+      const row = reviewRow(e, profile, findIdOwner(e, profile));
+      const { kind } = row;
 
       let write: ((tx: any) => Promise<unknown>) | null = null;
+      if (
+        choice.addNew &&
+        (kind === "duplicate" ||
+          (kind === "new" && idsAdded.has(row.nationalId)))
+      ) {
+        result.duplicates.push(e.code);
+        continue;
+      }
       if (kind === "new" && choice.addNew) {
         const gender =
           e.gender ?? choice.genders[e.code] ?? choice.defaultGender;
@@ -80,7 +102,8 @@ export async function applyHrEmployees(
         const values = enrichProfileBilingual({
           ...hrNameColumns(e),
           profileId: e.code,
-          nationalId: "",
+          ...hrPersonalColumns(e),
+          photoUrl: (await shrinkImageDataUrl(e.photo)) || null,
           department: e.department,
           jobTitle: e.jobTitle,
           level: e.level,
@@ -96,8 +119,10 @@ export async function applyHrEmployees(
           result.needCheck.push(e.code);
           continue;
         }
-        const { changes, columns } = profileChanges(e, profile);
-        if (!changes.length) continue;
+        const { columns } = profileChanges(row, profile, takeHr.has(e.code));
+        if (!Object.keys(columns).length) continue;
+        if (columns.photoUrl)
+          columns.photoUrl = await shrinkImageDataUrl(columns.photoUrl);
         const full = enrichProfileBilingual({ ...profile, ...columns });
         const set = Object.fromEntries(
           Object.keys(columns).map((k) => [k, full[k]]),
@@ -115,6 +140,7 @@ export async function applyHrEmployees(
         await tenantDb.transaction(write);
         (kind === "new" ? result.added : result.updated).push(e.code);
         saved.push(e);
+        if (row.nationalId) idsAdded.add(row.nationalId);
       } catch (err) {
         logger.warn({ err, propertyId }, "[hr-link] could not save employee");
         result.failed.push(e.code);

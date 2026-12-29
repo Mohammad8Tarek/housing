@@ -4,10 +4,9 @@
  *
  * Runs on a computer in the hotel that can open the HR web system. Every few
  * seconds it asks Housing whether someone wants an employee read; if so it
- * signs in to HR with the account in its config file, reads the employees page
- * the way the browser does, and sends back the few fields Housing needs. It
- * only reads from HR, and the HR account never leaves this computer except to
- * sign in to HR itself.
+ * signs in to HR with the account Housing gives it for that one request, reads
+ * the employee pages the way the browser does, and sends back the few fields
+ * Housing needs. It only reads from HR, and writes no password anywhere.
  *
  *   node hr-link-bridge.cjs               run (leave it running)
  *   node hr-link-bridge.cjs --test 1234   try HR only; nothing goes to Housing
@@ -20,14 +19,23 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const VERSION = "1.0.0";
-const CONFIG_FILE = path.join(__dirname, "hr-link-bridge.config.json");
+/** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
+const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
+const LOGIN = "/Login";
 const EMPLOYEES_PAGE = "/Personal/Employee/Index";
 const EMPLOYEES_READ = "/Personal/Employee/Employee_Read";
+const DIRECTORY = "/Common/GetEmployeesByUserPrivilege";
+const INFO = "/WorkFlow/ChangeEmployeeDataRequest/GetEmployeeInfo";
+const PROFILE = "/MyEmployee/MyProfile";
 const PAGE_SIZE = 100;
 const MAX_PAGES = 200;
 const POLL_MS = 5_000;
 const MAX_WAIT_MS = 60_000;
 const TIMEOUT_MS = 30_000;
+const ALIVE_MS = 20_000;
+/** Employees whose own pages are read at the same time. */
+const AT_ONCE = 3;
+const MAX_PHOTO_BYTES = 1_500_000;
 
 // Everything HR returns beyond these fields is dropped on this computer.
 const FIELDS = [
@@ -41,22 +49,34 @@ const FIELDS = [
   "LevelName",
   "HiringDate",
   "HiringDateString",
-  "Sex",
-  "Gender",
   "Active",
+  "ContractExpireDate",
+  "BirthDate",
+  "IdNumber",
+  "Nationality",
+  "Gender",
+  "Mobile",
+  "Email",
+  "Address",
+  "Photo",
 ];
+
+/** The ones the employees list itself carries. */
+const LISTED = FIELDS.slice(0, FIELDS.indexOf("ContractExpireDate"));
 
 /** A failure with a code Housing can explain to the person waiting. */
 class HrError extends Error {
-  constructor(code, message) {
+  /** @param {{name: string, number: string}[]} [branches] */
+  constructor(code, message, branches) {
     super(message);
     this.code = code;
+    this.branches = branches;
   }
 }
-/** HR answered as it does to someone who is not signed in. */
+/** HR sent no data, as it does to someone who is not signed in. */
 class SignedOut extends Error {}
 
-// ── Reading a login page ────────────────────────────────────────────────────
+// ── Reading a page ──────────────────────────────────────────────────────────
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const decodeHtml = (s) =>
@@ -83,9 +103,6 @@ const inputsOf = (html) =>
     return { ...a, type: (a.type || "text").toLowerCase() };
   });
 
-const isTextBox = (i) => ["text", "email", "tel", "number"].includes(i.type);
-const isBranchName = (name) => /branch|location|company/i.test(name);
-
 /** The boxes of a page by name and type, for a message; never what they hold. */
 const boxNames = (html) =>
   [
@@ -111,65 +128,10 @@ function readList(attributesSource, inner) {
   const isPrompt = (o) =>
     !o.value.trim() ||
     /^(\W*(select|choose)\b|[\s-]*(اختر|اختار))/i.test(o.text);
-  const chosen = all.find((o) => "selected" in o) ?? all[0];
   return {
-    name: attributes(attributesSource).name,
-    value: chosen?.value ?? "",
-    unanswered: !chosen || isPrompt(chosen),
+    name: `${attributes(attributesSource).name ?? ""} ${attributes(attributesSource).id ?? ""}`,
     options: all.filter((o) => !isPrompt(o)),
   };
-}
-
-/** The form with a password box: where it goes and what it already holds. */
-function findLoginForm(html) {
-  for (const m of html.matchAll(
-    /<form\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/form>/gi,
-  )) {
-    const inputs = inputsOf(m[2]);
-    const password = inputs.find((i) => i.type === "password" && i.name);
-    if (!password) continue;
-    const boxes = inputs.filter(
-      (i) => isTextBox(i) && i.name && !isBranchName(i.name),
-    );
-    const user =
-      boxes.find((i) => /user|login|email|account/i.test(i.name)) ??
-      boxes.find((i) => /name|code/i.test(i.name)) ??
-      boxes[0];
-    if (!user) continue;
-
-    const fields = new Map();
-    for (const i of inputs) {
-      if (!i.name || fields.has(i.name)) continue;
-      const ticks = i.type === "checkbox" || i.type === "radio";
-      if (i.type === "hidden" || (ticks && "checked" in i))
-        fields.set(i.name, i.value ?? (ticks ? "on" : ""));
-    }
-    const lists = [
-      ...m[2].matchAll(
-        /<select\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/select>/gi,
-      ),
-    ]
-      .map((x) => readList(x[1], x[2]))
-      .filter((l) => l.name);
-    for (const l of lists) fields.set(l.name, l.value);
-    return {
-      action: attributes(m[1]).action || "",
-      userField: user.name,
-      passwordField: password.name,
-      fields,
-      lists,
-      // A branch box that a script turns into a list, still empty.
-      emptyBranchBox: inputs.find(
-        (i) =>
-          i.name &&
-          isBranchName(i.name) &&
-          (isTextBox(i) || i.type === "hidden") &&
-          !i.value,
-      )?.name,
-      boxes: boxNames(m[2]),
-    };
-  }
-  return null;
 }
 
 /** Names as people type them: spaces, case and Arabic letter forms aside. */
@@ -185,50 +147,122 @@ const plain = (s) =>
     .toLowerCase();
 
 /**
- * The boxes to add for the branch in the config file. Throws, before any
- * password is sent, when HR asks for a branch and the answer is not clear.
+ * The number HR wants for the branch the account belongs to. Throws, before any
+ * password is sent, when the answer is not clear.
  */
-function branchFields(form, branch, loginFields = {}) {
-  const lists = form.lists.filter((l) => !(l.name in loginFields));
-  const show = (options) =>
-    options.map((o) => `\n  - ${o.text} (code: ${o.value})`).join("");
-  const stop = (text) => {
-    throw new HrError("HR_BRANCH", text);
+function branchNumber(html, branch) {
+  const lists = [
+    ...html.matchAll(
+      /<select\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/select>/gi,
+    ),
+  ].map((m) => readList(m[1], m[2]));
+  const list =
+    lists.find((l) => /branch/i.test(l.name)) ??
+    (lists.length === 1 ? lists[0] : undefined);
+  const options = (list?.options ?? []).filter((o) => /^\d+$/.test(o.value));
+  const wanted = plain(branch ?? "");
+  const stop = (text, some = []) => {
+    throw new HrError(
+      "HR_BRANCH",
+      text + some.map((o) => `\n  - ${o.text} (number: ${o.value})`).join(""),
+      some.map((o) => ({ name: o.text, number: o.value })),
+    );
   };
 
-  if (String(branch ?? "").trim()) {
-    const wanted = plain(branch);
-    const found = lists.flatMap((l) =>
-      l.options
-        .filter((o) => plain(o.text) === wanted || plain(o.value) === wanted)
-        .map((o) => ({ ...o, list: l.name })),
-    );
-    if (found.length === 1) return { [found[0].list]: found[0].value };
-    if (found.length)
-      stop(
-        `more than one branch in HR fits "${branch}". Put the code in hr.branch:${show(found)}`,
-      );
-    const options = lists.flatMap((l) => l.options);
-    if (options.length)
-      stop(
-        `HR has no branch called "${branch}". Put one of these in hr.branch, the name or the code:${show(options)}`,
-      );
-  }
-
-  const open = lists.find((l) => l.unanswered);
-  if (open?.options.length)
+  const found = options.filter(
+    (o) => plain(o.text) === wanted || o.value === wanted,
+  );
+  if (found.length === 1) return Number(found[0].value);
+  if (found.length)
     stop(
-      `HR asks for a branch. Put one of these in hr.branch, the name or the code:${show(open.options)}`,
+      `more than one branch in HR is called "${branch}". Use its number:`,
+      found,
     );
-  const box =
-    open?.name ??
-    (form.emptyBranchBox in loginFields ? undefined : form.emptyBranchBox);
-  if (box || (String(branch ?? "").trim() && !Object.keys(loginFields).length))
+  if (options.length)
     stop(
-      `the sign-in page does not carry its list of branches, so this program cannot pick one. Put the branch code in hr.loginFields${box ? `, under "${box}"` : ""}. Boxes in the form: ${form.boxes}`,
+      `${wanted ? `HR has no branch called "${branch}"` : "HR asks for a branch"}. Use one of these, the name or the number:`,
+      options,
     );
-  return {};
+  if (/^\d+$/.test(wanted)) return Number(wanted);
+  return stop(
+    `the sign-in page does not carry its list of branches. Use the branch's number, not its name. Boxes on the page: ${boxNames(html)}`,
+  );
 }
+
+/** What a person sees on a page, in order: texts and the values in boxes. */
+function visibleTexts(html) {
+  const clean = html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, "")
+    // Of a list, only the chosen line is shown.
+    .replace(
+      /<option\b((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)(?:<\/option>)?/gi,
+      (_all, a, text) => ("selected" in attributes(a) ? ` ${text} ` : ""),
+    );
+  const out = [];
+  const add = (text) => {
+    const t = decodeHtml(text)
+      .replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x0660)
+      .replace(/[\s\u00a0]+/g, " ")
+      .trim();
+    if (t) out.push(t);
+  };
+  // Inline marks ("<b>*</b>") count as separate texts, as any other tag does.
+  for (const m of clean.matchAll(
+    /<(\/?[a-z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+)/gi,
+  )) {
+    if (m[3]) add(m[3]);
+    else if (m[1].toLowerCase() === "input") {
+      const a = attributes(m[2]);
+      if (/^(text|email|tel|number|date|)$/i.test(a.type ?? ""))
+        add(a.value ?? "");
+    }
+  }
+  return out;
+}
+
+/** The value next to a label, when it looks like what the label promises. */
+function valueOf(texts, labels, looksRight) {
+  const wanted = labels.map(plain);
+  const bare = (t) => plain(t).replace(/[\s:*]+$/, "");
+  for (let i = 0; i < texts.length; i++) {
+    const [label, ...rest] = texts[i].split(":");
+    const inline = rest.join(":").trim();
+    if (inline && wanted.includes(bare(label)) && looksRight.test(inline))
+      return inline;
+    if (!wanted.includes(bare(texts[i]))) continue;
+    // A lone ":" or "*" may stand between the two.
+    const next = texts.slice(i + 1).find((t) => !/^[:*\s]+$/.test(t));
+    if (next && looksRight.test(next)) return next;
+  }
+  return undefined;
+}
+
+const PROFILE_LABELS = {
+  IdNumber: [
+    ["Id Number", "National ID", "National Id Number", "الرقم القومي"],
+    /^(\d{14}|(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9]{6,15})$/,
+  ],
+  BirthDate: [
+    ["Birth Date", "Date of Birth", "تاريخ الميلاد"],
+    /^\d{4}\/\d{1,2}\/\d{1,2}$/,
+  ],
+  Nationality: [["Nationality", "الجنسية"], /^[^\d]{2,40}$/],
+  Gender: [
+    ["Gender", "Sex", "النوع", "الجنس"],
+    /^(male|female|ذكر|[أا]نث[ىي])$/i,
+  ],
+  Mobile: [
+    ["Mobile Number", "Mobile", "رقم الموبايل", "الموبايل", "رقم المحمول"],
+    /\d{7}/,
+  ],
+};
+
+/** Whether two records carry the same person's name. */
+const sameName = (a, b) =>
+  ["Name", "Arabic_Name"].some(
+    (k) => a[k] && b[k] && plain(a[k]) === plain(b[k]),
+  );
 
 const hasPasswordBox = (html) =>
   inputsOf(html).some((i) => i.type === "password");
@@ -239,8 +273,8 @@ const pageToken = (html) =>
 
 class HrClient {
   /**
-   * @param {{url: string, username: string, password: string,
-   *          branch?: string, loginFields?: Record<string, string>}} hr
+   * @param {{url: string, branch?: string | number, username: string,
+   *          password: string}} hr
    */
   constructor(hr) {
     this.hr = hr;
@@ -248,12 +282,16 @@ class HrClient {
     this.cookies = new Map();
     this.token = null;
     this.refused = false;
+    /** What could not be read, by source: for --test and the log. */
+    this.problems = new Map();
   }
 
   /** One page, following redirects but never to another computer. */
-  async open(url, form, headers = {}) {
+  async open(url, { form, json, headers = {}, binary = false } = {}) {
     let target = new URL(url, this.base);
-    let body = form ? new URLSearchParams(form).toString() : undefined;
+    let body = json
+      ? JSON.stringify(json)
+      : form && new URLSearchParams(form).toString();
     for (let hop = 0; hop < 10; hop++) {
       if (target.hostname !== this.base.hostname)
         throw new HrError(
@@ -272,8 +310,9 @@ class HrClient {
               Cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "),
             }),
             ...(body !== undefined && {
-              "Content-Type":
-                "application/x-www-form-urlencoded; charset=UTF-8",
+              "Content-Type": json
+                ? "application/json; charset=utf-8"
+                : "application/x-www-form-urlencoded; charset=UTF-8",
             }),
           },
           body,
@@ -301,8 +340,9 @@ class HrClient {
       }
       const location = res.headers.get("location");
       if (res.status < 300 || res.status > 399 || !location) {
-        const text = await res.text().catch(() => "");
-        return { status: res.status, url: target, text };
+        return binary
+          ? { status: res.status, bytes: Buffer.from(await res.arrayBuffer()) }
+          : { status: res.status, text: await res.text().catch(() => "") };
       }
       await res.arrayBuffer().catch(() => {});
       target = new URL(location, target);
@@ -316,35 +356,72 @@ class HrClient {
     if (this.refused)
       throw new HrError(
         "HR_LOGIN_FAILED",
-        "HR refused this account. Correct the config file and start again",
+        "HR refused this account before. Correct it, or test it again",
       );
     this.token = null;
     this.cookies.clear();
-    const first = await this.open(EMPLOYEES_PAGE);
+    const first = await this.open(LOGIN);
     if (first.status >= 500)
       throw new HrError("HR_UNREACHABLE", `HR answered ${first.status}`);
-    const form = findLoginForm(first.text);
-    if (!form)
+    const token = pageToken(first.text);
+    if (!hasPasswordBox(first.text) || !token)
       throw new HrError(
         "HR_LOGIN_PAGE",
-        `did not find a sign-in form this program can read. Boxes on the page: ${boxNames(first.text)}`,
+        `the sign-in page is not the one this program knows. Boxes on the page: ${boxNames(first.text)}`,
       );
-    const branch = branchFields(form, this.hr.branch, this.hr.loginFields);
-    const fields = Object.fromEntries(form.fields);
-    Object.assign(fields, branch, this.hr.loginFields, {
-      [form.userField]: this.hr.username,
-      [form.passwordField]: this.hr.password,
+    const branch = branchNumber(first.text, this.hr.branch);
+    const res = await this.open(LOGIN, {
+      json: {
+        SelectedBranchId: branch,
+        UserName: this.hr.username,
+        Password: this.hr.password,
+        RedirectURL:
+          inputsOf(first.text).find((i) => i.name === "RedirectURL")?.value ??
+          "",
+        __RequestVerificationToken: token,
+      },
+      headers: {
+        "X-Requested-With": "XMLHttpRequest",
+        // The page sends its token in a header too; these are its usual names.
+        RequestVerificationToken: token,
+        __RequestVerificationToken: token,
+      },
     });
-    await this.open(new URL(form.action || first.url, first.url), fields);
-
-    const page = await this.open(EMPLOYEES_PAGE);
-    if (hasPasswordBox(page.text)) {
+    if (res.status >= 500)
+      throw new HrError("HR_UNREACHABLE", `HR answered ${res.status}`);
+    let answer;
+    try {
+      answer = JSON.parse(res.text);
+    } catch {
+      this.refused = true;
+      throw new HrError(
+        "HR_LOGIN_PAGE",
+        `HR did not understand the sign-in (${res.status})`,
+      );
+    }
+    // The answer's Url is never opened or shown: for a first sign-in it can
+    // carry the password.
+    if (answer?.IsFirstLogin) {
       this.refused = true;
       throw new HrError(
         "HR_LOGIN_FAILED",
-        "HR refused this account. Check the username, the password and that the account belongs to this branch",
+        "HR wants this account to change its password first. Sign in with it once in the browser first",
       );
     }
+    if (answer?.Success !== true) {
+      this.refused = true;
+      throw new HrError(
+        "HR_LOGIN_FAILED",
+        `HR refused this account${answer?.Message ? ` ("${String(answer.Message).slice(0, 200)}")` : ""}. Check the username, the password and the branch`,
+      );
+    }
+
+    const page = await this.open(EMPLOYEES_PAGE);
+    if (hasPasswordBox(page.text))
+      throw new HrError(
+        "HR_UNEXPECTED",
+        "HR accepted the account but still shows the sign-in page",
+      );
     this.token = pageToken(page.text) ?? null;
     if (page.status !== 200 || !this.token)
       throw new HrError(
@@ -353,34 +430,41 @@ class HrClient {
       );
   }
 
-  async readPage(page, code) {
-    const res = await this.open(
-      EMPLOYEES_READ,
-      {
-        page: String(page),
-        pageSize: String(PAGE_SIZE),
-        sort: "",
-        group: "",
-        filter: "",
-        SrchDepartmentCode: "",
-        srchQuickSearch: code ?? "",
-        // Without this flag HR ignores the number and returns everyone.
-        ...(code && { isQuickSearch: "true" }),
-        __RequestVerificationToken: this.token,
-      },
-      { "X-Requested-With": "XMLHttpRequest" },
-    );
+  /** The answer to one of HR's data requests. */
+  async data(url, form) {
+    const res = await this.open(url, {
+      ...(form && {
+        form: { ...form, __RequestVerificationToken: this.token },
+      }),
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    });
     if (res.status >= 500)
       throw new HrError("HR_UNEXPECTED", `HR answered ${res.status}`);
-    let data;
     try {
-      data = JSON.parse(res.text);
+      return JSON.parse(res.text);
     } catch {
-      throw new SignedOut();
+      throw Object.assign(
+        new SignedOut(`HR answered ${res.status} without data`),
+        { loginPage: hasPasswordBox(res.text) },
+      );
     }
+  }
+
+  async readPage(page, code) {
+    const data = await this.data(EMPLOYEES_READ, {
+      page: String(page),
+      pageSize: String(PAGE_SIZE),
+      sort: "",
+      group: "",
+      filter: "",
+      SrchDepartmentCode: "",
+      srchQuickSearch: code ?? "",
+      // Without this flag HR ignores the number and returns everyone.
+      ...(code && { isQuickSearch: "true" }),
+    });
     if (!Array.isArray(data?.Data) || !Number.isInteger(data.Total))
       throw new HrError("HR_UNEXPECTED", "HR's answer has changed its shape");
-    return { total: data.Total, rows: data.Data.map(pick) };
+    return { total: data.Total, rows: data.Data.map(listed) };
   }
 
   async readAll(code) {
@@ -405,17 +489,164 @@ class HrClient {
     return [...byCode.values()];
   }
 
+  /**
+   * Runs one of the extra reads. What it cannot read is left out and noted;
+   * the employee still arrives with the rest.
+   */
+  async extra(source, employee, read) {
+    const seen = (this.sources[source] ??= { worked: false, failedInRow: 0 });
+    try {
+      // Not allowed, or HR is struggling: do not ask hundreds of times more.
+      if (seen.failedInRow >= 5) throw new Error(this.problems.get(source));
+      const found = await read();
+      Object.assign(seen, { worked: true, failedInRow: 0 });
+      return found;
+    } catch (err) {
+      // It worked before, so the session has ended: sign in and start over.
+      if (err instanceof SignedOut && err.loginPage && seen.worked) throw err;
+      seen.failedInRow++;
+      this.problems.set(source, err.message);
+      if (employee) employee.Incomplete = true;
+      return undefined;
+    }
+  }
+
+  /** Mobile, email, contract end and photo address, for everyone at once. */
+  async readDirectory() {
+    const data = await this.data(DIRECTORY, { filter: "" });
+    const rows = Array.isArray(data) ? data : data?.Data;
+    if (!Array.isArray(rows)) throw new Error("not a list of employees");
+    return rows;
+  }
+
+  /** Birth date and address. */
+  async readInfo(employee) {
+    const data = await this.data(
+      `${INFO}?employeeCode=${encodeURIComponent(employee.EmployeeCode)}`,
+    );
+    const inner = data?.Data ?? data;
+    const info = Array.isArray(inner) ? inner[0] : inner;
+    if (!info || typeof info !== "object") throw new Error("no details in it");
+    if ((info.Name || info.Arabic_Name) && !sameName(info, employee))
+      throw new Error("it is about another employee");
+    return info;
+  }
+
+  /** National ID, nationality and gender: HR only shows them on a page. */
+  async readProfile(employee, birthDate) {
+    const page = await this.open(
+      `${PROFILE}?empCode=${encodeURIComponent(employee.EmployeeCode)}`,
+    );
+    if (page.status !== 200) throw new Error(`HR answered ${page.status}`);
+    const texts = visibleTexts(page.text);
+    const found = {};
+    for (const [field, [labels, looksRight]] of Object.entries(PROFILE_LABELS))
+      found[field] = valueOf(texts, labels, looksRight);
+    // HR may show the account's own profile instead of the one asked for:
+    // nobody may get another person's national ID.
+    const names = [employee.Name, employee.Arabic_Name]
+      .filter(Boolean)
+      .map(plain);
+    if (!texts.some((t) => names.some((n) => plain(t).includes(n))))
+      throw new Error("the page does not show this employee's name");
+    const day = dayOf(birthDate);
+    if (day && found.BirthDate && day !== dayOf(found.BirthDate))
+      throw new Error("the page shows another birth date than HR's data");
+    if (!found.IdNumber)
+      this.problems.set(
+        "national ID",
+        `not found on the profile page of at least one employee. Boxes on the page: ${boxNames(page.text)}`,
+      );
+    return found;
+  }
+
+  async readPhoto(employee, address) {
+    // HR gives the address as seen from its own server; only the path counts.
+    const { pathname } = new URL(String(address), this.base);
+    // Anyone without a photo gets a shared picture from elsewhere.
+    if (!pathname.split("/").includes(employee.EmployeeCode)) return undefined;
+    const { status, bytes } = await this.open(pathname, { binary: true });
+    if (status === 404) return undefined;
+    if (status !== 200) throw new Error(`HR answered ${status}`);
+    const type = imageType(bytes);
+    if (!type) throw new Error("not a PNG, JPEG or WebP picture");
+    if (bytes.length > MAX_PHOTO_BYTES) throw new Error("the file is too big");
+    return `data:image/${type};base64,${bytes.toString("base64")}`;
+  }
+
+  /** Adds what the employees list does not carry. Photos only for one. */
+  async addDetails(employees, withPhoto) {
+    if (!employees.length) return;
+    this.sources = {};
+    this.problems.clear();
+    const directory =
+      (await this.extra("directory", null, () => this.readDirectory())) ?? [];
+    const add = async (e) => {
+      const inDirectory = directory.find(
+        (row) =>
+          sameName(row, e) &&
+          Object.values(row).some((v) => String(v).trim() === e.EmployeeCode),
+      );
+      if (!inDirectory) e.Incomplete = true;
+      const info = await this.extra("details", e, () => this.readInfo(e));
+      const profile = await this.extra("profile page", e, () =>
+        this.readProfile(e, info?.BirthDate),
+      );
+      const set = (field, ...values) => {
+        const value = values.find((v) => v != null && String(v).trim());
+        if (value != null) e[field] = value;
+      };
+      set("ContractExpireDate", inDirectory?.ContractExpireDate);
+      set("Email", inDirectory?.Email);
+      set("Mobile", inDirectory?.Mobile, info?.Mobile, profile?.Mobile);
+      set("BirthDate", info?.BirthDate, dayOf(profile?.BirthDate));
+      set("Address", info?.ArabicFullAddress, info?.EngFullAddress);
+      set("IdNumber", profile?.IdNumber);
+      set("Nationality", profile?.Nationality);
+      set("Gender", profile?.Gender);
+      if (withPhoto && inDirectory?.ImagePath)
+        set(
+          "Photo",
+          await this.extra("photo", e, () =>
+            this.readPhoto(e, inDirectory.ImagePath),
+          ),
+        );
+    };
+    const waiting = [...employees];
+    await Promise.all(
+      Array.from({ length: AT_ONCE }, async () => {
+        for (let e; (e = waiting.shift());) await add(e);
+      }),
+    );
+  }
+
+  async read(code) {
+    const employees = await this.readAll(code);
+    await this.addDetails(employees, code !== undefined);
+    return employees;
+  }
+
+  /** Signs in and looks at the first page: how many people, and where. */
+  async test() {
+    await this.signIn();
+    const { total, rows } = await this.readPage(1);
+    return {
+      total,
+      locations: [...new Set(rows.map((r) => r.LocationName).filter(Boolean))],
+    };
+  }
+
   /** One employee (or none) by number, or everyone the account can see. */
   async employees(code) {
     if (!this.token) await this.signIn();
     try {
-      return await this.readAll(code);
+      return await this.read(code);
     } catch (err) {
       if (!(err instanceof SignedOut)) throw err;
     }
     await this.signIn();
     try {
-      return await this.readAll(code);
+      return await this.read(code);
     } catch (err) {
       if (err instanceof SignedOut)
         throw new HrError("HR_UNEXPECTED", "HR does not accept the request");
@@ -424,11 +655,38 @@ class HrClient {
   }
 }
 
-function pick(row) {
+/** A row of the employees list, without everything Housing does not need. */
+function listed(row) {
   const out = {};
-  for (const k of FIELDS) if (row[k] != null) out[k] = row[k];
+  for (const k of LISTED) if (row[k] != null) out[k] = row[k];
   out.EmployeeCode = String(row.EmployeeCode ?? "").trim();
   return out;
+}
+
+/** "/Date(ms)/" (midnight in Egypt) or "2001/2/3" as YYYY-MM-DD. */
+function dayOf(value) {
+  const ms = /^\/Date\((-?\d+)/.exec(value ?? "")?.[1];
+  // Midnight in Egypt is 21:00 or 22:00 UTC the day before.
+  if (ms)
+    return new Date(Number(ms) + 3 * 3_600_000).toISOString().slice(0, 10);
+  const day = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(value ?? "");
+  return day
+    ? `${day[1]}-${day[2].padStart(2, "0")}-${day[3].padStart(2, "0")}`
+    : undefined;
+}
+
+/** By content: HR may call a JPEG "0.png". */
+function imageType(bytes) {
+  if (bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])))
+    return "png";
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))
+    return "jpeg";
+  if (
+    bytes.toString("latin1", 0, 4) === "RIFF" &&
+    bytes.toString("latin1", 8, 12) === "WEBP"
+  )
+    return "webp";
+  return null;
 }
 
 // ── Housing ─────────────────────────────────────────────────────────────────
@@ -454,21 +712,51 @@ async function callHousing(housing, method, name, body) {
 
 const log = (...text) => console.log(new Date().toISOString(), ...text);
 
+/** One signed-in client per account, so that not every read signs in. */
+const clients = new Map();
+function clientFor(source, fresh) {
+  const id = JSON.stringify(source);
+  // A test is a new attempt with the account; other reads never repeat one
+  // that HR refused.
+  if (fresh || !clients.has(id)) {
+    if (clients.size > 20) clients.clear();
+    clients.set(id, new HrClient(source));
+  }
+  return clients.get(id);
+}
+
 /** Handles one waiting request; false when there was none. */
-async function runOnce(housing, hr) {
+async function runOnce(housing) {
   const { request } = await callHousing(housing, "GET", "next");
   if (!request) return false;
   const answer = { requestId: request.id, propertyId: request.propertyId };
+  // Reading everyone takes minutes; Housing must not think we stopped.
+  const alive = setInterval(
+    () => callHousing(housing, "GET", "alive").catch(() => {}),
+    ALIVE_MS,
+  );
   try {
-    answer.employees = await hr.employees(
-      request.kind === "ONE" ? String(request.employeeCode) : undefined,
-    );
-    log(`request ${request.id}: ${answer.employees.length} employee(s)`);
+    if (!request.source) throw new HrError("HR_UNEXPECTED", "no HR account");
+    const hr = clientFor(request.source, request.kind === "TEST");
+    if (request.kind === "TEST") {
+      answer.test = await hr.test();
+      log(`request ${request.id}: the HR account works`);
+    } else {
+      answer.employees = await hr.employees(
+        request.kind === "ONE" ? String(request.employeeCode) : undefined,
+      );
+      log(`request ${request.id}: ${answer.employees.length} employee(s)`);
+      for (const [source, problem] of hr.problems)
+        log(`  not everything was read (${source}): ${problem}`);
+    }
   } catch (err) {
     answer.errorCode = err.code?.startsWith?.("HR_")
       ? err.code
       : "HR_UNEXPECTED";
+    if (err.branches?.length) answer.branches = err.branches;
     log(`request ${request.id} failed: ${err.message}`);
+  } finally {
+    clearInterval(alive);
   }
   await callHousing(housing, "POST", "result", answer);
   return true;
@@ -476,62 +764,92 @@ async function runOnce(housing, hr) {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
-function loadConfig(file = CONFIG_FILE) {
-  let config;
-  try {
-    // Notepad may save the file with a byte order mark.
-    config = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
-  } catch (err) {
-    throw new Error(`Cannot read ${path.basename(file)}: ${err.message}`);
-  }
-  const { housing, hr } = config;
-  for (const [name, value] of Object.entries({
-    "housing.url": housing?.url,
-    "housing.key": housing?.key,
-    "hr.url": hr?.url,
-    "hr.username": hr?.username,
-    "hr.password": hr?.password,
-  }))
-    if (typeof value !== "string" || !value.trim())
-      throw new Error(`${path.basename(file)}: "${name}" is empty`);
-  const url = new URL(housing.url);
-  if (
-    url.protocol !== "https:" &&
-    !["localhost", "127.0.0.1"].includes(url.hostname)
-  )
-    throw new Error("housing.url must start with https://");
-  return config;
+/** The config files next to this program, each checked. */
+function loadConfigs(folder = __dirname) {
+  const files = fs.readdirSync(folder).filter((f) => CONFIG_FILE.test(f));
+  if (!files.length)
+    throw new Error(
+      "No hr-link-bridge.config.json here. Download it from Housing > Settings > HR Employees and put it next to this program",
+    );
+  return files.map((file) => {
+    let config;
+    try {
+      const text = fs.readFileSync(path.join(folder, file), "utf8");
+      // Notepad may save the file with a byte order mark.
+      config = JSON.parse(text.replace(/^\uFEFF/, ""));
+    } catch (err) {
+      throw new Error(`Cannot read ${file}: ${err.message}`);
+    }
+    return { file, ...config };
+  });
 }
 
-async function main() {
-  const config = loadConfig();
+/** Stops when one of these is missing from the config. */
+function need(config, part, names) {
+  for (const name of names)
+    if (!String(config[part]?.[name] ?? "").trim())
+      throw new Error(`${config.file}: "${part}.${name}" is empty`);
+}
+
+/** What was read about one employee, without showing it. */
+function describe(e, problems) {
+  const what = (field) => {
+    const v = String(e[field] ?? "").trim();
+    if (!v) return "NOTHING";
+    if (field === "Photo") return `picture, ${Math.round(v.length / 1365)} KB`;
+    if (field === "IdNumber" || field === "Mobile")
+      return `${v.replace(/\D/g, "").length} digits`;
+    return "read";
+  };
+  return [
+    `HR works. Employee ${e.EmployeeCode} was found${e.LocationName ? ` in "${e.LocationName}"` : ""}.`,
+    ...FIELDS.slice(1).map((f) => `  ${f.padEnd(20)} ${what(f)}`),
+    ...[...problems].map(([s, p]) => `Could not read the ${s}: ${p}`),
+  ].join("\n");
+}
+
+async function tryHr(configs, code) {
+  if (!code) throw new Error("Usage: --test <employee number>");
+  // Only for a try before Housing holds the account.
+  const config = configs.find((c) => c.hr);
+  if (!config) throw new Error('No config file here has an "hr" part to test');
+  need(config, "hr", ["url", "username", "password"]);
   const hr = new HrClient(config.hr);
+  const [found] = await hr.employees(code);
+  console.log(
+    found
+      ? describe(found, hr.problems)
+      : `HR works, but it has no employee ${code} for this account.`,
+  );
+}
 
-  const test = process.argv.indexOf("--test");
-  if (test !== -1) {
-    const code = process.argv[test + 1];
-    if (!code) throw new Error("Usage: --test <employee number>");
-    const [found] = await hr.employees(code);
-    console.log(
-      found
-        ? `HR works. Employee ${code} was found${found.LocationName ? ` in "${found.LocationName}"` : ""}; fields with a value: ${FIELDS.filter((k) => found[k] !== undefined && found[k] !== "").join(", ")}`
-        : `HR works, but it has no employee ${code} for this account.`,
-    );
-    return;
-  }
-
-  log(`HR Link bridge ${VERSION} is running. Leave this window open.`);
+async function serve({ file, housing }) {
   let wait = POLL_MS;
   for (;;) {
     try {
-      while (await runOnce(config.housing, hr));
+      while (await runOnce(housing));
       wait = POLL_MS;
     } catch (err) {
       wait = Math.min(wait * 2, MAX_WAIT_MS);
-      log(`${err.message}. Trying again in ${wait / 1000} s`);
+      log(`${file}: ${err.message}. Trying again in ${wait / 1000} s`);
     }
     await new Promise((r) => setTimeout(r, wait));
   }
+}
+
+async function main() {
+  const configs = loadConfigs();
+  const test = process.argv.indexOf("--test");
+  if (test !== -1) return tryHr(configs, process.argv[test + 1]);
+
+  for (const config of configs) {
+    need(config, "housing", ["url", "key"]);
+    const { protocol, hostname } = new URL(config.housing.url);
+    if (protocol !== "https:" && !["localhost", "127.0.0.1"].includes(hostname))
+      throw new Error(`${config.file}: housing.url must start with https://`);
+  }
+  log(`HR Link bridge ${VERSION} is running. Leave this window open.`);
+  await Promise.all(configs.map(serve));
 }
 
 if (require.main === module)
@@ -540,4 +858,4 @@ if (require.main === module)
     process.exitCode = 1;
   });
 
-module.exports = { HrClient, findLoginForm, loadConfig, runOnce };
+module.exports = { HrClient, describe, loadConfigs, runOnce };

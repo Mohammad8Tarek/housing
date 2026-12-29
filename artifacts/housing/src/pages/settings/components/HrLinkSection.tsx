@@ -10,7 +10,15 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
-import { Copy, KeyRound, Loader2, Search, Unplug, Users } from "lucide-react";
+import {
+  Copy,
+  Download,
+  KeyRound,
+  Loader2,
+  Search,
+  Unplug,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 import { DataPagination } from "@/components/DataPagination";
 import {
@@ -53,16 +61,13 @@ import {
 } from "@/components/ui/table";
 import { requestError } from "@/pages/accommodation/waiting-list/types";
 import { formatDate, formatDateTime } from "@/lib/date-utils";
+import { HrLinkSources } from "./HrLinkSources";
+import { FAILURE, post, type LinkStatus, type Text } from "./hr-link-shared";
 
 type Gender = "M" | "F";
-type RowKind = "new" | "update" | "same" | "check" | "inactive";
+type RowKind =
+  "new" | "update" | "differs" | "same" | "check" | "duplicate" | "inactive";
 
-interface LinkStatus {
-  linked: boolean;
-  online: boolean;
-  keyHint: string | null;
-  lastSeenAt: string | null;
-}
 interface ReviewRow {
   code: string;
   nameEn: string;
@@ -74,18 +79,35 @@ interface ReviewRow {
   hireDate: string;
   gender: Gender | null;
   active: boolean;
+  nationalId: string;
+  nationality: string;
+  dateOfBirth: string;
+  phone: string;
+  email: string;
+  address: string;
+  contractEndDate: string;
+  endedContract: string;
+  photo: string;
+  incomplete: boolean;
   kind: RowKind;
-  changes: { field: string; from: string; to: string }[];
+  /** `typed`: Housing has another value, replaced only when ticked */
+  changes: { field: string; from: string; to: string; typed?: boolean }[];
   savedName?: string;
+  idOwner?: string;
 }
 type Review =
   | { status: "PENDING" | "RUNNING" }
-  | { status: "FAILED"; errorCode: string | null }
+  | {
+      status: "FAILED";
+      errorCode: string | null;
+      branches: { name: string; number: string }[];
+    }
   | {
       status: "DONE";
       kind: "ONE" | "ALL";
       counts: Record<RowKind, number>;
       newWithoutGender: number;
+      incomplete: number;
       locations: string[];
       data: ReviewRow[];
       pagination: { total: number };
@@ -95,17 +117,35 @@ interface SaveResult {
   updated: string[];
   needGender: string[];
   needCheck: string[];
+  duplicates: string[];
   failed: string[];
 }
 
-type Text = { ar: string; en: string };
 const KIND_LABEL: Record<RowKind, Text> = {
   new: { ar: "جديد", en: "New" },
   update: { ar: "فيه تغيير", en: "Changed" },
+  differs: { ar: "بياناته مختلفة", en: "Data differs" },
   same: { ar: "زي ما هو", en: "Same" },
   check: { ar: "رقم باسم تاني", en: "Different name" },
+  duplicate: { ar: "مسجل برقم تاني", en: "Here under another number" },
   inactive: { ar: "مش نشط في الـ HR", en: "Not active in HR" },
 };
+const GENDER: Record<string, Text> = {
+  M: { ar: "ذكر", en: "Male" },
+  F: { ar: "أنثى", en: "Female" },
+};
+const DATE_FIELDS = ["hireDate", "dateOfBirth", "contractEndDate"];
+/** What is saved for a new employee, besides the columns of the table. */
+const PERSONAL_FIELDS = [
+  "gender",
+  "nationalId",
+  "dateOfBirth",
+  "nationality",
+  "phone",
+  "email",
+  "address",
+  "contractEndDate",
+] as const;
 const FIELD_LABEL: Record<string, Text> = {
   name: { ar: "الاسم بالإنجليزي", en: "English name" },
   nameAr: { ar: "الاسم بالعربي", en: "Arabic name" },
@@ -114,45 +154,15 @@ const FIELD_LABEL: Record<string, Text> = {
   level: { ar: "الدرجة", en: "Level" },
   hireDate: { ar: "تاريخ التعيين", en: "Hire date" },
   worksAt: { ar: "مكان العمل", en: "Works at" },
+  gender: { ar: "النوع", en: "Gender" },
+  nationalId: { ar: "الرقم القومي", en: "National ID" },
+  dateOfBirth: { ar: "تاريخ الميلاد", en: "Birth date" },
+  nationality: { ar: "الجنسية", en: "Nationality" },
+  phone: { ar: "الموبايل", en: "Mobile" },
+  email: { ar: "الإيميل", en: "Email" },
+  address: { ar: "العنوان", en: "Address" },
+  contractEndDate: { ar: "نهاية العقد", en: "Contract end" },
 };
-const FAILURE: Record<string, Text> = {
-  TIMEOUT: {
-    ar: "برنامج الربط ما ردش في الوقت. اتأكد إنه شغال وجرّب تاني.",
-    en: "The link program did not answer in time. Check that it is running and try again.",
-  },
-  HR_UNREACHABLE: {
-    ar: "جهاز الربط مش قادر يفتح سيستم الـ HR. اتأكد إن الموقع بيفتح عليه.",
-    en: "The link computer cannot open the HR system. Check that the site opens there.",
-  },
-  HR_LOGIN_FAILED: {
-    ar: "سيستم الـ HR رفض الحساب. راجع اليوزر والباسورد والفرع في ملف البرنامج وشغّله من جديد.",
-    en: "The HR system refused the account. Check the username, password and branch in the program's file and start it again.",
-  },
-  HR_LOGIN_PAGE: {
-    ar: "صفحة دخول سيستم الـ HR شكلها مختلف عن اللي البرنامج يعرفه.",
-    en: "The HR sign-in page is not one the link program knows.",
-  },
-  HR_BRANCH: {
-    ar: "الفرع في ملف البرنامج ناقص أو مش موجود في الـ HR. شغّل تجربة البرنامج على الجهاز وهتطبعلك الفروع المتاحة.",
-    en: "The branch in the program's file is missing or not in HR. Run the program's test on its computer to see the branches.",
-  },
-  HR_INCOMPLETE: {
-    ar: "سيستم الـ HR بعت جزء من الموظفين بس، فما عرضناش حاجة. جرّب تاني.",
-    en: "The HR system sent only part of the employees, so nothing is shown. Try again.",
-  },
-  HR_UNEXPECTED: {
-    ar: "سيستم الـ HR رد بشكل مش متوقع. ممكن يكون اتحدّث أو الحساب مالوش صلاحية على صفحة الموظفين.",
-    en: "The HR system gave an unexpected answer. It may have been updated, or the account may not open the employees page.",
-  },
-};
-
-const post = <T,>(url: string, body: object) =>
-  customFetch<T>(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
 export function HrLinkSection({
   propertyId,
   language,
@@ -176,6 +186,7 @@ export function HrLinkSection({
 function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
   const [code, setCode] = useState("");
   const [requestId, setRequestId] = useState<number | null>(null);
+  const [chosen, setChosen] = useState<number | null>(null);
 
   const { data: link } = useQuery({
     queryKey: ["/api/hr-link/status", propertyId],
@@ -184,10 +195,15 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
     refetchInterval: 15_000,
   });
 
+  const sources = link?.sources.filter((s) => s.isActive) ?? [];
+  const source = sources.find((s) => s.id === chosen) ?? sources[0];
+  const ready = !!link?.online && !!source;
+
   const read = useMutation({
     mutationFn: (employeeCode: string | null) =>
       post<{ id: number }>("/api/hr-link/read", {
         propertyId,
+        sourceId: source?.id,
         ...(employeeCode ? { kind: "ONE", employeeCode } : { kind: "ALL" }),
       }),
     onSuccess: ({ id }) => setRequestId(id),
@@ -196,6 +212,11 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
 
   return (
     <div className="space-y-4">
+      <HrLinkSources
+        propertyId={propertyId}
+        sources={link?.sources ?? []}
+        ar={ar}
+      />
       <LinkCard propertyId={propertyId} link={link} ar={ar} />
 
       <Card>
@@ -224,6 +245,23 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
                 if (code.trim()) read.mutate(code.trim());
               }}
             >
+              {sources.length > 1 && (
+                <Select
+                  value={String(source?.id)}
+                  onValueChange={(v) => setChosen(Number(v))}
+                >
+                  <SelectTrigger className="w-44">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sources.map((s) => (
+                      <SelectItem key={s.id} value={String(s.id)}>
+                        {s.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <Input
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -235,7 +273,7 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
               <Button
                 type="submit"
                 size="sm"
-                disabled={!code.trim() || !link?.online || read.isPending}
+                disabled={!code.trim() || !ready || read.isPending}
               >
                 <Search className="w-4 h-4 me-1" />
                 {ar ? "هات الموظف" : "Get employee"}
@@ -244,13 +282,24 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={!link?.online || read.isPending}
+                disabled={!ready || read.isPending}
                 onClick={() => read.mutate(null)}
               >
                 <Users className="w-4 h-4 me-1" />
                 {ar ? "هات كل الموظفين" : "Get everyone"}
               </Button>
             </form>
+            {link && !ready && (
+              <p className="text-xs text-muted-foreground mt-2">
+                {!source
+                  ? ar
+                    ? "ضيف مصدر نشط الأول."
+                    : "Add an active source first."
+                  : ar
+                    ? "برنامج الربط مش شغال على جهاز الفندق. شغّله الأول."
+                    : "The link program is not running on the hotel computer. Start it first."}
+              </p>
+            )}
           </PermissionGate>
 
           {requestId !== null && (
@@ -265,6 +314,19 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
       </Card>
     </div>
   );
+}
+
+/** The program's settings file: one per hotel, so one computer can serve two. */
+function downloadConfig(propertyId: number, key: string) {
+  const config = { housing: { url: window.location.origin, key } };
+  const href = URL.createObjectURL(
+    new Blob([JSON.stringify(config, null, 2)], { type: "application/json" }),
+  );
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = `hr-link-bridge.config.${propertyId}.json`;
+  a.click();
+  URL.revokeObjectURL(href);
 }
 
 /** Whether the program in the hotel is running, and its key. */
@@ -340,8 +402,8 @@ function LinkCard({
         </CardTitle>
         <CardDescription className="text-xs">
           {ar
-            ? "سيستم الـ HR بيفتح من شبكة الفندق بس، فالبرنامج ده بيشتغل على جهاز هناك وبيقرا منه. حساب الـ HR بيتكتب في ملف على الجهاز نفسه، مش هنا. الربط ده منفصل عن تبويب HR Sync."
-            : "The HR system opens only inside the hotel network, so this program runs on a computer there and reads it. The HR account is written in a file on that computer, not here. This link is separate from the HR Sync tab."}
+            ? "السيرفر هنا مش بيوصل لسيستم الـ HR، فبرنامج صغير على جهاز في الفندق بيقرا منه. البرنامج محتاج ملف الإعدادات ده بس. الربط ده منفصل عن تبويب HR Sync."
+            : "This server cannot reach the HR system, so a small program on a computer in the hotel reads it. The program needs only this settings file. This link is separate from the HR Sync tab."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -361,9 +423,16 @@ function LinkCard({
           <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2">
             <p className="text-sm">
               {ar
-                ? "انسخ المفتاح دلوقتي وحطه في ملف البرنامج في housing.key. مش هيظهر تاني."
-                : "Copy the key now and put it in the program's file as housing.key. It will not be shown again."}
+                ? "نزّل الملف دلوقتي وحطه جنب البرنامج على الجهاز، وشغّل البرنامج من جديد. المفتاح اللي جواه مش هيظهر تاني."
+                : "Download the file now, put it next to the program on the computer and start the program again. The key in it will not be shown again."}
             </p>
+            <Button
+              size="sm"
+              onClick={() => downloadConfig(propertyId, apiKey)}
+            >
+              <Download className="w-4 h-4 me-1" />
+              {ar ? "تنزيل ملف الإعدادات" : "Download settings file"}
+            </Button>
             <div className="flex items-center gap-2">
               <code dir="ltr" className="text-xs break-all flex-1">
                 {apiKey}
@@ -479,6 +548,8 @@ function ReviewList({
   const [genders, setGenders] = useState<Record<string, Gender>>({});
   const [defaultGender, setDefaultGender] = useState<Gender | "none">("none");
   const [confirmed, setConfirmed] = useState<string[]>([]);
+  /** Take HR's value for data typed here, by number; what kind of row it is. */
+  const [takeHr, setTakeHr] = useState<Record<string, RowKind>>({});
   const t = (text: Text) => (ar ? text.ar : text.en);
 
   useEffect(() => {
@@ -519,6 +590,7 @@ function ReviewList({
         requestId,
         ...what,
         confirmedCodes: confirmed,
+        takeHrCodes: Object.keys(takeHr),
         genders,
         ...(defaultGender !== "none" && { defaultGender }),
       }),
@@ -526,6 +598,7 @@ function ReviewList({
       void queryClient.invalidateQueries({ queryKey: ["/api/hr-link/read"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/profiles"] });
       setConfirmed([]);
+      setTakeHr({});
       const done = ar
         ? `تمت إضافة ${r.added.length} وتحديث ${r.updated.length}`
         : `${r.added.length} added, ${r.updated.length} updated`;
@@ -534,6 +607,12 @@ function ReviewList({
           ar
             ? `${done}. ما اتحفظش: ${r.failed.join("، ")}`
             : `${done}. Not saved: ${r.failed.join(", ")}`,
+        );
+      else if (r.duplicates.length)
+        toast.warning(
+          ar
+            ? `${done}. ${r.duplicates.length} مسجلين هنا برقم تاني، فما اتضافوش.`
+            : `${done}. ${r.duplicates.length} are here under another number, so not added.`,
         );
       else if (r.needGender.length)
         toast.warning(
@@ -554,13 +633,19 @@ function ReviewList({
     return (
       <p className="text-sm text-destructive">
         {t(FAILURE[data.errorCode ?? ""] ?? FAILURE.HR_UNEXPECTED!)}
+        {data.branches.length > 0 &&
+          ` ${ar ? "الفروع المتاحة: " : "Branches: "}${data.branches
+            .map((b) => b.name)
+            .join(ar ? "، " : ", ")}`}
       </p>
     );
   if (data?.status !== "DONE")
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="w-4 h-4 animate-spin" />
-        {ar ? "بنجيب البيانات من الـ HR..." : "Reading from HR..."}
+        {ar
+          ? "بنجيب البيانات من الـ HR. كل الموظفين بياخدوا كام دقيقة."
+          : "Reading from HR. Everyone takes a few minutes."}
       </p>
     );
 
@@ -579,7 +664,18 @@ function ReviewList({
       </p>
     );
 
-  const updates = counts.update + confirmed.length;
+  const updates =
+    counts.update +
+    confirmed.length +
+    Object.values(takeHr).filter((k) => k === "differs").length;
+  const shown = (field: string, value: string) =>
+    DATE_FIELDS.includes(field)
+      ? formatDate(value)
+      : field === "gender"
+        ? t(GENDER[value] ?? { ar: value, en: value })
+        : value;
+  const label = (field: string) =>
+    t(FIELD_LABEL[field] ?? { ar: field, en: field });
   return (
     <div className="space-y-3">
       {data.locations.length > 0 && (
@@ -589,10 +685,37 @@ function ReviewList({
         </p>
       )}
 
+      {data.incomplete > 0 && (
+        <p className="text-xs text-amber-600">
+          {ar
+            ? `جزء من بيانات ${data.incomplete} موظف ما اتقراش من الـ HR، فمش هيتغير عندنا.`
+            : `Part of the data of ${data.incomplete} employees could not be read from HR, so it stays as it is here.`}
+        </p>
+      )}
+      {data.kind === "ALL" && (
+        <p className="text-xs text-muted-foreground">
+          {ar
+            ? "الصور بتيجي لما تطلب موظف واحد برقمه."
+            : "Photos come when you ask for one employee by number."}
+        </p>
+      )}
+
       {data.kind === "ALL" && (
         <div className="flex flex-wrap items-center gap-2">
-          {(["all", "new", "update", "check", "same", "inactive"] as const).map(
-            (k) => (
+          {(
+            [
+              "all",
+              "new",
+              "update",
+              "differs",
+              "check",
+              "duplicate",
+              "same",
+              "inactive",
+            ] as const
+          )
+            .filter((k) => k === "all" || k === show || counts[k] > 0)
+            .map((k) => (
               <Button
                 key={k}
                 size="sm"
@@ -602,8 +725,7 @@ function ReviewList({
                 {k === "all" ? (ar ? "الكل" : "All") : t(KIND_LABEL[k])}{" "}
                 {k === "all" ? total : counts[k]}
               </Button>
-            ),
-          )}
+            ))}
           <DebouncedSearchInput
             value={search}
             onDebouncedChange={setSearch}
@@ -671,26 +793,50 @@ function ReviewList({
                 )}
               </TableCell>
               <TableCell className="text-xs space-y-1">
+                {r.photo && (
+                  <img
+                    src={r.photo}
+                    alt={r.nameEn || r.nameAr}
+                    className="w-12 h-12 rounded object-cover"
+                  />
+                )}
+                {r.kind === "new" && !r.gender && (
+                  <GenderSelect
+                    ar={ar}
+                    value={genders[r.code]}
+                    onChange={(g) =>
+                      setGenders((all) => ({ ...all, [r.code]: g }))
+                    }
+                  />
+                )}
                 {r.kind === "new" &&
-                  (r.gender ? (
-                    <span>
-                      {r.gender === "F"
-                        ? ar
-                          ? "أنثى"
-                          : "Female"
-                        : ar
-                          ? "ذكر"
-                          : "Male"}
-                    </span>
-                  ) : (
-                    <GenderSelect
-                      ar={ar}
-                      value={genders[r.code]}
-                      onChange={(g) =>
-                        setGenders((all) => ({ ...all, [r.code]: g }))
-                      }
-                    />
-                  ))}
+                  PERSONAL_FIELDS.map((f) => {
+                    const value = r[f];
+                    return (
+                      value && (
+                        <p key={f} className="break-words">
+                          <span className="text-muted-foreground">
+                            {label(f)}:{" "}
+                          </span>
+                          <bdi>{shown(f, value)}</bdi>
+                        </p>
+                      )
+                    );
+                  })}
+                {r.idOwner && (
+                  <p className="text-destructive">
+                    {ar
+                      ? `الرقم القومي ده مسجل عندنا لـ ${r.idOwner}.`
+                      : `This national ID is already here for ${r.idOwner}.`}
+                  </p>
+                )}
+                {r.endedContract && (
+                  <p>
+                    {ar
+                      ? `عقده في الـ HR منتهي من ${formatDate(r.endedContract)}، فتاريخ النهاية مش هيتحفظ.`
+                      : `The contract ended in HR on ${formatDate(r.endedContract)}, so its end is not saved.`}
+                  </p>
+                )}
                 {r.kind === "check" && (
                   <>
                     <p>
@@ -713,23 +859,50 @@ function ReviewList({
                     </label>
                   </>
                 )}
-                {(r.kind === "update" || r.kind === "check") &&
-                  r.changes.map((c) => (
+                {r.changes
+                  .filter((c) => c.field !== "photo")
+                  .map((c) => (
                     <p key={c.field} className="break-words">
                       <span className="text-muted-foreground">
-                        {t(
-                          FIELD_LABEL[c.field] ?? { ar: c.field, en: c.field },
-                        )}
-                        :{" "}
+                        {label(c.field)}:{" "}
                       </span>
-                      <bdi className="line-through opacity-60">
-                        {c.field === "hireDate" ? formatDate(c.from) : c.from}
-                      </bdi>{" "}
-                      <bdi className="font-medium">
-                        {c.field === "hireDate" ? formatDate(c.to) : c.to}
-                      </bdi>
+                      {c.typed && !takeHr[r.code] ? (
+                        <>
+                          <bdi className="font-medium">
+                            {shown(c.field, c.from)}
+                          </bdi>{" "}
+                          <span className="text-muted-foreground">
+                            {ar ? "(في الـ HR: " : "(in HR: "}
+                            <bdi>{shown(c.field, c.to)}</bdi>)
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <bdi className="line-through opacity-60">
+                            {shown(c.field, c.from)}
+                          </bdi>{" "}
+                          <bdi className="font-medium">
+                            {shown(c.field, c.to)}
+                          </bdi>
+                        </>
+                      )}
                     </p>
                   ))}
+                {r.changes.some((c) => c.typed) && (
+                  <label className="flex items-center gap-2">
+                    <Checkbox
+                      checked={!!takeHr[r.code]}
+                      onCheckedChange={(on) =>
+                        setTakeHr(({ [r.code]: _was, ...rest }) =>
+                          on === true ? { ...rest, [r.code]: r.kind } : rest,
+                        )
+                      }
+                    />
+                    {ar
+                      ? "خد قيمة الـ HR مكان المكتوب عندنا"
+                      : "Take HR's value instead of ours"}
+                  </label>
+                )}
               </TableCell>
             </TableRow>
           ))}

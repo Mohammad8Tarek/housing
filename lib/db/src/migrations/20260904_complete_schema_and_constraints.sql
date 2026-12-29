@@ -3017,7 +3017,7 @@ We wish you a safe trip and a pleasant stay! ✨',
   CREATE INDEX IF NOT EXISTS idx_room_moves_created ON public.room_moves(created_at DESC);
 
   -- --------------------------------------------------------
-  -- Tables: public.hr_link, public.hr_link_requests (HR Link bridge)
+  -- Tables: public.hr_link, public.hr_link_sources, public.hr_link_requests (HR Link bridge)
   -- --------------------------------------------------------
   CREATE TABLE IF NOT EXISTS public.hr_link (
     property_id INTEGER PRIMARY KEY REFERENCES public.properties(id) ON DELETE CASCADE,
@@ -3028,6 +3028,18 @@ We wish you a safe trip and a pleasant stay! ✨',
     last_seen_at TIMESTAMPTZ,
     bridge_version TEXT
   );
+  CREATE TABLE IF NOT EXISTS public.hr_link_sources (
+    id SERIAL PRIMARY KEY,
+    property_id INTEGER NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    url TEXT NOT NULL,
+    username TEXT NOT NULL DEFAULT '',
+    password_enc TEXT,
+    branch TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
   CREATE TABLE IF NOT EXISTS public.hr_link_requests (
     id SERIAL PRIMARY KEY,
     property_id INTEGER NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
@@ -3035,11 +3047,14 @@ We wish you a safe trip and a pleasant stay! ✨',
     employee_code TEXT,
     status TEXT NOT NULL DEFAULT 'PENDING',
     error_code TEXT,
+    account JSONB,
     employees JSONB,
+    info JSONB,
     requested_by TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS idx_hr_link_requests_property ON public.hr_link_requests(property_id, status);
+  CREATE INDEX IF NOT EXISTS idx_hr_link_sources_property ON public.hr_link_sources(property_id);
 
   -- Meta WhatsApp Cloud API columns
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'property_whatsapp_configs') THEN

@@ -68,4 +68,4 @@ scripts/deploy/.certs/
 *.err
 
 # HR Link bridge settings: hold the HR account and the Housing key
-interfaces/hr-link-bridge/hr-link-bridge.config.json
+interfaces/hr-link-bridge/hr-link-bridge.config*.json

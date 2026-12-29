@@ -4,7 +4,18 @@
  * person. Pure functions, no database.
  */
 import { z } from "zod";
+import { findCountry } from "@workspace/report-rows/countries";
+import {
+  birthDateIssue,
+  cairoToday,
+  emailIssue,
+  nationalIdIssue,
+  normalizeDigits,
+  phoneIssue,
+} from "../../validation/field-rules.js";
 import { splitCompoundName } from "../bilingual-translator.js";
+import { egyptianNidToDob } from "../national-id.js";
+import { normalizePhoneNumber } from "../whatsapp/templates.js";
 
 // The only fields accepted from the bridge; anything else is dropped here
 // (and is not sent by the bridge in the first place).
@@ -27,9 +38,24 @@ export const HrRowSchema = z.object({
   LevelName: text,
   HiringDate: text,
   HiringDateString: text,
-  Sex: text,
   Gender: text,
   Active: z.boolean().nullish(),
+  IdNumber: text,
+  BirthDate: text,
+  Nationality: text,
+  Mobile: text,
+  Email: text,
+  Address: text,
+  ContractExpireDate: text,
+  // A data URL; only when one employee was asked for.
+  Photo: z
+    .string()
+    .max(3_000_000)
+    .regex(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/)
+    .nullish()
+    .catch(null),
+  // Part of this employee's data could not be read.
+  Incomplete: z.boolean().nullish(),
 });
 export type HrRow = z.output<typeof HrRowSchema>;
 
@@ -48,14 +74,19 @@ export interface HrEmployee {
   /** null when HR does not say */
   gender: Gender | null;
   active: boolean;
+  // "" where HR gives nothing Housing can use
+  nationalId: string;
+  nationality: string;
+  dateOfBirth: string;
+  phone: string;
+  email: string;
+  address: string;
+  contractEndDate: string;
+  /** A contract end that has already passed: shown, never saved. */
+  endedContract: string;
+  photo: string;
+  incomplete: boolean;
 }
-
-const CAIRO_DAY = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Africa/Cairo",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
 
 /**
  * "/Date(1388527200000)/" (midnight in Egypt as UTC milliseconds) or an ISO
@@ -66,9 +97,11 @@ export function hrDate(...values: string[]): string {
   for (const value of values) {
     const ms = /^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/.exec(value)?.[1];
     if (ms !== undefined) {
-      const date = new Date(Number(ms));
+      // Midnight in Egypt is 21:00 or 22:00 UTC the day before. Which of the
+      // two a year had differs between HR's calendar and ours, so not asked.
+      const date = new Date(Number(ms) + 3 * 3_600_000);
       if (!Number.isNaN(date.getTime()) && date.getUTCFullYear() >= 1940)
-        return CAIRO_DAY.format(date);
+        return date.toISOString().slice(0, 10);
       continue;
     }
     const iso = /^(\d{4})-\d{2}-\d{2}(?=$|[T ])/.exec(value);
@@ -81,13 +114,40 @@ function hrGender(...values: string[]): Gender | null {
   for (const raw of values) {
     const v = raw.toLowerCase();
     if (["1", "m", "male", "ذكر"].includes(v)) return "M";
-    if (["2", "f", "female", "أنثى", "انثى"].includes(v)) return "F";
+    if (["2", "f", "female", "أنثى", "انثى", "انثي", "أنثي"].includes(v))
+      return "F";
   }
   return null;
 }
 
+/** Digit 13 of an Egyptian national ID: odd for a man, even for a woman. */
+const genderInId = (id: string): Gender | null =>
+  egyptianNidToDob(id) ? (Number(id[12]) % 2 ? "M" : "F") : null;
+
+/** The value our lists use ("Egyptian"); "" for a text that is no country. */
+function hrNationality(raw: string): string {
+  const v = raw.replace(/ى/g, "ي");
+  return (findCountry(v) ?? findCountry(v.replace(/[ةه]$/, "")))?.value ?? "";
+}
+
+/** The first usable number: HR may hold two, or signs around one. */
+function hrPhone(raw: string): string {
+  for (const part of normalizeDigits(raw).split(/[/\\,،;|]|\s-\s/)) {
+    const v = part.replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
+    if (v.length >= 10 && !phoneIssue(v)) return v;
+  }
+  return "";
+}
+
 export function toHrEmployee(row: HrRow): HrEmployee | null {
   if (!row.EmployeeCode || !(row.Name || row.Arabic_Name)) return null;
+  const id = normalizeDigits(row.IdNumber).replace(/\s+/g, "");
+  const nationalId = nationalIdIssue(id) ? "" : id;
+  const born = hrDate(row.BirthDate) || egyptianNidToDob(nationalId) || "";
+  // HR's "no end" is a date far away.
+  const end = hrDate(row.ContractExpireDate);
+  const contractEnd = end > "2100" ? "" : end;
+  const ended = contractEnd !== "" && contractEnd < cairoToday();
   return {
     code: row.EmployeeCode,
     nameEn: row.Name,
@@ -99,8 +159,20 @@ export function toHrEmployee(row: HrRow): HrEmployee | null {
     level:
       row.LevelCode || /\d+/.exec(row.LevelName)?.[0] || row.LevelName || "",
     hireDate: hrDate(row.HiringDate, row.HiringDateString),
-    gender: hrGender(row.Sex, row.Gender),
+    gender: hrGender(row.Gender) ?? genderInId(nationalId),
     active: row.Active !== false,
+    nationalId,
+    nationality: hrNationality(row.Nationality),
+    dateOfBirth: birthDateIssue(born) ? "" : born,
+    phone: hrPhone(row.Mobile),
+    email: emailIssue(row.Email) ? "" : row.Email.toLowerCase(),
+    address: row.Address,
+    // A date in the past would end the stay and the door key of someone who
+    // is still at work: HR often records a renewal late.
+    contractEndDate: ended ? "" : contractEnd,
+    endedContract: ended ? contractEnd : "",
+    photo: row.Photo ?? "",
+    incomplete: row.Incomplete === true,
   };
 }
 
@@ -170,17 +242,68 @@ export type ChangeField =
   | "jobTitle"
   | "level"
   | "hireDate"
-  | "worksAt";
+  | "worksAt"
+  | PersonalField
+  | "photo";
 export interface Change {
   field: ChangeField;
   from: string;
   to: string;
+  /** Housing holds another value: replaced only when a person says so. */
+  typed?: true;
 }
 
-/** What HR has that this profile does not, and the columns to write for it. */
+type PersonalField =
+  | "nationalId"
+  | "nationality"
+  | "dateOfBirth"
+  | "gender"
+  | "phone"
+  | "email"
+  | "address"
+  | "contractEndDate";
+
+const looseText = (v: string) => nameWords(v).join(" ");
+const day = (v: string) => v.slice(0, 10);
+/** Personal data, and when two spellings of it are the same thing. */
+const PERSONAL: Record<PersonalField, (v: string) => string> = {
+  nationalId: (v) => normalizeDigits(v).replace(/\s+/g, "").toLowerCase(),
+  nationality: (v) => hrNationality(v) || looseText(v),
+  dateOfBirth: day,
+  gender: (v) => v,
+  phone: normalizePhoneNumber,
+  email: (v) => v.toLowerCase(),
+  address: looseText,
+  contractEndDate: day,
+};
+/** Hidden from users without profiles.view_sensitive. */
+export const SENSITIVE_CHANGES: ChangeField[] = [
+  "nationalId",
+  "phone",
+  "address",
+];
+
+/** The personal columns of a profile made from HR. */
+export function hrPersonalColumns(e: HrEmployee): Record<string, string> {
+  return {
+    nationalId: e.nationalId,
+    nationality: e.nationality,
+    dateOfBirth: e.dateOfBirth,
+    phone: e.phone,
+    email: e.email,
+    address: e.address,
+    ...(e.contractEndDate && { contractEndDate: e.contractEndDate }),
+  };
+}
+
+/**
+ * What HR has that this profile does not, and the columns to write for it.
+ * Personal data typed in Housing is replaced only with `replaceTyped`.
+ */
 export function profileChanges(
   e: HrEmployee,
   profile: Record<string, any>,
+  replaceTyped = false,
 ): { changes: Change[]; columns: Record<string, string> } {
   const changes: Change[] = [];
   const columns: Record<string, string> = {};
@@ -235,6 +358,20 @@ export function profileChanges(
   // Housing staff word this their own way, so it is only filled when empty.
   if (e.location && !String(profile.companyName ?? "").trim())
     change("worksAt", "", e.location, { companyName: e.location });
+
+  for (const field of Object.keys(PERSONAL) as PersonalField[]) {
+    const to = e[field] ?? "";
+    const from = String(profile[field] ?? "").trim();
+    if (!to || PERSONAL[field](to) === PERSONAL[field](from)) continue;
+    // An open contract has no end date by design.
+    if (field === "contractEndDate" && profile.openContract) continue;
+    const typed = from !== "" && !/^[-–—]+$/.test(from);
+    changes.push({ field, from, to, ...(typed && { typed }) });
+    if (!typed || replaceTyped) columns[field] = to;
+  }
+  // A photo is only filled in, never replaced.
+  if (e.photo && !profile.photoUrl)
+    change("photo", "", "", { photoUrl: e.photo });
   return { changes, columns };
 }
 
@@ -243,6 +380,21 @@ const codeKey = (code: unknown) =>
     .trim()
     .toLowerCase();
 const unpadded = (code: unknown) => codeKey(code).replace(/^0+(?=.)/, "");
+
+/** Finds the profile, other than this employee's own, with a national ID. */
+export function idOwnerFinder<T extends { profileId: string }>(
+  profiles: (T & { nationalId?: string | null })[],
+): (e: HrEmployee, own?: T) => T | undefined {
+  const byId = new Map<string, T[]>();
+  for (const p of profiles) {
+    const id = PERSONAL.nationalId(p.nationalId ?? "");
+    if (id) byId.set(id, [...(byId.get(id) ?? []), p]);
+  }
+  return (e, own) =>
+    e.nationalId
+      ? byId.get(PERSONAL.nationalId(e.nationalId))?.find((p) => p !== own)
+      : undefined;
+}
 
 /** Finds a profile by employee number; "0129" and "129" are the same. */
 export function profileFinder<T extends { profileId: string }>(
@@ -262,10 +414,15 @@ export type RowKind =
   | "new"
   /** HR has something this profile does not */
   | "update"
+  /** only personal data typed here differs: a person chooses which one stays */
+  | "differs"
   | "same"
   /** the number belongs to a profile with another name (another hotel's staff
    *  can carry the same number): changed only when a person confirms it */
   | "check"
+  /** the number is new, but the national ID is another profile's: never
+   *  added, or the same person would be here twice */
+  | "duplicate"
   /** not here, and no longer active in HR: never added */
   | "inactive";
 
@@ -274,18 +431,36 @@ export interface ReviewRow extends HrEmployee {
   changes: Change[];
   /** The name saved here, for "check" rows. */
   savedName?: string;
+  /** The profile here that already has this national ID. */
+  idOwner?: string;
 }
 
 export function reviewRow(
-  e: HrEmployee,
+  hr: HrEmployee,
   profile: Record<string, any> | undefined,
+  idOwner?: Record<string, any>,
 ): ReviewRow {
-  if (!profile)
-    return { ...e, kind: e.active ? "new" : "inactive", changes: [] };
+  const nameHere = (p: Record<string, any>) =>
+    joinParts(p, NAME_PARTS_AR) || joinParts(p, NAME_PARTS_EN);
+  const owner = idOwner && {
+    idOwner: `${idOwner.profileId} ${nameHere(idOwner)}`.trim(),
+  };
+  if (!profile) {
+    const kind = !hr.active ? "inactive" : owner ? "duplicate" : "new";
+    return { ...hr, ...owner, kind, changes: [] };
+  }
+  // Two profiles must not end up with one national ID.
+  const e = owner ? { ...hr, nationalId: "" } : hr;
   const { changes } = profileChanges(e, profile);
+  const row = { ...e, ...owner, changes };
   const en = joinParts(profile, NAME_PARTS_EN);
   const ar = joinParts(profile, NAME_PARTS_AR);
   if (!namesAgree(e.nameEn, en) && !namesAgree(e.nameAr, ar))
-    return { ...e, kind: "check", changes, savedName: ar || en };
-  return { ...e, kind: changes.length ? "update" : "same", changes };
+    return { ...row, kind: "check", savedName: nameHere(profile) };
+  const kind = changes.some((c) => !c.typed)
+    ? "update"
+    : changes.length
+      ? "differs"
+      : "same";
+  return { ...row, kind };
 }

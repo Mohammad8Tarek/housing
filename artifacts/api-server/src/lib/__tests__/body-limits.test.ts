@@ -17,6 +17,7 @@ describe("request body size tiers", () => {
     expect(bodyLimitTier(req("/api/public/room-request"))).toBe("machine");
     expect(bodyLimitTier(req("/api/hr-sync/receive"))).toBe("machine");
     expect(bodyLimitTier(req("/api/gate/device/event"))).toBe("machine");
+    expect(bodyLimitTier(req("/api/hr-link/bridge/result"))).toBe("machine");
   });
   it("anything else without a session gets the small limit", () => {
     expect(bodyLimitTier(req("/api/auth/login"))).toBe("anonymous");

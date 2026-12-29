@@ -55,6 +55,8 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
   let db: any;
   let dbName: string;
   let key: string;
+  let sourceId: number;
+  let mayViewSensitive = true;
 
   const q = async (sql: string, params: unknown[] = []) =>
     (await db.query(sql, params)).rows;
@@ -73,6 +75,14 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
   };
   const bridge = (method: string, url: string, body?: unknown, k = key) =>
     call(method, `/bridge${url}`, body, { "x-hr-link-key": k });
+  const account = (over: object = {}) => ({
+    propertyId: 1,
+    url: "http://hr.example.com/Login",
+    username: "reader",
+    password: "hr-pass-1",
+    branch: "7",
+    ...over,
+  });
   const newKey = async (propertyId = 1) =>
     (await call("POST", "/key", { propertyId })).body.apiKey as string;
   /** Asks for employees, answers as the bridge would, returns the request. */
@@ -81,6 +91,7 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     const { body } = await call("POST", "/read", {
       propertyId: 1,
       kind: "ALL",
+      sourceId,
     });
     expect((await bridge("GET", "/next")).body.request).toMatchObject({
       id: body.id,
@@ -136,6 +147,7 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     app.use(express.json());
     app.use((req: any, _res, next) => {
       req.session = { userId: 1, username: "t" };
+      req.authUser = mayViewSensitive ? { role: "super_admin" } : undefined;
       next();
     });
     app.use(
@@ -175,9 +187,110 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     expect(JSON.stringify(logged)).not.toContain(key);
   });
 
+  it("keeps the HR password encrypted, and never sends it to a browser", async () => {
+    const source = { ...account(), label: "Main", isActive: true };
+    const added = await call("POST", "/sources", source);
+    expect(added.status).toBe(201);
+    sourceId = added.body.id;
+    const { body } = await call("GET", "/status?propertyId=1");
+    expect(body.sources).toEqual([
+      expect.objectContaining({
+        id: sourceId,
+        label: "Main",
+        url: "http://hr.example.com",
+        hasPassword: true,
+      }),
+    ]);
+    const stored = await q("SELECT * FROM hr_link_sources");
+    for (const text of [JSON.stringify(body), JSON.stringify(stored)])
+      expect(text).not.toContain("hr-pass-1");
+    expect(JSON.stringify(body)).not.toContain(stored[0].password_enc);
+
+    // Kept when left out, but only for the same address and user.
+    const { password: _password, ...rest } = source;
+    const put = (over: object) =>
+      call("PUT", `/sources/${sourceId}`, { ...rest, ...over });
+    expect((await put({ branch: "8" })).status).toBe(200);
+    for (const over of [
+      { url: "http://elsewhere.example.com" },
+      { username: "other" },
+    ]) {
+      expect((await put(over)).body.code).toBe("PASSWORD_NEEDED");
+      expect(
+        (
+          await call("POST", "/read", {
+            ...account({ password: undefined, ...over }),
+            kind: "TEST",
+            sourceId,
+          })
+        ).body.code,
+      ).toBe("PASSWORD_NEEDED");
+    }
+    expect((await put({ url: "file:///etc/passwd" })).status).toBe(400);
+    // Another hotel can neither change it nor read with it.
+    expect((await put({ propertyId: 2 })).status).toBe(404);
+  });
+
+  it("tests an account that is not saved, through the bridge", async () => {
+    await bridge("GET", "/next");
+    const start = (over: object) =>
+      call("POST", "/read", { ...account(over), kind: "TEST" });
+    const { id } = (await start({ password: "hr-pass-2" })).body;
+    expect(
+      JSON.stringify(await q("SELECT account FROM hr_link_requests")),
+    ).not.toContain("hr-pass-2");
+    expect((await bridge("GET", "/next")).body.request).toEqual({
+      id,
+      propertyId: 1,
+      kind: "TEST",
+      employeeCode: null,
+      source: {
+        url: "http://hr.example.com",
+        username: "reader",
+        password: "hr-pass-2",
+        branch: "7",
+      },
+    });
+    expect(
+      (await q("SELECT account FROM hr_link_requests WHERE id = $1", [id]))[0]
+        .account,
+    ).toBeNull();
+    const test = { total: 605, locations: ["White Hills"] };
+    await bridge("POST", "/result", { requestId: id, test });
+    expect(await review(id)).toEqual({ status: "DONE", kind: "TEST", ...test });
+    expect(
+      (
+        await call("POST", "/apply", {
+          propertyId: 1,
+          requestId: id,
+          addNew: true,
+          updateExisting: true,
+        })
+      ).status,
+    ).toBe(404);
+
+    const second = (await start({ branch: "" })).body.id;
+    await bridge("GET", "/next");
+    const offered = [{ name: "Main", number: "7" }];
+    await bridge("POST", "/result", {
+      requestId: second,
+      errorCode: "HR_BRANCH",
+      branches: offered,
+    });
+    expect(await review(second)).toEqual({
+      status: "FAILED",
+      errorCode: "HR_BRANCH",
+      branches: offered,
+    });
+  });
+
   it("does not ask a bridge that is off", async () => {
     await q("UPDATE hr_link SET last_seen_at = now() - interval '1 hour'");
-    const r = await call("POST", "/read", { propertyId: 1, kind: "ALL" });
+    const r = await call("POST", "/read", {
+      propertyId: 1,
+      kind: "ALL",
+      sourceId,
+    });
     expect(r.status).toBe(409);
     expect(r.body.code).toBe("BRIDGE_OFFLINE");
     expect((await bridge("GET", "/next")).body.request).toBeNull();
@@ -185,7 +298,12 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
 
   it("hands a request out once, to its own hotel's bridge", async () => {
     const other = await newKey(2);
-    const one = { propertyId: 1, kind: "ONE", employeeCode: "129" };
+    const one = {
+      propertyId: 1,
+      kind: "ONE",
+      employeeCode: "129",
+      sourceId,
+    };
     const { id } = (await call("POST", "/read", one)).body;
     expect(
       (await bridge("GET", "/next", undefined, other)).body.request,
@@ -195,6 +313,12 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
       propertyId: 1,
       kind: "ONE",
       employeeCode: "129",
+      source: {
+        url: "http://hr.example.com",
+        username: "reader",
+        password: "hr-pass-1",
+        branch: "8",
+      },
     });
     expect((await bridge("GET", "/next")).body.request).toBeNull();
     const result = { requestId: id, errorCode: "HR_LOGIN_FAILED" };
@@ -204,13 +328,18 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     expect(await review(id)).toEqual({
       status: "FAILED",
       errorCode: "HR_LOGIN_FAILED",
+      branches: [],
     });
   });
 
   it("adds new employees, asking for a gender HR does not give", async () => {
     const id = await read([
       person("201"),
-      person("202", { Sex: 2 }),
+      person("202", {
+        Gender: "Female",
+        IdNumber: "29001011234527",
+        Mobile: "01000000000",
+      }),
       person("203", { Active: false }),
     ]);
     expect(
@@ -231,6 +360,9 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
       first_name: "Samir",
       first_name_ar: "سمير",
       gender: "F",
+      national_id: "29001011234527",
+      date_of_birth: "1990-01-01",
+      phone: "01000000000",
       status: "UNASSIGNED",
       hire_date: "2014-01-01",
       company_name: "White Hills",
@@ -272,6 +404,42 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
       phone: "010",
     });
     expect((await saved("202")).department_ar).not.toBe("");
+  });
+
+  it("replaces typed personal data only when told to, and hides it from those who may not see it", async () => {
+    const id = await read([
+      person("202", {
+        DepartmentName: "Front Office",
+        Mobile: "01222222222",
+        Address: "Street 1",
+      }),
+      // The same person under a new number.
+      person("950", { IdNumber: "29001011234567", Gender: "Male" }),
+    ]);
+    const [row, twin] = (await review(id)).data;
+    expect(row.changes).toEqual([
+      { field: "phone", from: "010", to: "01222222222", typed: true },
+      { field: "address", from: "", to: "Street 1" },
+    ]);
+    expect(twin.kind).toBe("duplicate");
+    mayViewSensitive = false;
+    const masked = JSON.stringify(await review(id));
+    mayViewSensitive = true;
+    for (const text of ["01222222222", "Street 1", "29001011234567"])
+      expect(masked).not.toContain(text);
+
+    const first = await apply(id);
+    expect(first).toMatchObject({ updated: ["202"], duplicates: ["950"] });
+    expect(await saved("950")).toBeUndefined();
+    expect(await saved("202")).toMatchObject({
+      phone: "010",
+      address: "Street 1",
+    });
+    expect((await review(id)).data[0].kind).toBe("differs");
+    expect((await apply(id, { takeHrCodes: ["202"] })).updated).toEqual([
+      "202",
+    ]);
+    expect((await saved("202")).phone).toBe("01222222222");
   });
 
   it("does not touch another person with the same number unless told to", async () => {

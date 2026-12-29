@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   HrRowSchema,
   hrDate,
+  idOwnerFinder,
   profileChanges,
   profileFinder,
   reviewRow,
@@ -73,13 +74,67 @@ describe("an employee as HR sends it", () => {
 
   it("does not guess a gender HR does not give", () => {
     expect(hr().gender).toBe(null);
-    expect(hr({ Sex: 2 }).gender).toBe("F");
+    expect(hr({ Gender: "Female" }).gender).toBe("F");
     expect(hr({ Gender: "Male" }).gender).toBe("M");
+    // Digit 13 of a valid national ID says it too.
+    expect(hr({ IdNumber: "29001011234527" }).gender).toBe("F");
+    expect(hr({ IdNumber: "29001011234537" }).gender).toBe("M");
   });
 
   it("takes the level's code, or the number in its name", () => {
     expect(hr().level).toBe("4");
     expect(hr({ LevelCode: "2" }).level).toBe("2");
+  });
+
+  it("cleans personal data, and leaves out what cannot be right", () => {
+    expect(
+      hr({
+        IdNumber: "٢٩٠٠١٠١١٢٣٤٥٦٧",
+        Nationality: "مصرية",
+        Mobile: "0100-000 0000 / 0111 111 1111",
+        Email: "A@Example.com",
+        BirthDate: "/Date(631144800000)/",
+      }),
+    ).toMatchObject({
+      nationalId: "29001011234567",
+      nationality: "Egyptian",
+      phone: "01000000000",
+      email: "a@example.com",
+      dateOfBirth: "1990-01-01",
+    });
+    expect(
+      hr({
+        IdNumber: "29013011234567",
+        Nationality: "Religion",
+        Mobile: "-",
+        Email: "none",
+        BirthDate: "/Date(-62135596800000)/",
+      }),
+    ).toMatchObject({
+      nationalId: "",
+      nationality: "",
+      phone: "",
+      email: "",
+      dateOfBirth: "",
+    });
+    expect(hr({ IdNumber: "29001011234567" }).dateOfBirth).toBe("1990-01-01");
+  });
+
+  it("does not take a contract end that has passed", () => {
+    expect(hr({ ContractExpireDate: "/Date(1388527200000)/" })).toMatchObject({
+      contractEndDate: "",
+      endedContract: "2014-01-01",
+    });
+    expect(hr({ ContractExpireDate: "2099-05-01" })).toMatchObject({
+      contractEndDate: "2099-05-01",
+      endedContract: "",
+    });
+    expect(hr({ ContractExpireDate: "9999-12-31" }).contractEndDate).toBe("");
+  });
+
+  it("accepts a picture only as a picture", () => {
+    expect(hr({ Photo: "data:image/png;base64,iVBORw==" }).photo).not.toBe("");
+    expect(hr({ Photo: "data:text/html;base64,iVBORw==" }).photo).toBe("");
   });
 
   it("drops a row with no number or no name", () => {
@@ -116,6 +171,75 @@ describe("comparing with the profiles here", () => {
       { field: "level", from: "4", to: "3" },
       { field: "worksAt", from: "", to: "White Hills" },
     ]);
+  });
+
+  it("fills personal data in, but asks before replacing what was typed", () => {
+    const e = hr({
+      IdNumber: "29001011234567",
+      Mobile: "01000000000",
+      Nationality: "Egyptian",
+      Gender: "Male",
+    });
+    const mine = profile({
+      nationalId: "",
+      phone: "01111111111",
+      nationality: "مصري",
+      dateOfBirth: "1990-01-01",
+      gender: "M",
+    });
+    const row = reviewRow(e, mine);
+    expect(row.kind).toBe("update");
+    expect(row.changes).toEqual([
+      { field: "nationalId", from: "", to: "29001011234567" },
+      { field: "phone", from: "01111111111", to: "01000000000", typed: true },
+    ]);
+    expect(profileChanges(e, mine).columns).toEqual({
+      nationalId: "29001011234567",
+    });
+    expect(profileChanges(e, mine, true).columns).toEqual({
+      nationalId: "29001011234567",
+      phone: "01000000000",
+    });
+    expect(reviewRow(e, { ...mine, nationalId: "29001011234567" }).kind).toBe(
+      "differs",
+    );
+    expect(
+      reviewRow(e, {
+        ...mine,
+        nationalId: "29001011234567",
+        phone: "+20 100 000 0000",
+      }).kind,
+    ).toBe("same");
+  });
+
+  it("leaves an open contract open", () => {
+    const e = hr({ ContractExpireDate: "2099-05-01" });
+    expect(profileChanges(e, profile({ openContract: true })).changes).toEqual(
+      [],
+    );
+    expect(profileChanges(e, profile()).columns).toEqual({
+      contractEndDate: "2099-05-01",
+    });
+  });
+
+  it("does not give two profiles one national ID", () => {
+    const other = {
+      ...profile(),
+      profileId: "900",
+      nationalId: "29001011234567",
+    };
+    const mine = profile({ nationalId: "" });
+    const find = idOwnerFinder([other, mine]);
+    const e = hr({ IdNumber: "29001011234567", Gender: "Male" });
+    const added = reviewRow(e, undefined, find(e));
+    expect(added.kind).toBe("duplicate");
+    expect(added.idOwner).toBe("900 محمد سمير حسن");
+    const updated = reviewRow(e, mine, find(e, mine));
+    expect(updated.changes.map((c) => c.field)).toEqual([
+      "dateOfBirth",
+      "gender",
+    ]);
+    expect(find(e, other)).toBe(undefined);
   });
 
   it("does not empty a field HR left empty, or replace the hotel's wording", () => {

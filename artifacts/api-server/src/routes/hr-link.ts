@@ -1,8 +1,9 @@
 /**
  * /api/hr-link — employees from the HR web system, reviewed and saved by a
  * person. A small program in the hotel (interfaces/hr-link-bridge) does the
- * reading and holds the HR account:
- *   1. POST /read      asks for one employee number, or for everyone
+ * reading, with an HR account saved here (/sources):
+ *   1. POST /read      asks for one employee number, for everyone, or for a
+ *                      test of the account
  *   2. the bridge picks the request up and answers (routes/hr-link-bridge.ts)
  *   3. GET /read/:id   compares the answer with the property's profiles
  *   4. POST /apply     adds and updates the ones the person chose
@@ -10,10 +11,11 @@
  */
 import { randomBytes } from "node:crypto";
 import { Router } from "express";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import {
   db,
   hrLinkRequestsTable,
+  hrLinkSourcesTable,
   hrLinkTable,
   profilesTable,
   withTenant,
@@ -24,17 +26,27 @@ import { logActivity } from "../lib/activity-logger.js";
 import { applyHrEmployees } from "../lib/hr-link/apply.js";
 import {
   ONLINE_MS,
+  READ_ALL_TIMEOUT_MS,
   READ_TIMEOUT_MS,
   hashHrLinkKey,
 } from "../lib/hr-link/bridge.js";
 import {
+  SENSITIVE_CHANGES,
+  idOwnerFinder,
   profileFinder,
   reviewRow,
   toHrEmployee,
   type HrEmployee,
   type HrRow,
+  type ReviewRow,
   type RowKind,
 } from "../lib/hr-link/employees.js";
+import {
+  MASKED_VALUE,
+  canViewSensitive,
+  maskSensitiveRecord,
+} from "../lib/sensitive-fields.js";
+import { encryptSecret } from "../lib/mfa.js";
 import { getCheckedPropertyId, getTenantId, su } from "../lib/request-utils.js";
 import { broadcastToProperty } from "../lib/websocket.js";
 import { requireAnyPermission } from "../middlewares/permissions.js";
@@ -44,6 +56,7 @@ import {
   HrLinkKeyBody,
   HrLinkReadBody,
   HrLinkReviewQuery,
+  HrLinkSourceBody,
   IdParams,
 } from "../validation/schemas.js";
 
@@ -59,6 +72,19 @@ function answeredEmployees(request: HrLinkRequest): HrEmployee[] {
     if (e && !byCode.has(e.code)) byCode.set(e.code, e);
   }
   return [...byCode.values()];
+}
+
+/** What a user without profiles.view_sensitive may see of a row. */
+function maskRow(row: ReviewRow): ReviewRow {
+  return {
+    ...maskSensitiveRecord(row),
+    photo: "",
+    changes: row.changes.map((c) =>
+      SENSITIVE_CHANGES.includes(c.field)
+        ? { ...c, from: c.from && MASKED_VALUE, to: MASKED_VALUE }
+        : c,
+    ),
+  };
 }
 
 async function findRequest(
@@ -77,6 +103,45 @@ async function findRequest(
   return request;
 }
 
+async function findSource(propertyId: number, id: number) {
+  const [source] = await db
+    .select()
+    .from(hrLinkSourcesTable)
+    .where(
+      and(
+        eq(hrLinkSourcesTable.id, id),
+        eq(hrLinkSourcesTable.propertyId, propertyId),
+      ),
+    );
+  return source;
+}
+type Source = NonNullable<Awaited<ReturnType<typeof findSource>>>;
+
+/**
+ * The encrypted password to use: the one typed now, else the saved one, but
+ * only with the address and user it was saved for. Otherwise anyone who can
+ * edit settings could have it sent to a site of their own.
+ */
+function passwordFor(
+  typed: { url: string; username: string; password?: string },
+  saved: Source | undefined,
+): string | null {
+  if (typed.password) return encryptSecret(typed.password);
+  return saved?.url === typed.url && saved.username === typed.username
+    ? saved.passwordEnc
+    : null;
+}
+const PASSWORD_NEEDED = {
+  error: "اكتب باسورد الـ HR للعنوان واليوزر دول.",
+  errorEn: "Type the HR password for this address and user.",
+  code: "PASSWORD_NEEDED",
+};
+const SOURCE_NOT_FOUND = {
+  error: "المصدر ده مش موجود.",
+  errorEn: "This source does not exist.",
+  code: "NOT_FOUND",
+};
+
 const isOnline = (lastSeenAt: Date | null | undefined): boolean =>
   !!lastSeenAt && Date.now() - lastSeenAt.getTime() < ONLINE_MS;
 
@@ -91,7 +156,17 @@ router.get("/status", canView, async (req, res): Promise<void> => {
     .select()
     .from(hrLinkTable)
     .where(eq(hrLinkTable.propertyId, propertyId));
+  const sources = await db
+    .select()
+    .from(hrLinkSourcesTable)
+    .where(eq(hrLinkSourcesTable.propertyId, propertyId))
+    .orderBy(asc(hrLinkSourcesTable.id));
   res.json({
+    // The password never leaves the server, not even encrypted.
+    sources: sources.map(({ passwordEnc, updatedBy: _by, ...s }) => ({
+      ...s,
+      hasPassword: !!passwordEnc,
+    })),
     linked: !!link,
     online: isOnline(link?.lastSeenAt),
     keyHint: link?.keyHint ?? null,
@@ -175,6 +250,102 @@ router.delete(
   },
 );
 
+// ─── POST /hr-link/sources, PUT and DELETE /hr-link/sources/:id ──────────────
+async function saveSource(req: any, res: any, id: number | null) {
+  const propertyId = getCheckedPropertyId(req);
+  if (!propertyId) {
+    res.status(400).json({ error: "propertyId is required" });
+    return;
+  }
+  const { password, propertyId: _property, ...values } = req.body;
+  const saved = id === null ? undefined : await findSource(propertyId, id);
+  if (id !== null && !saved) {
+    res.status(404).json(SOURCE_NOT_FOUND);
+    return;
+  }
+  const passwordEnc = passwordFor({ ...values, password }, saved);
+  if (!passwordEnc) {
+    res.status(400).json(PASSWORD_NEEDED);
+    return;
+  }
+  const s = su(req);
+  const row = {
+    ...values,
+    passwordEnc,
+    updatedBy: String(s.username),
+    updatedAt: new Date(),
+  };
+  const [done] = saved
+    ? await db
+        .update(hrLinkSourcesTable)
+        .set(row)
+        .where(eq(hrLinkSourcesTable.id, saved.id))
+        .returning({ id: hrLinkSourcesTable.id })
+    : await db
+        .insert(hrLinkSourcesTable)
+        .values({ ...row, propertyId })
+        .returning({ id: hrLinkSourcesTable.id });
+  await logActivity({
+    req,
+    propertyId,
+    username: s.username,
+    userId: s.userId,
+    userRole: s.userRole,
+    action: `${saved ? "تعديل" : "إضافة"} مصدر موظفي الـ HR: ${values.label}`,
+    actionType: saved ? "UPDATE" : "CREATE",
+    module: "hr_sync",
+    entityType: "hr_link_source",
+    entityId: done!.id,
+  });
+  res.status(saved ? 200 : 201).json({ id: done!.id });
+}
+router.post(
+  "/sources",
+  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  validate({ body: HrLinkSourceBody }),
+  (req, res) => saveSource(req, res, null),
+);
+router.put(
+  "/sources/:id",
+  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  validate({ params: IdParams, body: HrLinkSourceBody }),
+  (req, res) => saveSource(req, res, Number(req.params.id)),
+);
+router.delete(
+  "/sources/:id",
+  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  validate({ params: IdParams }),
+  async (req, res): Promise<void> => {
+    const propertyId = getCheckedPropertyId(req);
+    if (!propertyId) {
+      res.status(400).json({ error: "propertyId is required" });
+      return;
+    }
+    const source = await findSource(propertyId, Number(req.params.id));
+    if (!source) {
+      res.status(404).json(SOURCE_NOT_FOUND);
+      return;
+    }
+    await db
+      .delete(hrLinkSourcesTable)
+      .where(eq(hrLinkSourcesTable.id, source.id));
+    const s = su(req);
+    await logActivity({
+      req,
+      propertyId,
+      username: s.username,
+      userId: s.userId,
+      userRole: s.userRole,
+      action: `حذف مصدر موظفي الـ HR: ${source.label}`,
+      actionType: "DELETE",
+      module: "hr_sync",
+      entityType: "hr_link_source",
+      entityId: source.id,
+    });
+    res.json({ success: true });
+  },
+);
+
 // ─── POST /hr-link/read — ask HR for one employee number, or everyone ────────
 router.post(
   "/read",
@@ -199,11 +370,25 @@ router.post(
       });
       return;
     }
+    const { kind, sourceId } = req.body;
+    const saved = sourceId ? await findSource(propertyId, sourceId) : undefined;
+    if (kind !== "TEST" && !saved?.isActive) {
+      res.status(404).json(SOURCE_NOT_FOUND);
+      return;
+    }
+    const { url, username, branch } = kind === "TEST" ? req.body : saved!;
+    const passwordEnc =
+      kind === "TEST" ? passwordFor(req.body, saved) : saved!.passwordEnc;
+    if (!passwordEnc) {
+      res.status(400).json(PASSWORD_NEEDED);
+      return;
+    }
     const [request] = await db
       .insert(hrLinkRequestsTable)
       .values({
         propertyId,
-        kind: req.body.kind,
+        kind,
+        account: { url, username, branch, passwordEnc },
         employeeCode: req.body.employeeCode ?? null,
         requestedBy: String(su(req).username),
       })
@@ -229,13 +414,22 @@ router.get(
       return;
     }
     if (request.status !== "DONE") {
+      const allowed =
+        request.kind === "ALL" && request.status === "RUNNING"
+          ? READ_ALL_TIMEOUT_MS
+          : READ_TIMEOUT_MS;
       const late =
         request.status !== "FAILED" &&
-        Date.now() - request.createdAt.getTime() > READ_TIMEOUT_MS;
+        Date.now() - request.createdAt.getTime() > allowed;
       res.json({
         status: late ? "FAILED" : request.status,
         errorCode: late ? "TIMEOUT" : request.errorCode,
+        branches: request.info?.branches ?? [],
       });
+      return;
+    }
+    if (request.kind === "TEST") {
+      res.json({ status: "DONE", kind: "TEST", ...request.info?.test });
       return;
     }
 
@@ -245,19 +439,22 @@ router.get(
       show?: RowKind;
       search?: string;
     };
-    const find = profileFinder(
-      await withTenant(propertyId, (tenantDb) =>
-        tenantDb.select().from(profilesTable),
-      ),
+    const profiles = await withTenant(propertyId, (tenantDb) =>
+      tenantDb.select().from(profilesTable),
     );
-    const rows = answeredEmployees(request).map((e) =>
-      reviewRow(e, find(e.code)),
-    );
+    const find = profileFinder(profiles);
+    const findIdOwner = idOwnerFinder(profiles);
+    const rows = answeredEmployees(request).map((e) => {
+      const profile = find(e.code);
+      return reviewRow(e, profile, findIdOwner(e, profile));
+    });
     const counts: Record<RowKind, number> = {
       new: 0,
       update: 0,
+      differs: 0,
       same: 0,
       check: 0,
+      duplicate: 0,
       inactive: 0,
     };
     for (const r of rows) counts[r.kind]++;
@@ -267,6 +464,7 @@ router.get(
         (!search ||
           matchesSearch([r.code, r.nameEn, r.nameAr, r.department], search)),
     );
+    const shown = found.slice((page - 1) * limit, page * limit);
     res.json({
       status: "DONE",
       kind: request.kind,
@@ -275,7 +473,9 @@ router.get(
         .length,
       // The hotels in the answer: the HR account decides which ones it sees.
       locations: [...new Set(rows.map((r) => r.location).filter(Boolean))],
-      data: found.slice((page - 1) * limit, page * limit),
+      // Rows with something HR would not give this time.
+      incomplete: rows.filter((r) => r.incomplete).length,
+      data: canViewSensitive(req) ? shown : shown.map(maskRow),
       pagination: {
         total: found.length,
         page,
@@ -299,7 +499,7 @@ router.post(
     }
     const { requestId, ...choice } = req.body;
     const request = await findRequest(propertyId, requestId);
-    if (request?.status !== "DONE") {
+    if (request?.status !== "DONE" || request.kind === "TEST") {
       res.status(404).json({
         error: "البيانات دي اتمسحت. اطلبها من الـ HR تاني.",
         errorEn: "This data was cleared. Ask HR for it again.",

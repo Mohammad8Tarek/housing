@@ -1,5 +1,5 @@
 /**
- * /api/hr-link/bridge — the two calls the on-site bridge makes
+ * /api/hr-link/bridge — the calls the on-site bridge makes
  * (interfaces/hr-link-bridge): "is there something to read?" and "here is what
  * HR answered". It signs in with its property's key, and can neither read
  * profiles nor change them: a person reviews and saves its answers
@@ -8,16 +8,36 @@
 import { Router } from "express";
 import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db, hrLinkRequestsTable, hrLinkTable } from "@workspace/db";
+import {
+  db,
+  hrLinkRequestsTable,
+  hrLinkTable,
+  type HrLinkAccount,
+} from "@workspace/db";
 import {
   KEEP_ANSWERS_MS,
   READ_TIMEOUT_MS,
   hashHrLinkKey,
 } from "../lib/hr-link/bridge.js";
 import { HrRowSchema } from "../lib/hr-link/employees.js";
+import { logger } from "../lib/logger.js";
+import { decryptSecret } from "../lib/mfa.js";
 import { validate } from "../middlewares/validate.js";
 
 const router: Router = Router();
+
+/** The account as the bridge needs it; null when it cannot be read. */
+function openAccount(account: HrLinkAccount | null) {
+  if (!account) return null;
+  try {
+    const { passwordEnc, ...rest } = account;
+    return { ...rest, password: decryptSecret(passwordEnc) };
+  } catch {
+    // The server's key changed since the password was saved.
+    logger.warn("[hr-link] a saved HR password cannot be read any more");
+    return null;
+  }
+}
 
 let lastCleanup = 0;
 
@@ -83,10 +103,32 @@ router.get("/next", async (_req, res): Promise<void> => {
       id: hrLinkRequestsTable.id,
       kind: hrLinkRequestsTable.kind,
       employeeCode: hrLinkRequestsTable.employeeCode,
+      account: hrLinkRequestsTable.account,
     });
+  res.setHeader("Cache-Control", "no-store");
+  if (!request) {
+    res.json({ request: null });
+    return;
+  }
+  const { account, ...rest } = request;
+  const source = openAccount(account);
+  // The account leaves the database with the hand-out.
+  await db
+    .update(hrLinkRequestsTable)
+    .set({
+      account: null,
+      ...(!source && { status: "FAILED", errorCode: "HR_PASSWORD" }),
+    })
+    .where(eq(hrLinkRequestsTable.id, request.id));
   // propertyId goes back with the answer so that only this hotel's open
   // screens are told to refresh; the key alone decides whose answer it is.
-  res.json({ request: request ? { ...request, propertyId } : null });
+  res.json({ request: source ? { ...rest, propertyId, source } : null });
+});
+
+// GET /alive — sent during a long read, when /next is not asked. The key check
+// above has already noted it.
+router.get("/alive", (_req, res) => {
+  res.json({ success: true });
 });
 
 const ResultBody = z.union([
@@ -96,6 +138,19 @@ const ResultBody = z.union([
   }),
   z.object({
     requestId: z.number().int().positive(),
+    test: z.object({
+      total: z.number().int().nonnegative(),
+      locations: z.array(z.string().max(200)).max(100),
+    }),
+  }),
+  z.object({
+    requestId: z.number().int().positive(),
+    branches: z
+      .array(
+        z.object({ name: z.string().max(200), number: z.string().max(20) }),
+      )
+      .max(200)
+      .optional(),
     errorCode: z.enum([
       "HR_UNREACHABLE",
       "HR_LOGIN_FAILED",
@@ -118,7 +173,13 @@ router.post(
       .set(
         "employees" in answer
           ? { status: "DONE", employees: answer.employees }
-          : { status: "FAILED", errorCode: answer.errorCode },
+          : "test" in answer
+            ? { status: "DONE", info: { test: answer.test } }
+            : {
+                status: "FAILED",
+                errorCode: answer.errorCode,
+                info: { branches: answer.branches },
+              },
       )
       .where(
         and(
