@@ -846,6 +846,13 @@ export const TENANT_MIGRATIONS: Migration[] = [
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS passport_expiry_date TEXT",
   },
   {
+    name: "profiles.section_contract_marital",
+    q: `ALTER TABLE profiles ADD COLUMN IF NOT EXISTS section TEXT NOT NULL DEFAULT '';
+        ALTER TABLE profiles ADD COLUMN IF NOT EXISTS contract_type TEXT NOT NULL DEFAULT '';
+        ALTER TABLE profiles ADD COLUMN IF NOT EXISTS contract_start_date TEXT;
+        ALTER TABLE profiles ADD COLUMN IF NOT EXISTS marital_status TEXT NOT NULL DEFAULT '';`,
+  },
+  {
     name: "profiles.id_documents",
     q: "ALTER TABLE profiles ADD COLUMN IF NOT EXISTS id_documents JSONB DEFAULT '[]'::jsonb",
   },

@@ -206,6 +206,10 @@ describe.skipIf(!ADMIN_URL)("moving between hotels", () => {
       id_expiry_date: "2027-03-01",
       passport_expiry_date: "2028-04-02",
       open_contract: true,
+      section: "Pastry",
+      contract_type: "Yearly",
+      contract_start_date: "2026-01-01",
+      marital_status: "MARRIED",
     });
     const stay = await house(1, id);
     expect(stay.status).toBe(201);
@@ -227,6 +231,10 @@ describe.skipIf(!ADMIN_URL)("moving between hotels", () => {
       passport_expiry_date: "2028-04-02",
       open_contract: true,
       contract_end_date: null,
+      section: "Pastry",
+      contract_type: "Yearly",
+      contract_start_date: "2026-01-01",
+      marital_status: "MARRIED",
     });
     expect((await profile(1, "M1")).status).toBe("TRANSFERRED");
     expect(pushed).toHaveLength(1);

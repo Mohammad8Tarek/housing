@@ -18,7 +18,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 /** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
 const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
 const LOGIN = "/Login";
@@ -29,6 +29,11 @@ const INFO = "/WorkFlow/ChangeEmployeeDataRequest/GetEmployeeInfo";
 const PROFILE = "/MyEmployee/MyProfile";
 const CONTRACTS = "/MyEmployee/EmployeesSubContractsView_Read";
 const CARD = "/Personal/Employee/Details";
+/** Pages that may list what HR's marital status numbers mean. */
+const REQUEST_PAGES = [
+  "/WorkFlow/ChangeEmployeeDataRequest",
+  "/WorkFlow/ChangeEmployeeDataRequest/Index",
+];
 const PAGE_SIZE = 100;
 const MAX_PAGES = 200;
 const POLL_MS = 5_000;
@@ -46,6 +51,7 @@ const FIELDS = [
   "Arabic_Name",
   "LocationName",
   "DepartmentName",
+  "SectionName",
   "PositionName",
   "LevelCode",
   "LevelName",
@@ -53,10 +59,13 @@ const FIELDS = [
   "HiringDateString",
   "Active",
   "ContractExpireDate",
+  "ContractDate",
+  "ContractType",
   "BirthDate",
   "IdNumber",
   "Nationality",
   "Gender",
+  "MaritalStatus",
   "Mobile",
   "Email",
   "Address",
@@ -240,6 +249,9 @@ function valueOf(texts, labels, looksRight) {
   return undefined;
 }
 
+const MARITAL =
+  /^(single|unmarried|bachelor|married|divorced|widow|[أا]عزب|عزباء|[آا]نس[ةه]|متزوج|مطلق|[أا]رمل)/i;
+
 const PROFILE_LABELS = {
   IdNumber: [
     ["Id Number", "National ID", "National Id Number", "الرقم القومي"],
@@ -253,6 +265,10 @@ const PROFILE_LABELS = {
   Gender: [
     ["Gender", "Sex", "النوع", "الجنس"],
     /^(male|female|ذكر|[أا]نث[ىي])$/i,
+  ],
+  MaritalStatus: [
+    ["Marital Status", "Marital State", "Social Status", "الحالة الاجتماعية"],
+    MARITAL,
   ],
   Mobile: [
     ["Mobile Number", "Mobile", "رقم الموبايل", "الموبايل", "رقم المحمول"],
@@ -284,26 +300,86 @@ const sameName = (a, b) =>
 const shape = (v) =>
   String(v).slice(0, 40).replace(/\d/g, "9").replace(/\p{L}/gu, "a");
 
-/** The contract ends in HR's rows, and in words why there is none. */
-function contractEnds(rows) {
-  const isEnd = /^contract.*(expir|end)/i;
-  const cells = rows.flatMap((row) =>
-    Object.entries(row ?? {}).filter(([k]) => isEnd.test(k)),
-  );
+/** A contract's day, or nothing: HR's blank date is in the year 1 or 1900. */
+const contractDay = (v) => {
+  const day = dayOf(v);
+  return day > "1950" ? day : undefined;
+};
+
+/** The contracts in HR's rows, and in words why none has an end. */
+function readRows(rows) {
+  const endOf = (row) =>
+    Object.entries(row ?? {}).filter(([k]) =>
+      /^contract.*(expir|end)/i.test(k),
+    );
+  const contracts = rows.map((row) => ({
+    start: contractDay(row?.ContractDate),
+    end: endOf(row)
+      .map(([, v]) => contractDay(v))
+      .find(Boolean),
+    type: [row?.Contract_NameEN, row?.Contract_NameAR, row?.ContractName].find(
+      (v) => v != null && String(v).trim(),
+    ),
+  }));
+  const cells = rows.flatMap(endOf);
   const filled = cells.map(([, v]) => v).filter((v) => v != null && v !== "");
-  const days = filled
-    .map(dayOf)
-    // HR's blank date is in the year 1 or 1900.
-    .filter((day) => day > "1950");
   const why = !rows.length
     ? "no rows"
-    : !cells.length
-      ? `no such column. Its columns: ${Object.keys(rows[0]).slice(0, 40).join(", ")}`
-      : !filled.length
-        ? "nothing recorded"
-        : `a date this program cannot read (${shape(filled[0])})`;
-  return { days, why };
+    : contracts.some((c) => c.end)
+      ? "only the end of an older contract"
+      : !cells.length
+        ? `no such column. Its columns: ${Object.keys(rows[0]).slice(0, 40).join(", ")}`
+        : !filled.length
+          ? "nothing recorded"
+          : `a date this program cannot read (${shape(filled[0])})`;
+  return { contracts, why };
 }
+
+/** The newest contract: by its start, or by its end where a start is missing. */
+const newest = (contracts) =>
+  contracts.reduce((best, c) => {
+    if (!best) return c;
+    const by =
+      best.start && c.start && best.start !== c.start ? "start" : "end";
+    return (c[by] ?? "") > (best[by] ?? "") ? c : best;
+  }, undefined);
+
+/**
+ * What HR's numbers for the marital status mean, from a drop-down list of a
+ * page: a plain one, or one a script fills from data in the page.
+ */
+function maritalNames(html) {
+  const names = new Map();
+  const add = (code, name) => {
+    if (MARITAL.test(String(name).trim()))
+      names.set(String(code).trim(), String(name).trim());
+  };
+  for (const m of html.matchAll(
+    /<select\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/select>/gi,
+  )) {
+    const list = readList(m[1], m[2]);
+    if (/marital|social/i.test(list.name))
+      for (const o of list.options) add(o.value, o.text);
+  }
+  // {"Text":"Married","Value":"2"}, whatever the two are called.
+  for (const [item] of html.matchAll(/\{[^{}]{1,300}\}/g)) {
+    const values = [...item.matchAll(/:\s*(?:"((?:[^"\\]|\\.)*)"|(\d+))/g)].map(
+      (m) => (m[1] === undefined ? m[2] : unescaped(m[1])),
+    );
+    const name = values.find((v) => MARITAL.test(v));
+    const code = values.find((v) => /^\d{1,3}$/.test(v));
+    if (name && code) add(code, name);
+  }
+  return names;
+}
+
+const unescaped = (text) => {
+  try {
+    return JSON.parse(`"${text}"`);
+  } catch {
+    return text;
+  }
+};
 
 const hasPasswordBox = (html) =>
   inputsOf(html).some((i) => i.type === "password");
@@ -615,18 +691,41 @@ class HrClient {
     return rows;
   }
 
-  /** The end of the latest contract, wherever HR has it. */
-  async readContractEnd(employee, row) {
-    const listed = contractEnds(row ? [row] : []);
-    const latest = (days) => [...days].sort().at(-1);
-    // A renewal may only be in the contracts tab.
-    if (latest(listed.days) >= today()) return latest(listed.days);
+  /** The newest contract: when it starts and ends, and its type. */
+  async readContract(employee, row) {
+    const listed = readRows(row ? [row] : []);
     const rows = await this.extra("contracts", employee, () =>
       this.readContracts(employee.EmployeeCode),
     );
-    const contracts = contractEnds(rows ?? []);
-    this.why.ContractExpireDate = `directory: ${row ? listed.why : "not read, see below"}; contracts tab: ${rows ? contracts.why : "not read, see below"}`;
-    return latest([...listed.days, ...contracts.days]);
+    // The tab first: of the same contract, it also has the type.
+    const tab = readRows(rows ?? []);
+    const contract = newest([...tab.contracts, ...listed.contracts]) ?? {};
+    this.why.ContractExpireDate = `directory: ${row ? listed.why : "not read, see below"}; contracts tab: ${rows ? tab.why : "not read, see below"}`;
+    return contract;
+  }
+
+  /**
+   * The marital status in words. HR's data only has a number, so its meaning
+   * comes from the profile page or from a list of choices elsewhere in HR.
+   */
+  async readMaritalStatus(employee, code, onProfile) {
+    if (onProfile) return onProfile;
+    if (code == null || !String(code).trim()) return undefined;
+    this.marital ??= (async () => {
+      const seen = [];
+      for (const url of REQUEST_PAGES) {
+        const page = await this.open(url).catch(() => null);
+        const names = page?.status === 200 && maritalNames(page.text);
+        if (names?.size) return names;
+        seen.push(`${url}: ${page?.status ?? "no answer"}`);
+      }
+      this.problems.set(
+        "marital status",
+        `HR has it as a number, and no list of what the numbers mean (${seen.join(", ")})`,
+      );
+      return new Map();
+    })();
+    return (await this.marital).get(String(code).trim());
   }
 
   /** Email and photo address as the employee's card shows them. */
@@ -716,6 +815,7 @@ class HrClient {
     this.sources = {};
     this.problems.clear();
     this.why = {};
+    this.marital = null;
     const directory = await this.extra("directory", null, () =>
       this.readDirectory(),
     );
@@ -734,7 +834,10 @@ class HrClient {
         const value = values.find((v) => v != null && String(v).trim());
         if (value != null) e[field] = value;
       };
-      set("ContractExpireDate", await this.readContractEnd(e, row));
+      const contract = await this.readContract(e, row);
+      set("ContractExpireDate", contract.end);
+      set("ContractDate", contract.start);
+      set("ContractType", contract.type);
       set("Email", row?.Email);
       set("Mobile", row?.Mobile, info?.Mobile, profile?.Mobile);
       set("BirthDate", info?.BirthDate, dayOf(profile?.BirthDate));
@@ -742,6 +845,14 @@ class HrClient {
       set("IdNumber", profile?.IdNumber);
       set("Nationality", profile?.Nationality);
       set("Gender", profile?.Gender);
+      set(
+        "MaritalStatus",
+        await this.readMaritalStatus(
+          e,
+          info?.MaritalCode,
+          profile?.MaritalStatus,
+        ),
+      );
       if (!withPhoto) return;
       let image = row?.ImagePath;
       if (!e.Email || !image) {

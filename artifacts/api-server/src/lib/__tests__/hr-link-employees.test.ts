@@ -132,6 +132,32 @@ describe("an employee as HR sends it", () => {
     expect(hr({ ContractExpireDate: "9999-12-31" }).contractEndDate).toBe("");
   });
 
+  it("reads the section, the contract and the marital status", () => {
+    expect(
+      hr({
+        SectionName: "Pastry",
+        ContractType: "Yearly",
+        ContractDate: "2026-01-01",
+        MaritalStatus: "متزوج ويعول",
+        Amount: 5000,
+      }),
+    ).toMatchObject({
+      section: "Pastry",
+      contractType: "Yearly",
+      contractStartDate: "2026-01-01",
+      maritalStatus: "MARRIED",
+    });
+    for (const [raw, status] of [
+      ["Single", "SINGLE"],
+      ["أعزب", "SINGLE"],
+      ["Widow", "WIDOWED"],
+      ["مطلقة", "DIVORCED"],
+      ["2", ""],
+    ])
+      expect(hr({ MaritalStatus: raw }).maritalStatus).toBe(status);
+    expect(JSON.stringify(hr({ Amount: 987654 }))).not.toContain("987654");
+  });
+
   it("accepts a picture only as a picture", () => {
     expect(hr({ Photo: "data:image/png;base64,iVBORw==" }).photo).not.toBe("");
     expect(hr({ Photo: "data:text/html;base64,iVBORw==" }).photo).toBe("");

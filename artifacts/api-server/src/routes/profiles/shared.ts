@@ -10,6 +10,7 @@ import {
   type FieldIssue,
   type FieldKind,
 } from "../../validation/field-rules.js";
+import { MASKED_VALUE } from "../../lib/sensitive-fields.js";
 
 export const MAX_PROFILE_LIST_ROWS = Number(
   process.env["API_MAX_PROFILE_LIST_ROWS"] ?? 2000,
@@ -94,6 +95,8 @@ export function normalizeProfileDigits(body: Record<string, unknown>): void {
   normalizeDigitFields(body, ["profileId", "nationalId", "phone"]);
 }
 
+export const MARITAL_STATUSES = ["SINGLE", "MARRIED", "DIVORCED", "WIDOWED"];
+
 /** Empty (not recorded) or a real calendar date as YYYY-MM-DD. */
 export function isExpiryDateValue(v: unknown): boolean {
   if (v === null || v === undefined || v === "") return true;
@@ -137,6 +140,7 @@ export function profileFieldIssue(
   for (const [field, ar, en] of [
     ["idExpiryDate", "تاريخ انتهاء البطاقة", "ID card expiry date"],
     ["passportExpiryDate", "تاريخ انتهاء جواز السفر", "Passport expiry date"],
+    ["contractStartDate", "تاريخ بداية العقد", "Contract start date"],
   ] as const) {
     if (changed(field) && !isExpiryDateValue(body[field])) {
       return {
@@ -146,6 +150,17 @@ export function profileFieldIssue(
       };
     }
   }
+  if (
+    changed("maritalStatus") &&
+    !["", MASKED_VALUE, ...MARITAL_STATUSES].includes(
+      String(body.maritalStatus ?? ""),
+    )
+  )
+    return {
+      field: "maritalStatus",
+      ar: "الحالة الاجتماعية غير معروفة",
+      en: "Unknown marital status",
+    };
   if (changed("contractEndDate") || changed("hireDate")) {
     const hire =
       body.hireDate !== undefined ? body.hireDate : previous?.hireDate;

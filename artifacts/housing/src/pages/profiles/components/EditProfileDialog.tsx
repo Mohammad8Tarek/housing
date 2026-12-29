@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
+import { ContractDetailsFields } from "./ContractDetailsFields";
 import { DocumentExpiryFields } from "./DocumentExpiryFields";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -161,6 +162,10 @@ export function EditProfileDialog({
     contractEndDate: profile.contractEndDate ?? "",
     idExpiryDate: toIsoDay(profile.idExpiryDate) || "",
     passportExpiryDate: toIsoDay(profile.passportExpiryDate) || "",
+    section: profile.section ?? "",
+    contractType: profile.contractType ?? "",
+    contractStartDate: toIsoDay(profile.contractStartDate),
+    maritalStatus: profile.maritalStatus ?? "",
     openContract: profile.openContract ?? false,
     idDocuments: profile.idDocuments || [],
   });
@@ -1352,6 +1357,12 @@ export function EditProfileDialog({
                       </p>
                     </div>
                   </div>
+
+                  <ContractDetailsFields
+                    ar={ar}
+                    value={form}
+                    onChange={(key, v) => set(key, v)}
+                  />
 
                   {/* Department + Job Title: pick once, Arabic filled from the list */}
                   <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">

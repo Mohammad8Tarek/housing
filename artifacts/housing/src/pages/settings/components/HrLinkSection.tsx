@@ -60,7 +60,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { requestError } from "@/pages/accommodation/waiting-list/types";
+import { useProperty } from "@/context/PropertyContext";
 import { formatDate, formatDateTime } from "@/lib/date-utils";
+import { maritalStatusText } from "@/pages/profiles/marital-status";
 import { HrLinkSources } from "./HrLinkSources";
 import { FAILURE, post, type LinkStatus, type Text } from "./hr-link-shared";
 
@@ -93,6 +95,10 @@ interface ReviewRow {
   address: string;
   contractEndDate: string;
   endedContract: string;
+  section: string;
+  contractType: string;
+  contractStartDate: string;
+  maritalStatus: string;
   photo: string;
   incomplete: boolean;
   kind: RowKind;
@@ -140,7 +146,12 @@ const GENDER: Record<string, Text> = {
   M: { ar: "ذكر", en: "Male" },
   F: { ar: "أنثى", en: "Female" },
 };
-const DATE_FIELDS = ["hireDate", "dateOfBirth", "contractEndDate"];
+const DATE_FIELDS = [
+  "hireDate",
+  "dateOfBirth",
+  "contractStartDate",
+  "contractEndDate",
+];
 /** What is saved for a new employee, besides the columns of the table. */
 const PERSONAL_FIELDS = [
   "gender",
@@ -150,6 +161,10 @@ const PERSONAL_FIELDS = [
   "phone",
   "email",
   "address",
+  "maritalStatus",
+  "section",
+  "contractType",
+  "contractStartDate",
   "contractEndDate",
 ] as const;
 const FIELD_LABEL: Record<string, Text> = {
@@ -168,6 +183,10 @@ const FIELD_LABEL: Record<string, Text> = {
   email: { ar: "الإيميل", en: "Email" },
   address: { ar: "العنوان", en: "Address" },
   contractEndDate: { ar: "نهاية العقد", en: "Contract end" },
+  section: { ar: "القسم الفرعي", en: "Section" },
+  contractType: { ar: "نوع العقد", en: "Contract type" },
+  contractStartDate: { ar: "بداية العقد", en: "Contract start" },
+  maritalStatus: { ar: "الحالة الاجتماعية", en: "Marital status" },
 };
 export function HrLinkSection({
   propertyId,
@@ -191,7 +210,10 @@ export function HrLinkSection({
 
 function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
   const [code, setCode] = useState("");
-  const [requestId, setRequestId] = useState<number | null>(null);
+  /** What was asked for, and the source it is read from. */
+  const [request, setRequest] = useState<{ id: number; from: string } | null>(
+    null,
+  );
   const [chosen, setChosen] = useState<number | null>(null);
 
   const { data: link } = useQuery({
@@ -211,8 +233,11 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
         propertyId,
         sourceId: source?.id,
         ...(employeeCode ? { kind: "ONE", employeeCode } : { kind: "ALL" }),
-      }),
-    onSuccess: ({ id }) => setRequestId(id),
+      }).then(({ id }) => ({
+        id,
+        from: [source?.label, source?.branch].filter(Boolean).join(" - "),
+      })),
+    onSuccess: setRequest,
     onError: (e) => toast.error(requestError(e, ar)),
   });
 
@@ -308,11 +333,12 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
             )}
           </PermissionGate>
 
-          {requestId !== null && (
+          {request && (
             <ReviewList
-              key={requestId}
+              key={request.id}
               propertyId={propertyId}
-              requestId={requestId}
+              requestId={request.id}
+              from={request.from}
               ar={ar}
             />
           )}
@@ -564,12 +590,17 @@ function LinkCard({
 function ReviewList({
   propertyId,
   requestId,
+  from,
   ar,
 }: {
   propertyId: number;
   requestId: number;
+  /** The source's name and branch. */
+  from: string;
   ar: boolean;
 }) {
+  const { properties } = useProperty();
+  const hotel = properties.find((p) => p.id === propertyId);
   const queryClient = useQueryClient();
   const [show, setShow] = useState<RowKind | "all">("all");
   const [search, setSearch] = useState("");
@@ -703,11 +734,22 @@ function ReviewList({
       ? formatDate(value)
       : field === "gender"
         ? t(GENDER[value] ?? { ar: value, en: value })
-        : value;
+        : field === "maritalStatus"
+          ? maritalStatusText(value, ar)
+          : value;
   const label = (field: string) =>
     t(FIELD_LABEL[field] ?? { ar: field, en: field });
   return (
     <div className="space-y-3">
+      <p className="text-sm">
+        {ar ? "من الـ HR: " : "From HR: "}
+        <bdi className="font-semibold">{from}</bdi>
+        {" • "}
+        {ar ? "هيتحفظوا في: " : "Saved in: "}
+        <bdi className="font-semibold">
+          {hotel?.displayName || hotel?.name || ""}
+        </bdi>
+      </p>
       {data.locations.length > 0 && (
         <p className="text-xs text-muted-foreground">
           {ar ? "الفنادق اللي في البيانات: " : "Hotels in this data: "}

@@ -116,8 +116,8 @@ export function HrLinkSources({
           </CardTitle>
           <CardDescription className="text-xs">
             {ar
-              ? "حساب الدخول والفرع اللي هنجيب منه موظفين الفندق ده."
-              : "The account and branch this hotel's employees are read from."}
+              ? "الحسابات والفروع اللي الموظفين بيتجابوا منها. ممكن تضيف أكتر من مصدر، ومن أي فرع."
+              : "The accounts and branches employees are read from. Add as many as you need, from any branch."}
           </CardDescription>
         </div>
         <PermissionGate

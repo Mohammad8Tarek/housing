@@ -25,6 +25,7 @@ import {
   su,
   assertPropertyAccess,
 } from "../../lib/request-utils.js";
+import { MASKED_VALUE } from "../../lib/sensitive-fields.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
 import { checkoutStayInTx } from "../../lib/stay-checkout.js";
 import { enrichProfileBilingual } from "../../lib/bilingual-translator.js";
@@ -273,6 +274,10 @@ router.patch(
           "openContract",
           "idExpiryDate",
           "passportExpiryDate",
+          "section",
+          "contractType",
+          "contractStartDate",
+          "maritalStatus",
         ];
 
         const cleanProfileData: Record<string, any> = {};
@@ -294,7 +299,14 @@ router.patch(
         }
         if (cleanProfileData.contractEndDate === "")
           cleanProfileData.contractEndDate = null;
-        for (const k of ["idExpiryDate", "passportExpiryDate"]) {
+        // Shown as "***" to users who may not see it: keep what is stored.
+        if (cleanProfileData.maritalStatus === MASKED_VALUE)
+          delete cleanProfileData.maritalStatus;
+        for (const k of [
+          "idExpiryDate",
+          "passportExpiryDate",
+          "contractStartDate",
+        ]) {
           if (cleanProfileData[k] === "") cleanProfileData[k] = null;
         }
 

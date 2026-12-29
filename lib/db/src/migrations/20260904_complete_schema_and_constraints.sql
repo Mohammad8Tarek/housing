@@ -1314,6 +1314,10 @@ BEGIN
       "open_contract" BOOLEAN NOT NULL DEFAULT FALSE,
       "id_expiry_date" TEXT,
       "passport_expiry_date" TEXT,
+      "section" TEXT NOT NULL DEFAULT ''::text,
+      "contract_type" TEXT NOT NULL DEFAULT ''::text,
+      "contract_start_date" TEXT,
+      "marital_status" TEXT NOT NULL DEFAULT ''::text,
       "id_documents" JSONB DEFAULT '[]'::jsonb,
       "previous_profile_id" TEXT DEFAULT ''::text
     );
@@ -1356,6 +1360,10 @@ BEGIN
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "open_contract" BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "id_expiry_date" TEXT;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "passport_expiry_date" TEXT;
+    ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "section" TEXT NOT NULL DEFAULT ''::text;
+    ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "contract_type" TEXT NOT NULL DEFAULT ''::text;
+    ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "contract_start_date" TEXT;
+    ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "marital_status" TEXT NOT NULL DEFAULT ''::text;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "id_documents" JSONB DEFAULT '[]'::jsonb;
     ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "previous_profile_id" TEXT DEFAULT ''::text;
 

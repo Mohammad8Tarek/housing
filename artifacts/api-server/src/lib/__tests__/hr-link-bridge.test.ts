@@ -46,13 +46,12 @@ let branches: string;
 let loginAnswer: object | null;
 /** The directory's rows, from the usual ones. */
 let directory: (rows: any[]) => any[];
+/** The page to ask HR for a change of data. */
+let requestPage: string;
 /** What the contracts tab answers. */
 let contracts: object;
 const contractRows = (...ends: unknown[]) => ({
-  Data: ends.map((ContractExpireDate) => ({
-    ContractExpireDate,
-    Amount: 987654,
-  })),
+  Data: ends.map((ContractExpireDate) => ({ ContractExpireDate })),
 });
 /** The profile page, for an employee. */
 let profilePage: (e: any) => string | null;
@@ -62,6 +61,7 @@ const employee = (n: number) => ({
   Name: `Employee ${n}`,
   Arabic_Name: `موظف ${n}`,
   DepartmentName: "Kitchen",
+  SectionName: "Pastry",
   HiringDate: "/Date(1388527200000)/",
   Active: true,
   IdNumber: null,
@@ -86,6 +86,8 @@ beforeEach(async () => {
   loginAnswer = null;
   profilePage = usualPage;
   directory = (rows) => rows;
+  requestPage = `<select id="MaritalCode"><option value="1">Single</option>
+    <option value="2">Married</option></select>`;
   contracts = contractRows(
     "/Date(1577829600000)/",
     "/Date(1893448800000)/",
@@ -141,8 +143,11 @@ beforeEach(async () => {
         ArabicFullAddress: "شارع البحر",
         EngFullAddress: "",
         Mobile: "",
+        MaritalCode: 2,
         Salary: "secret",
       });
+    if (url.pathname === "/WorkFlow/ChangeEmployeeDataRequest")
+      return html(requestPage);
     if (url.pathname === "/Personal/Employee/Details") {
       const e = one("id");
       return html(`<h4>${e.Name}</h4><img src="/logo.png">
@@ -212,9 +217,11 @@ describe("reading from HR", () => {
       Name: "Employee 50007",
       Arabic_Name: "موظف 50007",
       DepartmentName: "Kitchen",
+      SectionName: "Pastry",
       HiringDate: "/Date(1388527200000)/",
       Active: true,
       ContractExpireDate: "2030-01-01",
+      MaritalStatus: "Married",
       BirthDate: "/Date(631144800000)/",
       IdNumber: "29001011234567",
       Nationality: "Egyptian",
@@ -381,32 +388,83 @@ describe("the contract end", () => {
     expect(end).toBe("2020-01-05");
     expect(text).toContain("it has passed");
   });
+});
 
-  it("never brings the amount along", async () => {
-    directory = (rows) =>
-      rows.map((row) => ({ ...row, ContractExpireDate: null }));
-    const c = client();
-    const [e] = await c.employees("50007");
-    expect(e.ContractExpireDate).toBe("2030-01-01");
-    expect(JSON.stringify(e)).not.toContain("987654");
-    expect(describeEmployee(e, c)).not.toContain("987654");
+describe("the contract's start and type", () => {
+  const contract = (start: string, end: string | null, type = "") => ({
+    ContractDate: start,
+    ContractExpireDate: end,
+    Contract_NameEN: type,
+    Contract_NameAR: "عقد",
+    Amount: 987654,
+  });
+  const read = async (inDirectory: object, ...rows: object[]) => {
+    directory = (all) => all.map((row) => ({ ...row, ...inDirectory }));
+    contracts = { Data: rows };
+    return (await client().employees("50007"))[0];
+  };
+
+  it("belong to the newest contract", async () => {
+    const old = contract("2024/1/1", "2024/12/31", "Seasonal");
+    expect(
+      await read(old, contract("2026/1/1", "2030/1/1", "Yearly"), old),
+    ).toMatchObject({
+      ContractDate: "2026-01-01",
+      ContractExpireDate: "2030-01-01",
+      ContractType: "Yearly",
+    });
+    // The newest one is open: the end of an older one is not its end.
+    const open = await read(old, old, contract("2025/1/1", null));
+    expect(open).toMatchObject({
+      ContractDate: "2025-01-01",
+      ContractType: "عقد",
+    });
+    expect(open.ContractExpireDate).toBeUndefined();
   });
 
-  it("says why there is none, without showing what it found", async () => {
-    // HR's blank date.
-    const blank = "/Date(-62135596800000)/";
-    for (const [inDirectory, tab, reason] of [
-      [null, contractRows(), "directory: nothing recorded; contracts tab: no"],
-      [null, contractRows("soon 77"), "cannot read (aaaa 99)"],
-      [blank, contractRows(), "cannot read (/aaaa(-9"],
-      [null, { Data: [{ Salary: 5 }] }, "Its columns: Salary"],
-      [null, { Errors: "x" }, "Could not read the contracts"],
-    ] as const) {
-      const [end, text] = await read(inDirectory, tab);
-      expect(end).toBeUndefined();
-      expect(text).toContain(reason);
-      expect(text).not.toContain("77");
-    }
+  it("come from the directory when the contracts tab has nothing", async () => {
+    expect(
+      await read({
+        ContractDate: "2026/1/1",
+        ContractExpireDate: "2030/1/1",
+      }),
+    ).toMatchObject({
+      ContractDate: "2026-01-01",
+      ContractExpireDate: "2030-01-01",
+    });
+  });
+
+  it("never bring the amount along", async () => {
+    const e = await read({}, contract("2026/1/1", "2030/1/1", "Yearly"));
+    expect(JSON.stringify(e)).not.toContain("987654");
+  });
+});
+
+describe("the marital status", () => {
+  const read = async () => {
+    const c = client();
+    const [e] = await c.employees("50007");
+    return [e.MaritalStatus, describeEmployee(e, c) as string];
+  };
+
+  it("is taken in words from the profile page first", async () => {
+    profilePage = (e) =>
+      `${usualPage(e)}<label>Marital Status</label><b>Divorced</b>`;
+    expect((await read())[0]).toBe("Divorced");
+    expect(hits["/WorkFlow/ChangeEmployeeDataRequest"]).toBeUndefined();
+  });
+
+  it("is looked up in a list that a script fills", async () => {
+    requestPage = `<script>$("#x").kendoDropDownList({"dataSource":[
+      {"Text":"Night","Value":"2"},{"Text":"\\u0645\\u062a\\u0632\\u0648\\u062c","Value":"2"}]})</script>`;
+    expect((await read())[0]).toBe("متزوج");
+  });
+
+  it("is left out, and said so, when its number has no known meaning", async () => {
+    requestPage = "<select id='Shift'><option value=2>Night</option></select>";
+    const [status, text] = await read();
+    expect(status).toBeUndefined();
+    expect(text).toContain("Could not read the marital status");
   });
 });
 

@@ -34,6 +34,7 @@ import {
   getProfileDisplayDepartment,
 } from "@/lib/profile-display-utils";
 import { useAllRows } from "@/lib/use-all-rows";
+import { maritalStatusText } from "../marital-status";
 
 export function useProfileDetailState() {
   const { id } = useParams();
@@ -853,6 +854,11 @@ export function buildProfileDetailView(
       value: emp.dateOfBirth ? formatDate(emp.dateOfBirth) : null,
     },
     {
+      icon: <User className="w-4 h-4" />,
+      label: ar ? "الحالة الاجتماعية" : "Marital Status",
+      value: maritalStatusText(emp.maritalStatus ?? "", ar),
+    },
+    {
       icon: <Briefcase className="w-4 h-4" />,
       label: ar ? "القسم" : "Department",
       value:
@@ -912,6 +918,24 @@ export function buildProfileDetailView(
           : emp.hireDate
             ? formatDate(emp.hireDate)
             : null,
+    },
+    {
+      icon: <Briefcase className="w-4 h-4" />,
+      label: ar ? "القسم الفرعي" : "Section",
+      value: emp.employmentType === "THIRD_PARTY" ? null : emp.section,
+    },
+    {
+      icon: <Briefcase className="w-4 h-4" />,
+      label: ar ? "نوع العقد" : "Contract Type",
+      value: emp.employmentType === "THIRD_PARTY" ? null : emp.contractType,
+    },
+    {
+      icon: <Calendar className="w-4 h-4" />,
+      label: ar ? "تاريخ بداية العقد" : "Contract Start Date",
+      value:
+        emp.employmentType !== "THIRD_PARTY" && emp.contractStartDate
+          ? formatDate(emp.contractStartDate)
+          : null,
     },
     {
       icon: <Clock className="w-4 h-4 text-amber-500" />,

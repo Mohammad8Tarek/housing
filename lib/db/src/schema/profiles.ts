@@ -54,6 +54,13 @@ export const profilesTable = pgTable(
     // Housing staff are alerted before they run out (lib/document-expiry.ts).
     idExpiryDate: text("id_expiry_date"),
     passportExpiryDate: text("passport_expiry_date"),
+    // Part of the department (القسم الفرعي), in HR's words.
+    section: text("section").notNull().default(""),
+    // Current contract: its type in HR's words and its start, YYYY-MM-DD.
+    contractType: text("contract_type").notNull().default(""),
+    contractStartDate: text("contract_start_date"),
+    // SINGLE, MARRIED, DIVORCED, WIDOWED, or "" when unknown.
+    maritalStatus: text("marital_status").notNull().default(""),
     previousProfileId: text("previous_profile_id").default(""),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

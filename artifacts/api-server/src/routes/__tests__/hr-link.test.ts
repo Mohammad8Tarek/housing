@@ -229,6 +229,17 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     expect((await put({ url: "file:///etc/passwd" })).status).toBe(400);
     // Another hotel can neither change it nor read with it.
     expect((await put({ propertyId: 2 })).status).toBe(404);
+    // But the same branch can be a source of any hotel, next to others.
+    for (const over of [{ propertyId: 2 }, { label: "Other", branch: "9" }])
+      expect(
+        (await call("POST", "/sources", { ...source, ...over })).status,
+      ).toBe(201);
+    expect(
+      (await call("GET", "/status?propertyId=1")).body.sources,
+    ).toHaveLength(2);
+    expect(
+      (await call("GET", "/status?propertyId=2")).body.sources,
+    ).toHaveLength(1);
   });
 
   it("tests an account that is not saved, through the bridge", async () => {
@@ -339,6 +350,10 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
         Gender: "Female",
         IdNumber: "29001011234527",
         Mobile: "01000000000",
+        SectionName: "Pastry",
+        ContractType: "Yearly",
+        ContractDate: "2026-01-01",
+        MaritalStatus: "Married",
       }),
       person("203", { Active: false }),
     ]);
@@ -367,6 +382,10 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
       hire_date: "2014-01-01",
       company_name: "White Hills",
       level: "4",
+      section: "Pastry",
+      contract_type: "Yearly",
+      contract_start_date: "2026-01-01",
+      marital_status: "MARRIED",
     });
     // Again, now with the answer: only the one left out is added.
     expect(await apply(id, { genders: { "201": "M" } })).toMatchObject({

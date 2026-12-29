@@ -61,6 +61,7 @@ values, for choosing what else to bring.
 | `HR refused this account`                      | Correct the source and test it. A refused password is not sent again until then.                                                           |
 | `the sign-in page is not the one ...`          | HR changed its sign-in page: see `signIn`.                                                                                                 |
 | `Could not read the profile page`              | National ID, nationality and gender come from there. The account may not open other people's profiles, or the page changed: `readProfile`. |
+| `Could not read the marital status`            | HR has a number for it and no page that says what it means: see `readMaritalStatus`.                                                       |
 | `HR says ... employees but sent ...`           | The list changed while it was read. Try again.                                                                                             |
 | `not found in it (... rows, ...)`              | The directory (mobile, email, contract end, photo) names people another way: see `findInDirectory` and the columns it prints.              |
 | `Housing refused the key`                      | A newer key was made in Housing. Download the settings file again.                                                                         |

@@ -33,6 +33,7 @@ export const HrRowSchema = z.object({
   Arabic_Name: text,
   LocationName: text,
   DepartmentName: text,
+  SectionName: text,
   PositionName: text,
   LevelCode: text,
   LevelName: text,
@@ -47,6 +48,9 @@ export const HrRowSchema = z.object({
   Email: text,
   Address: text,
   ContractExpireDate: text,
+  ContractDate: text,
+  ContractType: text,
+  MaritalStatus: text,
   // A data URL; only when one employee was asked for.
   Photo: z
     .string()
@@ -60,6 +64,8 @@ export const HrRowSchema = z.object({
 export type HrRow = z.output<typeof HrRowSchema>;
 
 export type Gender = "M" | "F";
+
+type MaritalStatus = "SINGLE" | "MARRIED" | "DIVORCED" | "WIDOWED";
 
 export interface HrEmployee {
   code: string;
@@ -84,6 +90,10 @@ export interface HrEmployee {
   contractEndDate: string;
   /** A contract end that has already passed: shown, never saved. */
   endedContract: string;
+  section: string;
+  contractType: string;
+  contractStartDate: string;
+  maritalStatus: MaritalStatus | "";
   photo: string;
   incomplete: boolean;
 }
@@ -118,6 +128,17 @@ function hrGender(...values: string[]): Gender | null {
       return "F";
   }
   return null;
+}
+
+/** HR's words for it, in either language and for a man or a woman. */
+function hrMaritalStatus(raw: string): MaritalStatus | "" {
+  const v = raw.toLowerCase().replace(/[أإآ]/g, "ا");
+  if (/^(single|unmarried|bachelor|اعزب|عزباء|انس[ةه])/.test(v))
+    return "SINGLE";
+  if (/^(married|متزوج)/.test(v)) return "MARRIED";
+  if (/^(divorced|مطلق)/.test(v)) return "DIVORCED";
+  if (/^(widow|ارمل)/.test(v)) return "WIDOWED";
+  return "";
 }
 
 /** Digit 13 of an Egyptian national ID: odd for a man, even for a woman. */
@@ -171,6 +192,10 @@ export function toHrEmployee(row: HrRow): HrEmployee | null {
     // is still at work: HR often records a renewal late.
     contractEndDate: ended ? "" : contractEnd,
     endedContract: ended ? contractEnd : "",
+    section: row.SectionName,
+    contractType: row.ContractType,
+    contractStartDate: hrDate(row.ContractDate),
+    maritalStatus: hrMaritalStatus(row.MaritalStatus),
     photo: row.Photo ?? "",
     incomplete: row.Incomplete === true,
   };
@@ -261,7 +286,11 @@ type PersonalField =
   | "phone"
   | "email"
   | "address"
-  | "contractEndDate";
+  | "contractEndDate"
+  | "section"
+  | "contractType"
+  | "contractStartDate"
+  | "maritalStatus";
 
 const looseText = (v: string) => nameWords(v).join(" ");
 const day = (v: string) => v.slice(0, 10);
@@ -275,12 +304,17 @@ const PERSONAL: Record<PersonalField, (v: string) => string> = {
   email: (v) => v.toLowerCase(),
   address: looseText,
   contractEndDate: day,
+  section: looseText,
+  contractType: looseText,
+  contractStartDate: day,
+  maritalStatus: (v) => v,
 };
 /** Hidden from users without profiles.view_sensitive. */
 export const SENSITIVE_CHANGES: ChangeField[] = [
   "nationalId",
   "phone",
   "address",
+  "maritalStatus",
 ];
 
 /** The personal columns of a profile made from HR. */
@@ -293,6 +327,10 @@ export function hrPersonalColumns(e: HrEmployee): Record<string, string> {
     email: e.email,
     address: e.address,
     ...(e.contractEndDate && { contractEndDate: e.contractEndDate }),
+    section: e.section,
+    contractType: e.contractType,
+    ...(e.contractStartDate && { contractStartDate: e.contractStartDate }),
+    maritalStatus: e.maritalStatus,
   };
 }
 
