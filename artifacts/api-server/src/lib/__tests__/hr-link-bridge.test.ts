@@ -22,6 +22,8 @@ let hrUrl: string;
 let staff: any[];
 let logins: URLSearchParams[];
 let sessions: Set<string>;
+/** The list of branches on the sign-in form. */
+let branches: string;
 /** Rows HR leaves out although it counts them in Total. */
 let missing: number;
 
@@ -42,6 +44,8 @@ beforeEach(async () => {
   logins = [];
   sessions = new Set();
   missing = 0;
+  branches = `<select name="LocationCode"><option value="1">A</option>
+    <option value="2" selected>B</option></select>`;
   hr = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
@@ -59,8 +63,7 @@ beforeEach(async () => {
           <input type="password" name="Password"/>
           <input type="checkbox" name="RememberMe" value="true">
           <input type="hidden" name="RememberMe" value="false">
-          <select name="LocationCode"><option value="1">A</option>
-            <option value="2" selected>B</option></select>
+          ${branches}
         </form>`);
     if (url.pathname === "/Account/Login") {
       logins.push(form);
@@ -184,6 +187,67 @@ describe("reading from HR", () => {
 
   it("does not take a page without a password box for a sign-in form", () => {
     expect(findLoginForm(`<form><input name="q"></form>`)).toBeNull();
+  });
+});
+
+describe("choosing the branch at sign-in", () => {
+  const asks = `<select name="Branch" class="x"><option value="">اختر الفرع</option>
+    <option value="7">الفندق الأول &amp; النادي</option>
+    <option value="8"> Second  Hotel </option></select>`;
+
+  it("picks the branch in the config by name or by code", async () => {
+    branches = asks;
+    for (const [branch, value] of [
+      ["الفندق الاول & النادى", "7"],
+      ["second hotel", "8"],
+      ["7", "7"],
+    ]) {
+      logins = [];
+      expect(await client({ branch }).employees("50007")).toHaveLength(1);
+      expect(logins[0]!.get("Branch")).toBe(value);
+      expect(logins[0]!.get("UserName")).toBe("reader");
+    }
+  });
+
+  it("names the branches, and sends no password, when it is missing or wrong", async () => {
+    branches = asks;
+    for (const over of [{}, { branch: "" }, { branch: "Third" }])
+      await expect(client(over).employees("50007")).rejects.toMatchObject({
+        code: "HR_BRANCH",
+        message: expect.stringMatching(
+          /الفندق الأول & النادي \(code: 7\)[\s\S]*Second Hotel \(code: 8\)/,
+        ),
+      });
+    expect(logins).toHaveLength(0);
+  });
+
+  it("asks for the code when two branches share a name", async () => {
+    branches = `<select name="Branch"><option value="">Select</option>
+      <option value="7">Same</option><option value="8">Same</option></select>`;
+    await expect(
+      client({ branch: "same" }).employees("50007"),
+    ).rejects.toMatchObject({ code: "HR_BRANCH" });
+    expect(logins).toHaveLength(0);
+  });
+
+  it("says which box to fill when a script brings the list", async () => {
+    for (const box of [
+      `<select name="BranchCode"><option value="">اختر الفرع</option></select>`,
+      `<input name="BranchCode" type="text">`,
+    ]) {
+      branches = box;
+      logins = [];
+      for (const over of [{}, { branch: "Second Hotel" }])
+        await expect(client(over).employees("50007")).rejects.toMatchObject({
+          code: "HR_BRANCH",
+          message: expect.stringContaining('under "BranchCode"'),
+        });
+      expect(logins).toHaveLength(0);
+      const c = client({ loginFields: { BranchCode: "8" } });
+      expect(await c.employees("50007")).toHaveLength(1);
+      expect(logins[0]!.get("BranchCode")).toBe("8");
+      expect(logins[0]!.get("UserName")).toBe("reader");
+    }
   });
 });
 

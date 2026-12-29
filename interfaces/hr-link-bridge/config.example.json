@@ -5,6 +5,7 @@
   },
   "hr": {
     "url": "address of the HR system",
+    "branch": "",
     "username": "a read-only HR account",
     "password": ""
   }

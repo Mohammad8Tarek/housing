@@ -100,6 +100,7 @@ const ResultBody = z.union([
       "HR_UNREACHABLE",
       "HR_LOGIN_FAILED",
       "HR_LOGIN_PAGE",
+      "HR_BRANCH",
       "HR_UNEXPECTED",
       "HR_INCOMPLETE",
     ]),

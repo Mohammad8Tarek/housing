@@ -125,12 +125,16 @@ const FAILURE: Record<string, Text> = {
     en: "The link computer cannot open the HR system. Check that the site opens there.",
   },
   HR_LOGIN_FAILED: {
-    ar: "سيستم الـ HR رفض الحساب. صحّح اليوزر والباسورد في ملف البرنامج وشغّله من جديد.",
-    en: "The HR system refused the account. Correct it in the program's file and start it again.",
+    ar: "سيستم الـ HR رفض الحساب. راجع اليوزر والباسورد والفرع في ملف البرنامج وشغّله من جديد.",
+    en: "The HR system refused the account. Check the username, password and branch in the program's file and start it again.",
   },
   HR_LOGIN_PAGE: {
     ar: "صفحة دخول سيستم الـ HR شكلها مختلف عن اللي البرنامج يعرفه.",
     en: "The HR sign-in page is not one the link program knows.",
+  },
+  HR_BRANCH: {
+    ar: "الفرع في ملف البرنامج ناقص أو مش موجود في الـ HR. شغّل تجربة البرنامج على الجهاز وهتطبعلك الفروع المتاحة.",
+    en: "The branch in the program's file is missing or not in HR. Run the program's test on its computer to see the branches.",
   },
   HR_INCOMPLETE: {
     ar: "سيستم الـ HR بعت جزء من الموظفين بس، فما عرضناش حاجة. جرّب تاني.",
