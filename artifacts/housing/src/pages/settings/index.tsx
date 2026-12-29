@@ -29,6 +29,7 @@ import {
   Wrench,
   Fingerprint,
   Settings2,
+  Users,
 } from "lucide-react";
 import { LOOKUP_CATEGORIES } from "@/hooks/use-lookup-values";
 import { useProperty } from "@/context/PropertyContext";
@@ -43,6 +44,7 @@ import { SecuritySettings } from "./components/SecuritySettings";
 import { PoliciesSection } from "./components/PoliciesSection";
 import { LookupSection } from "./components/LookupSection";
 import { HrSyncSection } from "./components/HrSyncSection";
+import { HrLinkSection } from "./components/HrLinkSection";
 import { DoorLocksSection } from "./components/DoorLocksSection";
 import { WhatsAppSettingsSection } from "./components/WhatsAppSettingsSection";
 import { EmailSettingsSection } from "./components/EmailSettingsSection";
@@ -256,6 +258,13 @@ export default function Settings() {
           labelAr: "HR",
           labelEn: "HR Sync",
           icon: RefreshCw,
+          allowed: canHrSync,
+        },
+        {
+          id: "hr-link",
+          labelAr: "موظفين الـ HR",
+          labelEn: "HR Employees",
+          icon: Users,
           allowed: canHrSync,
         },
         {
@@ -759,6 +768,15 @@ export default function Settings() {
           {canView("hr_sync") && (
             <TabsContent value="hr-sync" className="space-y-4">
               <HrSyncSection
+                propertyId={selectedPropertyId}
+                language={language}
+              />
+            </TabsContent>
+          )}
+
+          {canView("hr_sync") && (
+            <TabsContent value="hr-link" className="space-y-4">
+              <HrLinkSection
                 propertyId={selectedPropertyId}
                 language={language}
               />

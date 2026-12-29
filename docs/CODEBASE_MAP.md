@@ -19,6 +19,7 @@ housing/
 │   └── dates/ queue/          # DD/MM/YYYY formatting, BullMQ queues
 ├── interfaces/
 │   ├── hr-sync/               # Standalone HR sync daemon
+│   ├── hr-link-bridge/        # On-site reader of the HR web system (Settings > HR Employees)
 │   └── hotek-bridge/          # On-site Hotek PMS lock bridge
 ├── scripts/
 │   ├── code-lookup.mjs        # Feature → file lookup CLI

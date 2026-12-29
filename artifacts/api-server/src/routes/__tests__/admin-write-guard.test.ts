@@ -62,6 +62,7 @@ const ALLOWLIST = new Set([
   "hr-sync.ts :: POST /receive", // x-api-key webhook
   "hr-sync.ts :: POST /notify-vacation", // x-api-key webhook
   "hr-sync.ts :: POST /notify-departure", // x-api-key webhook
+  "hr-link-bridge.ts :: POST /result", // router-level x-hr-link-key check
   "gate.ts :: POST /gate/device/event", // x-device-key authenticated terminal
 ]);
 

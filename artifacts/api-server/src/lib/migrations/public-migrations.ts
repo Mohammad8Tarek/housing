@@ -1693,6 +1693,32 @@ We wish you a safe trip and a pleasant stay! ✨';`,
       );`,
   },
   {
+    // HR Link: employees read from the HR web system through the on-site
+    // bridge (lib/hr-link). Separate from hr_sync_config.
+    name: "public.hr_link",
+    q: `CREATE TABLE IF NOT EXISTS public.hr_link (
+        property_id INTEGER PRIMARY KEY REFERENCES public.properties(id) ON DELETE CASCADE,
+        key_hash TEXT NOT NULL UNIQUE,
+        key_hint TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at TIMESTAMPTZ,
+        bridge_version TEXT
+      );
+      CREATE TABLE IF NOT EXISTS public.hr_link_requests (
+        id SERIAL PRIMARY KEY,
+        property_id INTEGER NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        employee_code TEXT,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        error_code TEXT,
+        employees JSONB,
+        requested_by TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_hr_link_requests_property ON public.hr_link_requests(property_id, status);`,
+  },
+  {
     // Perf: maintenance/housekeeping lists always filter by category.
     name: "idx_maintenance_category",
     q: "CREATE INDEX IF NOT EXISTS idx_maintenance_category ON maintenance(category)",

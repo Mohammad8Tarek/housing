@@ -1,0 +1,820 @@
+// Employees from the HR web system: ask for one employee number or for
+// everyone, review what is new or changed, then save. A program in the hotel
+// (interfaces/hr-link-bridge) reads HR; this screen makes its key and shows
+// whether it is running. Separate from the HR Sync tab (HrSyncSection).
+import { useEffect, useState } from "react";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { customFetch } from "@workspace/api-client-react";
+import { Copy, KeyRound, Loader2, Search, Unplug, Users } from "lucide-react";
+import { toast } from "sonner";
+import { DataPagination } from "@/components/DataPagination";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DebouncedSearchInput } from "@/components/ui/debounced-search-input";
+import { Input } from "@/components/ui/input";
+import { PermissionGate } from "@/components/ui/permission-gate";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { requestError } from "@/pages/accommodation/waiting-list/types";
+import { formatDate, formatDateTime } from "@/lib/date-utils";
+
+type Gender = "M" | "F";
+type RowKind = "new" | "update" | "same" | "check" | "inactive";
+
+interface LinkStatus {
+  linked: boolean;
+  online: boolean;
+  keyHint: string | null;
+  lastSeenAt: string | null;
+}
+interface ReviewRow {
+  code: string;
+  nameEn: string;
+  nameAr: string;
+  location: string;
+  department: string;
+  jobTitle: string;
+  level: string;
+  hireDate: string;
+  gender: Gender | null;
+  active: boolean;
+  kind: RowKind;
+  changes: { field: string; from: string; to: string }[];
+  savedName?: string;
+}
+type Review =
+  | { status: "PENDING" | "RUNNING" }
+  | { status: "FAILED"; errorCode: string | null }
+  | {
+      status: "DONE";
+      kind: "ONE" | "ALL";
+      counts: Record<RowKind, number>;
+      newWithoutGender: number;
+      locations: string[];
+      data: ReviewRow[];
+      pagination: { total: number };
+    };
+interface SaveResult {
+  added: string[];
+  updated: string[];
+  needGender: string[];
+  needCheck: string[];
+  failed: string[];
+}
+
+type Text = { ar: string; en: string };
+const KIND_LABEL: Record<RowKind, Text> = {
+  new: { ar: "جديد", en: "New" },
+  update: { ar: "فيه تغيير", en: "Changed" },
+  same: { ar: "زي ما هو", en: "Same" },
+  check: { ar: "رقم باسم تاني", en: "Different name" },
+  inactive: { ar: "مش نشط في الـ HR", en: "Not active in HR" },
+};
+const FIELD_LABEL: Record<string, Text> = {
+  name: { ar: "الاسم بالإنجليزي", en: "English name" },
+  nameAr: { ar: "الاسم بالعربي", en: "Arabic name" },
+  department: { ar: "القسم", en: "Department" },
+  jobTitle: { ar: "الوظيفة", en: "Job title" },
+  level: { ar: "الدرجة", en: "Level" },
+  hireDate: { ar: "تاريخ التعيين", en: "Hire date" },
+  worksAt: { ar: "مكان العمل", en: "Works at" },
+};
+const FAILURE: Record<string, Text> = {
+  TIMEOUT: {
+    ar: "برنامج الربط ما ردش في الوقت. اتأكد إنه شغال وجرّب تاني.",
+    en: "The link program did not answer in time. Check that it is running and try again.",
+  },
+  HR_UNREACHABLE: {
+    ar: "جهاز الربط مش قادر يفتح سيستم الـ HR. اتأكد إن الموقع بيفتح عليه.",
+    en: "The link computer cannot open the HR system. Check that the site opens there.",
+  },
+  HR_LOGIN_FAILED: {
+    ar: "سيستم الـ HR رفض الحساب. صحّح اليوزر والباسورد في ملف البرنامج وشغّله من جديد.",
+    en: "The HR system refused the account. Correct it in the program's file and start it again.",
+  },
+  HR_LOGIN_PAGE: {
+    ar: "صفحة دخول سيستم الـ HR شكلها مختلف عن اللي البرنامج يعرفه.",
+    en: "The HR sign-in page is not one the link program knows.",
+  },
+  HR_INCOMPLETE: {
+    ar: "سيستم الـ HR بعت جزء من الموظفين بس، فما عرضناش حاجة. جرّب تاني.",
+    en: "The HR system sent only part of the employees, so nothing is shown. Try again.",
+  },
+  HR_UNEXPECTED: {
+    ar: "سيستم الـ HR رد بشكل مش متوقع. ممكن يكون اتحدّث أو الحساب مالوش صلاحية على صفحة الموظفين.",
+    en: "The HR system gave an unexpected answer. It may have been updated, or the account may not open the employees page.",
+  },
+};
+
+const post = <T,>(url: string, body: object) =>
+  customFetch<T>(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+export function HrLinkSection({
+  propertyId,
+  language,
+}: {
+  propertyId: number | null;
+  language: string;
+}) {
+  const ar = language === "ar";
+  if (!propertyId)
+    return (
+      <Card>
+        <CardContent className="py-8 text-center text-sm text-muted-foreground">
+          {ar ? "اختار فندق واحد الأول." : "Choose one property first."}
+        </CardContent>
+      </Card>
+    );
+  // A new key per property: nothing chosen for one hotel is saved in another.
+  return <HrLink key={propertyId} propertyId={propertyId} ar={ar} />;
+}
+
+function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
+  const [code, setCode] = useState("");
+  const [requestId, setRequestId] = useState<number | null>(null);
+
+  const { data: link } = useQuery({
+    queryKey: ["/api/hr-link/status", propertyId],
+    queryFn: () =>
+      customFetch<LinkStatus>(`/api/hr-link/status?propertyId=${propertyId}`),
+    refetchInterval: 15_000,
+  });
+
+  const read = useMutation({
+    mutationFn: (employeeCode: string | null) =>
+      post<{ id: number }>("/api/hr-link/read", {
+        propertyId,
+        ...(employeeCode ? { kind: "ONE", employeeCode } : { kind: "ALL" }),
+      }),
+    onSuccess: ({ id }) => setRequestId(id),
+    onError: (e) => toast.error(requestError(e, ar)),
+  });
+
+  return (
+    <div className="space-y-4">
+      <LinkCard propertyId={propertyId} link={link} ar={ar} />
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base font-bold flex items-center gap-2">
+            <Users className="w-4 h-4 text-primary" />
+            {ar ? "سحب الموظفين من الـ HR" : "Get employees from HR"}
+          </CardTitle>
+          <CardDescription className="text-xs">
+            {ar
+              ? "مفيش حاجة بتتحفظ غير لما تراجعها وتدوس حفظ. حالة الموظف وتسكينه مش بيتغيروا."
+              : "Nothing is saved until you review it and press save. An employee's status and stay do not change."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <PermissionGate
+            anyPermission={[
+              ["hr_sync", "edit"],
+              ["settings", "edit"],
+            ]}
+          >
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (code.trim()) read.mutate(code.trim());
+              }}
+            >
+              <Input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                maxLength={30}
+                placeholder={ar ? "الرقم الوظيفي" : "Employee number"}
+                aria-label={ar ? "الرقم الوظيفي" : "Employee number"}
+                className="w-44"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!code.trim() || !link?.online || read.isPending}
+              >
+                <Search className="w-4 h-4 me-1" />
+                {ar ? "هات الموظف" : "Get employee"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!link?.online || read.isPending}
+                onClick={() => read.mutate(null)}
+              >
+                <Users className="w-4 h-4 me-1" />
+                {ar ? "هات كل الموظفين" : "Get everyone"}
+              </Button>
+            </form>
+          </PermissionGate>
+
+          {requestId !== null && (
+            <ReviewList
+              key={requestId}
+              propertyId={propertyId}
+              requestId={requestId}
+              ar={ar}
+            />
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** Whether the program in the hotel is running, and its key. */
+function LinkCard({
+  propertyId,
+  link,
+  ar,
+}: {
+  propertyId: number;
+  link: LinkStatus | undefined;
+  ar: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState<"key" | "remove" | null>(null);
+  const [apiKey, setApiKey] = useState<string | null>(null);
+  const refresh = () =>
+    queryClient.invalidateQueries({
+      queryKey: ["/api/hr-link/status", propertyId],
+    });
+
+  const createKey = useMutation({
+    mutationFn: () =>
+      post<{ apiKey: string }>("/api/hr-link/key", { propertyId }),
+    onSuccess: (r) => {
+      setApiKey(r.apiKey);
+      void refresh();
+    },
+    onError: (e) => toast.error(requestError(e, ar)),
+  });
+  const remove = useMutation({
+    mutationFn: () =>
+      customFetch(`/api/hr-link/key?propertyId=${propertyId}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      setApiKey(null);
+      void refresh();
+      toast.success(ar ? "تم إيقاف الربط" : "The link was removed");
+    },
+    onError: (e) => toast.error(requestError(e, ar)),
+  });
+
+  const copy = (text: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => toast.success(ar ? "تم النسخ" : "Copied"),
+      () => toast.error(ar ? "تعذّر النسخ" : "Could not copy"),
+    );
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base font-bold flex flex-wrap items-center gap-2">
+          <KeyRound className="w-4 h-4 text-primary" />
+          {ar ? "برنامج الربط على جهاز الفندق" : "Link program in the hotel"}
+          {link && (
+            <Badge
+              variant={link.online ? "default" : "secondary"}
+              className={link.online ? "bg-emerald-600" : undefined}
+            >
+              {link.online
+                ? ar
+                  ? "شغال"
+                  : "Running"
+                : link.linked
+                  ? ar
+                    ? "مش شغال"
+                    : "Not running"
+                  : ar
+                    ? "لسه ما اتربطش"
+                    : "Not set up"}
+            </Badge>
+          )}
+        </CardTitle>
+        <CardDescription className="text-xs">
+          {ar
+            ? "سيستم الـ HR بيفتح من شبكة الفندق بس، فالبرنامج ده بيشتغل على جهاز هناك وبيقرا منه. حساب الـ HR بيتكتب في ملف على الجهاز نفسه، مش هنا. الربط ده منفصل عن تبويب HR Sync."
+            : "The HR system opens only inside the hotel network, so this program runs on a computer there and reads it. The HR account is written in a file on that computer, not here. This link is separate from the HR Sync tab."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {link?.linked && (
+          <p className="text-xs text-muted-foreground">
+            {ar ? "المفتاح الحالي آخره " : "Current key ends with "}
+            <bdi className="font-mono">{link.keyHint}</bdi>
+            {" • "}
+            {link.lastSeenAt
+              ? `${ar ? "آخر اتصال" : "last seen"} ${formatDateTime(link.lastSeenAt)}`
+              : ar
+                ? "ما اتصلش لسه"
+                : "never connected"}
+          </p>
+        )}
+        {apiKey && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-2">
+            <p className="text-sm">
+              {ar
+                ? "انسخ المفتاح دلوقتي وحطه في ملف البرنامج في housing.key. مش هيظهر تاني."
+                : "Copy the key now and put it in the program's file as housing.key. It will not be shown again."}
+            </p>
+            <div className="flex items-center gap-2">
+              <code dir="ltr" className="text-xs break-all flex-1">
+                {apiKey}
+              </code>
+              <Button
+                size="icon"
+                variant="outline"
+                onClick={() => void copy(apiKey)}
+                title={ar ? "نسخ" : "Copy"}
+              >
+                <Copy className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        )}
+        <PermissionGate
+          anyPermission={[
+            ["hr_sync", "edit"],
+            ["settings", "edit"],
+          ]}
+        >
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!link || createKey.isPending}
+              onClick={() =>
+                link?.linked ? setConfirming("key") : createKey.mutate()
+              }
+            >
+              <KeyRound className="w-4 h-4 me-1" />
+              {link?.linked
+                ? ar
+                  ? "مفتاح جديد"
+                  : "New key"
+                : ar
+                  ? "إنشاء مفتاح"
+                  : "Create key"}
+            </Button>
+            {link?.linked && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={remove.isPending}
+                onClick={() => setConfirming("remove")}
+              >
+                <Unplug className="w-4 h-4 me-1" />
+                {ar ? "إيقاف الربط" : "Remove link"}
+              </Button>
+            )}
+          </div>
+        </PermissionGate>
+      </CardContent>
+
+      <AlertDialog
+        open={confirming !== null}
+        onOpenChange={(open) => !open && setConfirming(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirming === "remove"
+                ? ar
+                  ? "إيقاف الربط؟"
+                  : "Remove the link?"
+                : ar
+                  ? "إنشاء مفتاح جديد؟"
+                  : "Create a new key?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {ar
+                ? "البرنامج اللي شغال بالمفتاح الحالي هيقف لحد ما تحط له مفتاح جديد. الموظفين اللي اتحفظوا مش هيتأثروا."
+                : "The program using the current key stops until it gets a new one. Employees already saved are not affected."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{ar ? "رجوع" : "Back"}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() =>
+                confirming === "remove" ? remove.mutate() : createKey.mutate()
+              }
+            >
+              {confirming === "remove"
+                ? ar
+                  ? "إيقاف الربط"
+                  : "Remove link"
+                : ar
+                  ? "مفتاح جديد"
+                  : "New key"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
+  );
+}
+
+/** What HR answered, compared with the profiles here, and the save buttons. */
+function ReviewList({
+  propertyId,
+  requestId,
+  ar,
+}: {
+  propertyId: number;
+  requestId: number;
+  ar: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [show, setShow] = useState<RowKind | "all">("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [genders, setGenders] = useState<Record<string, Gender>>({});
+  const [defaultGender, setDefaultGender] = useState<Gender | "none">("none");
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const t = (text: Text) => (ar ? text.ar : text.en);
+
+  useEffect(() => {
+    setPage(1);
+  }, [show, search]);
+
+  const { data, error } = useQuery({
+    queryKey: [
+      "/api/hr-link/read",
+      propertyId,
+      requestId,
+      show,
+      search,
+      page,
+      pageSize,
+    ],
+    queryFn: () => {
+      const qs = new URLSearchParams({
+        propertyId: String(propertyId),
+        page: String(page),
+        limit: String(pageSize),
+      });
+      if (show !== "all") qs.set("show", show);
+      if (search.trim()) qs.set("search", search.trim());
+      return customFetch<Review>(`/api/hr-link/read/${requestId}?${qs}`);
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "PENDING" || status === "RUNNING" ? 1_500 : false;
+    },
+  });
+
+  const save = useMutation({
+    mutationFn: (what: { addNew: boolean; updateExisting: boolean }) =>
+      post<SaveResult>("/api/hr-link/apply", {
+        propertyId,
+        requestId,
+        ...what,
+        confirmedCodes: confirmed,
+        genders,
+        ...(defaultGender !== "none" && { defaultGender }),
+      }),
+    onSuccess: (r) => {
+      void queryClient.invalidateQueries({ queryKey: ["/api/hr-link/read"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/profiles"] });
+      setConfirmed([]);
+      const done = ar
+        ? `تمت إضافة ${r.added.length} وتحديث ${r.updated.length}`
+        : `${r.added.length} added, ${r.updated.length} updated`;
+      if (r.failed.length)
+        toast.error(
+          ar
+            ? `${done}. ما اتحفظش: ${r.failed.join("، ")}`
+            : `${done}. Not saved: ${r.failed.join(", ")}`,
+        );
+      else if (r.needGender.length)
+        toast.warning(
+          ar
+            ? `${done}. ${r.needGender.length} محتاجين تحدد ذكر ولا أنثى الأول.`
+            : `${done}. ${r.needGender.length} need male or female chosen first.`,
+        );
+      else toast.success(done);
+    },
+    onError: (e) => toast.error(requestError(e, ar)),
+  });
+
+  if (error)
+    return (
+      <p className="text-sm text-destructive">{requestError(error, ar)}</p>
+    );
+  if (data?.status === "FAILED")
+    return (
+      <p className="text-sm text-destructive">
+        {t(FAILURE[data.errorCode ?? ""] ?? FAILURE.HR_UNEXPECTED!)}
+      </p>
+    );
+  if (data?.status !== "DONE")
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        {ar ? "بنجيب البيانات من الـ HR..." : "Reading from HR..."}
+      </p>
+    );
+
+  const { counts } = data;
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  if (total === 0)
+    return (
+      <p className="text-sm">
+        {data.kind === "ONE"
+          ? ar
+            ? "مفيش موظف بالرقم ده في الـ HR للحساب المستخدم."
+            : "HR has no employee with this number for the account in use."
+          : ar
+            ? "سيستم الـ HR ما رجّعش موظفين."
+            : "HR returned no employees."}
+      </p>
+    );
+
+  const updates = counts.update + confirmed.length;
+  return (
+    <div className="space-y-3">
+      {data.locations.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {ar ? "الفنادق اللي في البيانات: " : "Hotels in this data: "}
+          {data.locations.join(ar ? "، " : ", ")}
+        </p>
+      )}
+
+      {data.kind === "ALL" && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(["all", "new", "update", "check", "same", "inactive"] as const).map(
+            (k) => (
+              <Button
+                key={k}
+                size="sm"
+                variant={show === k ? "default" : "outline"}
+                onClick={() => setShow(k)}
+              >
+                {k === "all" ? (ar ? "الكل" : "All") : t(KIND_LABEL[k])}{" "}
+                {k === "all" ? total : counts[k]}
+              </Button>
+            ),
+          )}
+          <DebouncedSearchInput
+            value={search}
+            onDebouncedChange={setSearch}
+            placeholder={ar ? "بحث بالاسم أو الرقم" : "Search name or number"}
+          />
+        </div>
+      )}
+
+      <Table className="table-fixed min-w-[720px]">
+        <TableHeader>
+          <TableRow className="bg-muted/30">
+            <TableHead className="w-[28%]">
+              {ar ? "الموظف" : "Employee"}
+            </TableHead>
+            <TableHead className="w-[24%]">
+              {ar ? "القسم والوظيفة" : "Department & Job"}
+            </TableHead>
+            <TableHead className="w-[14%]">
+              {ar ? "الحالة" : "Result"}
+            </TableHead>
+            <TableHead className="w-[34%]">
+              {ar ? "التفاصيل" : "Details"}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {data.data.map((r) => (
+            <TableRow key={r.code}>
+              <TableCell>
+                <p className="font-medium text-sm truncate">
+                  {(ar ? r.nameAr || r.nameEn : r.nameEn || r.nameAr) || "—"}
+                </p>
+                <p className="text-xs text-muted-foreground truncate">
+                  {[r.code, r.location].filter(Boolean).join(" • ")}
+                </p>
+              </TableCell>
+              <TableCell>
+                <p className="text-sm truncate">{r.department || "—"}</p>
+                <p className="text-xs text-muted-foreground truncate">
+                  {[
+                    r.jobTitle,
+                    r.level && (ar ? `درجة ${r.level}` : `Level ${r.level}`),
+                    r.hireDate && formatDate(r.hireDate),
+                  ]
+                    .filter(Boolean)
+                    .join(" • ")}
+                </p>
+              </TableCell>
+              <TableCell>
+                <Badge
+                  variant={
+                    r.kind === "check"
+                      ? "destructive"
+                      : r.kind === "new" || r.kind === "update"
+                        ? "default"
+                        : "secondary"
+                  }
+                >
+                  {t(KIND_LABEL[r.kind])}
+                </Badge>
+                {!r.active && r.kind !== "inactive" && (
+                  <p className="text-xs text-destructive mt-1">
+                    {t(KIND_LABEL.inactive)}
+                  </p>
+                )}
+              </TableCell>
+              <TableCell className="text-xs space-y-1">
+                {r.kind === "new" &&
+                  (r.gender ? (
+                    <span>
+                      {r.gender === "F"
+                        ? ar
+                          ? "أنثى"
+                          : "Female"
+                        : ar
+                          ? "ذكر"
+                          : "Male"}
+                    </span>
+                  ) : (
+                    <GenderSelect
+                      ar={ar}
+                      value={genders[r.code]}
+                      onChange={(g) =>
+                        setGenders((all) => ({ ...all, [r.code]: g }))
+                      }
+                    />
+                  ))}
+                {r.kind === "check" && (
+                  <>
+                    <p>
+                      {ar
+                        ? `الرقم ده عندنا باسم ${r.savedName}. ممكن يكون موظف في فندق تاني.`
+                        : `This number is ${r.savedName} here. It may be another hotel's employee.`}
+                    </p>
+                    <label className="flex items-center gap-2">
+                      <Checkbox
+                        checked={confirmed.includes(r.code)}
+                        onCheckedChange={(on) =>
+                          setConfirmed((all) =>
+                            on === true
+                              ? [...all, r.code]
+                              : all.filter((c) => c !== r.code),
+                          )
+                        }
+                      />
+                      {ar ? "نفس الشخص، حدّثه" : "Same person, update it"}
+                    </label>
+                  </>
+                )}
+                {(r.kind === "update" || r.kind === "check") &&
+                  r.changes.map((c) => (
+                    <p key={c.field} className="break-words">
+                      <span className="text-muted-foreground">
+                        {t(
+                          FIELD_LABEL[c.field] ?? { ar: c.field, en: c.field },
+                        )}
+                        :{" "}
+                      </span>
+                      <bdi className="line-through opacity-60">
+                        {c.field === "hireDate" ? formatDate(c.from) : c.from}
+                      </bdi>{" "}
+                      <bdi className="font-medium">
+                        {c.field === "hireDate" ? formatDate(c.to) : c.to}
+                      </bdi>
+                    </p>
+                  ))}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {data.kind === "ALL" && (
+        <DataPagination
+          total={data.pagination.total}
+          pageSize={pageSize}
+          onPageSizeChange={(n) => {
+            setPageSize(n);
+            setPage(1);
+          }}
+          currentPage={page}
+          onPageChange={setPage}
+        />
+      )}
+
+      {data.kind === "ALL" && data.newWithoutGender > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>
+            {ar
+              ? `الـ HR ما بعتش نوع ${data.newWithoutGender} موظف جديد. اللي ما تحددوش من الجدول اعتبره:`
+              : `HR did not send the gender of ${data.newWithoutGender} new employees. Treat the ones not chosen in the table as:`}
+          </span>
+          <Select
+            value={defaultGender}
+            onValueChange={(v) => setDefaultGender(v as Gender | "none")}
+          >
+            <SelectTrigger className="w-40 h-8">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">
+                {ar ? "ما تضيفهمش" : "Do not add"}
+              </SelectItem>
+              <SelectItem value="M">{ar ? "ذكر" : "Male"}</SelectItem>
+              <SelectItem value="F">{ar ? "أنثى" : "Female"}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      <PermissionGate
+        anyPermission={[
+          ["hr_sync", "edit"],
+          ["settings", "edit"],
+        ]}
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            disabled={counts.new === 0 || save.isPending}
+            onClick={() => save.mutate({ addNew: true, updateExisting: false })}
+          >
+            {ar ? `إضافة الجديد (${counts.new})` : `Add new (${counts.new})`}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={updates === 0 || save.isPending}
+            onClick={() => save.mutate({ addNew: false, updateExisting: true })}
+          >
+            {ar ? `تحديث الموجود (${updates})` : `Update existing (${updates})`}
+          </Button>
+        </div>
+      </PermissionGate>
+    </div>
+  );
+}
+
+function GenderSelect({
+  ar,
+  value,
+  onChange,
+}: {
+  ar: boolean;
+  value: Gender | undefined;
+  onChange: (g: Gender) => void;
+}) {
+  return (
+    <Select value={value ?? ""} onValueChange={(v) => onChange(v as Gender)}>
+      <SelectTrigger className="w-36 h-8">
+        <SelectValue placeholder={ar ? "ذكر ولا أنثى؟" : "Male or female?"} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="M">{ar ? "ذكر" : "Male"}</SelectItem>
+        <SelectItem value="F">{ar ? "أنثى" : "Female"}</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}

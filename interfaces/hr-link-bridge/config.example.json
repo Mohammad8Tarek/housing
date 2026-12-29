@@ -1,0 +1,11 @@
+{
+  "housing": {
+    "url": "https://housing-housing-rho.vercel.app",
+    "key": "from Housing > Settings > HR Employees"
+  },
+  "hr": {
+    "url": "address of the HR system",
+    "username": "a read-only HR account",
+    "password": ""
+  }
+}

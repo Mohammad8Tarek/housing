@@ -850,6 +850,34 @@ export const EsignRangeSyncBody = body({
   sourceId: o(bSourceId),
 });
 export const EsignRefreshBody = body({ sourceId: o(bSourceId) });
+// HR Link: the HR web system through the on-site bridge (routes/hr-link*.ts)
+const employeeCode = z.string().trim().min(1).max(30);
+const bGender = z.enum(["M", "F"]);
+export const HrLinkKeyBody = z.object({ propertyId: zId });
+export const HrLinkReadBody = z.discriminatedUnion("kind", [
+  z.object({ propertyId: zId, kind: z.literal("ONE"), employeeCode }),
+  z.object({ propertyId: zId, kind: z.literal("ALL") }),
+]);
+export const HrLinkReviewQuery = paginationQuery(100, 20)
+  .extend({
+    propertyId: zId,
+    show: z
+      .enum(["new", "update", "same", "check", "inactive"])
+      .optional()
+      .catch(undefined),
+    search: z.string().trim().max(200).optional(),
+  })
+  .passthrough();
+export const HrLinkApplyBody = z.object({
+  propertyId: zId,
+  requestId: zId,
+  codes: z.array(employeeCode).max(10000).optional(),
+  addNew: z.boolean(),
+  updateExisting: z.boolean(),
+  confirmedCodes: z.array(employeeCode).max(10000).default([]),
+  genders: z.record(z.string().max(30), bGender).default({}),
+  defaultGender: bGender.optional(),
+});
 // maintenance
 export const PropertyIdOnlyBody = body({ propertyId: o(bId) });
 export const SubTicketBody = body({

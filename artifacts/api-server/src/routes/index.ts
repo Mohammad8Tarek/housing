@@ -34,6 +34,8 @@ import dashboardRouter from "./dashboard";
 import lookupValuesRouter from "./lookup_values";
 import notificationsRouter from "./notifications";
 import hrSyncRouter from "./hr-sync";
+import hrLinkRouter from "./hr-link";
+import hrLinkBridgeRouter from "./hr-link-bridge";
 import evaluationsRouter from "./evaluations";
 import documentsRouter from "./documents.js";
 import activitiesRouter from "./activities.js";
@@ -114,6 +116,8 @@ router.use("/push", portalRateLimit, pushNotificationsRouter);
 router.use("/portal-food", portalRateLimit, portalFoodTransportRouter);
 router.use("/portal-chat", portalRateLimit, portalChatRouter);
 router.use(gateRouter);
+// The HR Link bridge signs in with its own key, not a session.
+router.use("/hr-link/bridge", hrLinkBridgeRouter);
 
 router.use((req, res, next) => {
   // Allow public room service endpoints
@@ -164,6 +168,7 @@ router.use(dashboardRouter);
 router.use(lookupValuesRouter);
 router.use(notificationsRouter);
 router.use("/hr-sync", hrSyncRouter);
+router.use("/hr-link", hrLinkRouter);
 router.use(evaluationsRouter);
 router.use("/documents", documentsRouter);
 router.use(activitiesRouter);
