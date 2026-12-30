@@ -80,13 +80,7 @@ import {
 
 const router: Router = Router();
 
-const manageSources = requirePermission("hr_link", "manage_sources");
-/** Those who ask HR for something; what they may ask for is checked with it. */
-const canRead = requireAnyPermission(
-  ["hr_link", "lookup"],
-  ["hr_link", "import"],
-  ["hr_link", "manage_sources"],
-);
+/** What each kind of read needs; the routes let in who has any of them. */
 const READ_NEEDS = {
   ONE: "lookup",
   ALL: "import",
@@ -232,7 +226,7 @@ router.get("/status", canSeeStatus, async (req, res): Promise<void> => {
 // ─── POST /hr-link/key — a new key for the bridge; the old one stops working ─
 router.post(
   "/key",
-  manageSources,
+  requirePermission("hr_link", "manage_sources"),
   validate({ body: HrLinkKeyBody }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -349,19 +343,19 @@ async function saveSource(req: any, res: any, id: number | null) {
 }
 router.post(
   "/sources",
-  manageSources,
+  requirePermission("hr_link", "manage_sources"),
   validate({ body: HrLinkSourceBody }),
   (req, res) => saveSource(req, res, null),
 );
 router.put(
   "/sources/:id",
-  manageSources,
+  requirePermission("hr_link", "manage_sources"),
   validate({ params: IdParams, body: HrLinkSourceBody }),
   (req, res) => saveSource(req, res, Number(req.params.id)),
 );
 router.delete(
   "/sources/:id",
-  manageSources,
+  requirePermission("hr_link", "manage_sources"),
   validate({ params: IdParams }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -398,7 +392,7 @@ router.delete(
 // Opens the sign-in page of the saved address only; the account is not used.
 router.post(
   "/sources/:id/reach",
-  manageSources,
+  requirePermission("hr_link", "manage_sources"),
   validate({ params: IdParams }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -426,7 +420,11 @@ router.post(
 // ─── POST /hr-link/read — ask HR for one employee number, or everyone ────────
 router.post(
   "/read",
-  canRead,
+  requireAnyPermission(
+    ["hr_link", "lookup"],
+    ["hr_link", "import"],
+    ["hr_link", "manage_sources"],
+  ),
   validate({ body: HrLinkReadBody }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -505,7 +503,11 @@ router.post(
 // ─── POST /hr-link/read/:id/answer — what the person's browser read ──────────
 router.post(
   "/read/:id/answer",
-  canRead,
+  requireAnyPermission(
+    ["hr_link", "lookup"],
+    ["hr_link", "import"],
+    ["hr_link", "manage_sources"],
+  ),
   validate({ params: IdParams }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
