@@ -12,13 +12,16 @@
  *   node hr-link-bridge.cjs --test 1234   try HR only; nothing goes to Housing
  *
  * Needs Node.js 20 or newer and nothing else. Setup: README.md.
+ *
+ * The browser add-on (interfaces/hr-link-addon) reads HR with this same code,
+ * so what HrClient uses has to exist in a browser too.
  */
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = "1.3.1";
+const VERSION = "1.4.0";
 /** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
 const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
 const LOGIN = "/Login";
@@ -392,9 +395,11 @@ class HrClient {
   /**
    * @param {{url: string, branch?: string | number, username: string,
    *          password: string}} hr
+   * @param {typeof fetch} [fetchPage] how pages are opened
    */
-  constructor(hr) {
+  constructor(hr, fetchPage = fetch) {
     this.hr = hr;
+    this.fetchPage = fetchPage;
     this.base = new URL(hr.url);
     this.cookies = new Map();
     this.token = null;
@@ -419,7 +424,7 @@ class HrClient {
         );
       let res;
       try {
-        res = await fetch(target, {
+        res = await this.fetchPage(target, {
           method: body === undefined ? "GET" : "POST",
           redirect: "manual",
           signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -460,7 +465,10 @@ class HrClient {
       const location = res.headers.get("location");
       if (res.status < 300 || res.status > 399 || !location) {
         return binary
-          ? { status: res.status, bytes: Buffer.from(await res.arrayBuffer()) }
+          ? {
+              status: res.status,
+              bytes: new Uint8Array(await res.arrayBuffer()),
+            }
           : { status: res.status, text: await res.text().catch(() => "") };
       }
       await res.arrayBuffer().catch(() => {});
@@ -806,7 +814,9 @@ class HrClient {
     const type = imageType(bytes);
     if (!type) throw new Error("not a PNG, JPEG or WebP picture");
     if (bytes.length > MAX_PHOTO_BYTES) throw new Error("the file is too big");
-    return `data:image/${type};base64,${bytes.toString("base64")}`;
+    let text = "";
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return `data:image/${type};base64,${btoa(text)}`;
   }
 
   /** Adds what the employees list does not carry. Photos only for one. */
@@ -942,15 +952,10 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 /** By content: HR may call a JPEG "0.png". */
 function imageType(bytes) {
-  if (bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])))
-    return "png";
-  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))
-    return "jpeg";
-  if (
-    bytes.toString("latin1", 0, 4) === "RIFF" &&
-    bytes.toString("latin1", 8, 12) === "WEBP"
-  )
-    return "webp";
+  const start = String.fromCharCode(...bytes.subarray(0, 12));
+  if (start.startsWith("\x89PNG")) return "png";
+  if (start.startsWith("\xff\xd8\xff")) return "jpeg";
+  if (start.startsWith("RIFF") && start.endsWith("WEBP")) return "webp";
   return null;
 }
 
@@ -996,40 +1001,53 @@ function clientFor(source, fresh) {
   return clients.get(id);
 }
 
+/** What HR answers to a request, or the code of what went wrong. */
+async function answerRequest(request, openClient, note = () => {}) {
+  try {
+    const hr = openClient();
+    if (request.kind === "TEST") {
+      const test = await hr.test();
+      note(`request ${request.id}: the HR account works`);
+      return { test };
+    }
+    const employees = await hr.employees(
+      request.kind === "ONE" ? String(request.employeeCode) : undefined,
+    );
+    note(`request ${request.id}: ${employees.length} employee(s)`);
+    for (const [source, problem] of hr.problems)
+      note(`  not everything was read (${source}): ${problem}`);
+    return { employees };
+  } catch (err) {
+    note(`request ${request.id} failed: ${err.message}`);
+    return {
+      errorCode: err.code?.startsWith?.("HR_") ? err.code : "HR_UNEXPECTED",
+      ...(err.branches?.length && { branches: err.branches }),
+    };
+  }
+}
+
 /** Handles one waiting request; false when there was none. */
 async function runOnce(housing) {
   const { request } = await callHousing(housing, "GET", "next");
   if (!request) return false;
-  const answer = { requestId: request.id, propertyId: request.propertyId };
   // Reading everyone takes minutes; Housing must not think we stopped.
   const alive = setInterval(
     () => callHousing(housing, "GET", "alive").catch(() => {}),
     ALIVE_MS,
   );
-  try {
-    if (!request.source) throw new HrError("HR_UNEXPECTED", "no HR account");
-    const hr = clientFor(request.source, request.kind === "TEST");
-    if (request.kind === "TEST") {
-      answer.test = await hr.test();
-      log(`request ${request.id}: the HR account works`);
-    } else {
-      answer.employees = await hr.employees(
-        request.kind === "ONE" ? String(request.employeeCode) : undefined,
-      );
-      log(`request ${request.id}: ${answer.employees.length} employee(s)`);
-      for (const [source, problem] of hr.problems)
-        log(`  not everything was read (${source}): ${problem}`);
-    }
-  } catch (err) {
-    answer.errorCode = err.code?.startsWith?.("HR_")
-      ? err.code
-      : "HR_UNEXPECTED";
-    if (err.branches?.length) answer.branches = err.branches;
-    log(`request ${request.id} failed: ${err.message}`);
-  } finally {
-    clearInterval(alive);
-  }
-  await callHousing(housing, "POST", "result", answer);
+  const answer = request.source
+    ? await answerRequest(
+        request,
+        () => clientFor(request.source, request.kind === "TEST"),
+        log,
+      )
+    : { errorCode: "HR_UNEXPECTED" };
+  clearInterval(alive);
+  await callHousing(housing, "POST", "result", {
+    requestId: request.id,
+    propertyId: request.propertyId,
+    ...answer,
+  });
   return true;
 }
 
@@ -1190,4 +1208,11 @@ if (require.main === module)
     process.exitCode = 1;
   });
 
-module.exports = { HrClient, describe, fieldNames, loadConfigs, runOnce };
+module.exports = {
+  HrClient,
+  answerRequest,
+  describe,
+  fieldNames,
+  loadConfigs,
+  runOnce,
+};

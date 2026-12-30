@@ -3,7 +3,8 @@
 Reads employees from the HR web system for Housing's **Settings > HR
 Employees** page. It runs on a computer in the hotel that can open HR, because
 the Housing server cannot. It is separate from HR Sync (`interfaces/hr-sync`)
-and changes nothing in it.
+and changes nothing in it. The browser add-on (`interfaces/hr-link-addon`) does
+the same with no program running; this one suits a computer nobody sits at.
 
 The HR account is saved in Housing (its password encrypted) and handed over
 `https`, for one request at a time, to the program that holds that hotel's key.

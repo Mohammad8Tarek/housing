@@ -1,7 +1,8 @@
 // Employees from the HR web system: ask for one employee number or for
-// everyone, review what is new or changed, then save. A program in the hotel
-// (interfaces/hr-link-bridge) reads HR; this screen makes its key and shows
-// whether it is running. Separate from the HR Sync tab (HrSyncSection).
+// everyone, review what is new or changed, then save. This browser reads HR,
+// with the add-on (HrLinkAddon); without it, a program in the hotel does
+// (interfaces/hr-link-bridge): this screen makes its key and shows whether it
+// is running. Separate from the HR Sync tab (HrSyncSection).
 import { useEffect, useState } from "react";
 import {
   keepPreviousData,
@@ -63,8 +64,17 @@ import { requestError } from "@/pages/accommodation/waiting-list/types";
 import { useProperty } from "@/context/PropertyContext";
 import { formatDate, formatDateTime } from "@/lib/date-utils";
 import { maritalStatusText } from "@/pages/profiles/marital-status";
+import { addonReads, useHrAddon } from "@/lib/hr-link-addon";
+import { HrLinkAddon } from "./HrLinkAddon";
 import { HrLinkSources } from "./HrLinkSources";
-import { FAILURE, post, type LinkStatus, type Text } from "./hr-link-shared";
+import {
+  FAILURE,
+  download,
+  post,
+  startRead,
+  type LinkStatus,
+  type Text,
+} from "./hr-link-shared";
 
 type Gender = "M" | "F";
 type RowKind =
@@ -227,15 +237,20 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
 
   const sources = link?.sources.filter((s) => s.isActive) ?? [];
   const source = sources.find((s) => s.id === chosen) ?? sources[0];
-  const ready = !!link?.online && !!source;
+  const addon = useHrAddon();
+  const inBrowser = !!source && addonReads(addon, source.url);
+  const ready = !!source && (inBrowser || !!link?.online);
 
   const read = useMutation({
     mutationFn: (employeeCode: string | null) =>
-      post<{ id: number }>("/api/hr-link/read", {
-        propertyId,
-        sourceId: source?.id,
-        ...(employeeCode ? { kind: "ONE", employeeCode } : { kind: "ALL" }),
-      }).then(({ id }) => ({
+      startRead(
+        {
+          propertyId,
+          sourceId: source?.id,
+          ...(employeeCode ? { kind: "ONE", employeeCode } : { kind: "ALL" }),
+        },
+        inBrowser,
+      ).then((id) => ({
         id,
         from: [source?.label, source?.branch].filter(Boolean).join(" - "),
       })),
@@ -248,9 +263,18 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
       <HrLinkSources
         propertyId={propertyId}
         sources={link?.sources ?? []}
+        addon={addon}
         ar={ar}
       />
-      <LinkCard propertyId={propertyId} link={link} ar={ar} />
+      {link && <HrLinkAddon addon={addon} sources={link.sources} ar={ar} />}
+      <details>
+        <summary className="cursor-pointer text-xs text-muted-foreground mb-2">
+          {ar
+            ? "طريقة تانية: برنامج شغال على جهاز في الفندق"
+            : "Another way: a program running on a hotel computer"}
+        </summary>
+        <LinkCard propertyId={propertyId} link={link} ar={ar} />
+      </details>
 
       <Card>
         <CardHeader className="pb-3">
@@ -329,8 +353,8 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
                     ? "ضيف مصدر نشط الأول."
                     : "Add an active source first."
                   : ar
-                    ? "برنامج الربط مش شغال على جهاز الفندق. شغّله الأول."
-                    : "The link program is not running on the hotel computer. Start it first."}
+                    ? "نزّل إضافة المتصفح من فوق الأول."
+                    : "Put in the browser add-on above first."}
               </p>
             )}
           </PermissionGate>
@@ -348,18 +372,6 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
       </Card>
     </div>
   );
-}
-
-function download(name: string, text: string) {
-  // A plain type: a browser may rename a file whose name does not fit it.
-  const href = URL.createObjectURL(
-    new Blob([text], { type: "application/octet-stream" }),
-  );
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
 /** The program's settings file: one per hotel, so one computer can serve two. */
@@ -712,8 +724,8 @@ function ReviewList({
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2 className="w-4 h-4 animate-spin" />
         {ar
-          ? "بنجيب البيانات من الـ HR. كل الموظفين بياخدوا كام دقيقة."
-          : "Reading from HR. Everyone takes a few minutes."}
+          ? "بنجيب البيانات من الـ HR. سيب الصفحة مفتوحة، وما تستخدمش موقع الـ HR على نفس المتصفح لحد ما نخلص. كل الموظفين بياخدوا كام دقيقة."
+          : "Reading from HR. Keep this page open, and do not use the HR site in this browser until it is done. Everyone takes a few minutes."}
       </p>
     );
 

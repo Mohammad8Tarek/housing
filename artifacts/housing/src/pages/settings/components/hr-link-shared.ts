@@ -1,5 +1,6 @@
 // Shared by the HR Employees tab's parts (HrLinkSection, HrLinkSources).
 import { customFetch } from "@workspace/api-client-react";
+import { readWithAddon, type HrRequest } from "@/lib/hr-link-addon";
 
 export type Text = { ar: string; en: string };
 
@@ -21,15 +22,15 @@ export interface LinkStatus {
   lastSeenAt: string | null;
 }
 
-/** Why the link program could not do what it was asked. */
+/** Why HR could not be read. */
 export const FAILURE: Record<string, Text> = {
   TIMEOUT: {
-    ar: "برنامج الربط ما ردش في الوقت. اتأكد إنه شغال وجرّب تاني.",
-    en: "The link program did not answer in time. Check that it is running and try again.",
+    ar: "ما جاش رد في الوقت. سيب الصفحة مفتوحة (أو البرنامج شغال) وجرّب تاني.",
+    en: "No answer came in time. Keep the page open (or the program running) and try again.",
   },
   HR_UNREACHABLE: {
-    ar: "جهاز الربط مش قادر يفتح سيستم الـ HR. اتأكد إن الموقع بيفتح عليه.",
-    en: "The link computer cannot open the HR system. Check that the site opens there.",
+    ar: "الجهاز اللي بيقرا مش قادر يفتح سيستم الـ HR. اتأكد إن الموقع بيفتح عليه.",
+    en: "The computer that reads cannot open the HR system. Check that the site opens there.",
   },
   HR_LOGIN_FAILED: {
     ar: "سيستم الـ HR رفض الحساب. راجع اليوزر والباسورد والفرع في المصدر، واختبره.",
@@ -108,3 +109,40 @@ export const post = <T>(url: string, body: object) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+
+/**
+ * Asks for a read and returns its number; GET /read/:id then has the answer.
+ * `inBrowser`: the add-on reads, else the program in the hotel does.
+ */
+export async function startRead(
+  body: { propertyId: number } & Record<string, unknown>,
+  inBrowser: boolean,
+): Promise<number> {
+  const request = await post<HrRequest>("/api/hr-link/read", {
+    ...body,
+    inBrowser,
+  });
+  const answer = (value: object) =>
+    post(`/api/hr-link/read/${request.id}/answer`, {
+      propertyId: body.propertyId,
+      ...value,
+    });
+  if (inBrowser)
+    void readWithAddon(request)
+      .then(answer)
+      .catch(() => answer({ errorCode: "HR_UNEXPECTED" }))
+      .catch(() => {});
+  return request.id;
+}
+
+export function download(name: string, body: BlobPart) {
+  // A plain type: a browser may rename a file whose name does not fit it.
+  const href = URL.createObjectURL(
+    new Blob([body], { type: "application/octet-stream" }),
+  );
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}

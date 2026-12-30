@@ -6,39 +6,18 @@
  * (routes/hr-link.ts).
  */
 import { Router } from "express";
-import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
-import { z } from "zod";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { db, hrLinkRequestsTable, hrLinkTable } from "@workspace/db";
+import { READ_TIMEOUT_MS, hashHrLinkKey } from "../lib/hr-link/bridge.js";
 import {
-  db,
-  hrLinkRequestsTable,
-  hrLinkTable,
-  type HrLinkAccount,
-} from "@workspace/db";
-import {
-  KEEP_ANSWERS_MS,
-  READ_TIMEOUT_MS,
-  hashHrLinkKey,
-} from "../lib/hr-link/bridge.js";
-import { HrRowSchema } from "../lib/hr-link/employees.js";
+  RequestId,
+  forgetOldAnswers,
+  openAccount,
+  readResult,
+} from "../lib/hr-link/result.js";
 import { logger } from "../lib/logger.js";
-import { decryptSecret } from "../lib/mfa.js";
 
 const router: Router = Router();
-
-/** The account as the bridge needs it; null when it cannot be read. */
-function openAccount(account: HrLinkAccount | null) {
-  if (!account) return null;
-  try {
-    const { passwordEnc, ...rest } = account;
-    return { ...rest, password: decryptSecret(passwordEnc) };
-  } catch {
-    // The server's key changed since the password was saved.
-    logger.warn("[hr-link] a saved HR password cannot be read any more");
-    return null;
-  }
-}
-
-let lastCleanup = 0;
 
 router.use(async (req, res, next) => {
   const key = String(req.headers["x-hr-link-key"] ?? "").trim();
@@ -67,17 +46,7 @@ router.use(async (req, res, next) => {
 // GET /next — the oldest waiting request, handed out once
 router.get("/next", async (_req, res): Promise<void> => {
   const propertyId: number = res.locals["propertyId"];
-  if (Date.now() - lastCleanup > 60 * 60 * 1000) {
-    lastCleanup = Date.now();
-    await db
-      .delete(hrLinkRequestsTable)
-      .where(
-        lt(
-          hrLinkRequestsTable.createdAt,
-          new Date(Date.now() - KEEP_ANSWERS_MS),
-        ),
-      );
-  }
+  await forgetOldAnswers();
   const waiting = db
     .select({ id: hrLinkRequestsTable.id })
     .from(hrLinkRequestsTable)
@@ -130,86 +99,14 @@ router.get("/alive", (_req, res) => {
   res.json({ success: true });
 });
 
-const requestId = z.number().int().positive();
-const EmployeesBody = z.object({
-  requestId,
-  employees: z.array(HrRowSchema).max(10000),
-});
-const TestBody = z.object({
-  requestId,
-  test: z.object({
-    total: z.number().int().nonnegative(),
-    locations: z.array(z.string().max(200)).max(100),
-  }),
-});
-const FailureBody = z.object({
-  requestId,
-  branches: z
-    .array(z.object({ name: z.string().max(200), number: z.string().max(20) }))
-    .max(200)
-    .optional(),
-  errorCode: z.enum([
-    "HR_UNREACHABLE",
-    "HR_LOGIN_FAILED",
-    "HR_LOGIN_PAGE",
-    "HR_BRANCH",
-    "HR_UNEXPECTED",
-    "HR_INCOMPLETE",
-  ]),
-});
-
-type Outcome = Partial<typeof hrLinkRequestsTable.$inferInsert>;
-
-/** What the bridge sent, as it is kept; or the names of what is wrong in it. */
-function readResult(body: unknown): Outcome | { refused: string[] } {
-  const has = (name: string) =>
-    typeof body === "object" && body !== null && name in body;
-  const refused = (error: z.ZodError) => ({
-    // "employees.Address": which field, not whose and not what was in it.
-    refused: [
-      ...new Set(
-        error.issues.map(
-          (i) =>
-            i.path.filter((p) => typeof p === "string").join(".") || "answer",
-        ),
-      ),
-    ].slice(0, 30),
-  });
-  if (has("employees")) {
-    const r = EmployeesBody.safeParse(body);
-    return r.success
-      ? { status: "DONE", employees: r.data.employees }
-      : refused(r.error);
-  }
-  if (has("test")) {
-    const r = TestBody.safeParse(body);
-    return r.success
-      ? { status: "DONE", info: { test: r.data.test } }
-      : refused(r.error);
-  }
-  const r = FailureBody.safeParse(body);
-  return r.success
-    ? {
-        status: "FAILED",
-        errorCode: r.data.errorCode,
-        info: { branches: r.data.branches },
-      }
-    : refused(r.error);
-}
-
 // POST /result — what HR answered to a request handed out above
 router.post("/result", async (req, res): Promise<void> => {
-  const id = requestId.safeParse(req.body?.requestId);
+  const id = RequestId.safeParse(req.body?.requestId);
   if (!id.success) {
     res.status(400).json({ error: "requestId is required" });
     return;
   }
-  const result = readResult(req.body);
-  const refused = "refused" in result ? result.refused : null;
-  // The person waiting is told too, instead of waiting for the time to run out.
-  const outcome: Outcome = refused
-    ? { status: "FAILED", errorCode: "HR_REFUSED", info: { refused } }
-    : (result as Outcome);
+  const { outcome, refused } = readResult(req.body);
   const [saved] = await db
     .update(hrLinkRequestsTable)
     .set(outcome)

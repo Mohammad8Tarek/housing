@@ -1,10 +1,13 @@
 /**
  * /api/hr-link — employees from the HR web system, reviewed and saved by a
- * person. A small program in the hotel (interfaces/hr-link-bridge) does the
- * reading, with an HR account saved here (/sources):
+ * person. This server cannot open HR, so the reading is done where HR opens,
+ * with an HR account saved here (/sources):
  *   1. POST /read      asks for one employee number, for everyone, or for a
  *                      test of the account
- *   2. the bridge picks the request up and answers (routes/hr-link-bridge.ts)
+ *   2. either the person's own browser reads, with the add-on
+ *      (interfaces/hr-link-addon), and answers with POST /read/:id/answer;
+ *      or a program in the hotel (interfaces/hr-link-bridge) picks the request
+ *      up and answers (routes/hr-link-bridge.ts)
  *   3. GET /read/:id   compares the answer with the property's profiles
  *   4. POST /apply     adds and updates the ones the person chose
  * Separate from HR Sync (routes/hr-sync.ts), which works on its own.
@@ -42,6 +45,12 @@ import {
   type RowKind,
 } from "../lib/hr-link/employees.js";
 import { reachSignInPage } from "../lib/hr-link/reach.js";
+import {
+  forgetOldAnswers,
+  openAccount,
+  readResult,
+} from "../lib/hr-link/result.js";
+import { logger } from "../lib/logger.js";
 import {
   MASKED_VALUE,
   canViewSensitive,
@@ -163,7 +172,7 @@ router.get("/status", canView, async (req, res): Promise<void> => {
     .where(eq(hrLinkSourcesTable.propertyId, propertyId))
     .orderBy(asc(hrLinkSourcesTable.id));
   res.json({
-    // The password never leaves the server, not even encrypted.
+    // Without the password, not even encrypted: only a read hands it out.
     sources: sources.map(({ passwordEnc, updatedBy: _by, ...s }) => ({
       ...s,
       hasPassword: !!passwordEnc,
@@ -387,20 +396,21 @@ router.post(
       res.status(400).json({ error: "propertyId is required" });
       return;
     }
+    const { kind, sourceId, inBrowser } = req.body;
     const [link] = await db
       .select({ lastSeenAt: hrLinkTable.lastSeenAt })
       .from(hrLinkTable)
       .where(eq(hrLinkTable.propertyId, propertyId));
-    if (!isOnline(link?.lastSeenAt)) {
+    if (!inBrowser && !isOnline(link?.lastSeenAt)) {
       res.status(409).json({
-        error: "برنامج الربط مش شغال على جهاز الفندق. شغّله وجرّب تاني.",
+        error:
+          "مفيش حاجة هنا تفتح الـ HR بالعنوان ده. نزّل إضافة المتصفح، أو شغّل برنامج الربط، وجرّب تاني.",
         errorEn:
-          "The link program is not running on the hotel computer. Start it and try again.",
+          "Nothing here can open HR at this address. Put in the browser add-on, or start the link program, and try again.",
         code: "BRIDGE_OFFLINE",
       });
       return;
     }
-    const { kind, sourceId } = req.body;
     const saved = sourceId ? await findSource(propertyId, sourceId) : undefined;
     if (kind !== "TEST" && !saved?.isActive) {
       res.status(404).json(SOURCE_NOT_FOUND);
@@ -413,17 +423,70 @@ router.post(
       res.status(400).json(PASSWORD_NEEDED);
       return;
     }
+    const account = { url, username, branch, passwordEnc };
+    // Whoever may edit this could also give it to a program (POST /key).
+    const source = inBrowser ? openAccount(account) : null;
+    if (inBrowser && !source) {
+      res.status(400).json(PASSWORD_NEEDED);
+      return;
+    }
+    await forgetOldAnswers();
+    const employeeCode: string | null = req.body.employeeCode ?? null;
     const [request] = await db
       .insert(hrLinkRequestsTable)
       .values({
         propertyId,
         kind,
-        account: { url, username, branch, passwordEnc },
-        employeeCode: req.body.employeeCode ?? null,
+        employeeCode,
         requestedBy: String(su(req).username),
+        // Already being read, so the program leaves it alone.
+        ...(inBrowser ? { status: "RUNNING" } : { account }),
       })
       .returning({ id: hrLinkRequestsTable.id });
-    res.status(201).json({ id: request!.id });
+    res.setHeader("Cache-Control", "no-store");
+    res
+      .status(201)
+      .json({ id: request!.id, ...(source && { kind, employeeCode, source }) });
+  },
+);
+
+// ─── POST /hr-link/read/:id/answer — what the person's browser read ──────────
+router.post(
+  "/read/:id/answer",
+  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  validate({ params: IdParams }),
+  async (req, res): Promise<void> => {
+    const propertyId = getCheckedPropertyId(req);
+    if (!propertyId) {
+      res.status(400).json({ error: "propertyId is required" });
+      return;
+    }
+    const id = Number(req.params.id);
+    const { outcome, refused } = readResult({ ...req.body, requestId: id });
+    const [saved] = await db
+      .update(hrLinkRequestsTable)
+      .set(outcome)
+      .where(
+        and(
+          eq(hrLinkRequestsTable.id, id),
+          eq(hrLinkRequestsTable.propertyId, propertyId),
+          eq(hrLinkRequestsTable.requestedBy, String(su(req).username)),
+          eq(hrLinkRequestsTable.status, "RUNNING"),
+        ),
+      )
+      .returning({ id: hrLinkRequestsTable.id });
+    if (!saved) {
+      res.status(409).json({
+        error: "الطلب ده خلص. اطلب البيانات تاني.",
+        errorEn: "This request is over. Ask for the data again.",
+        code: "NOT_WAITING",
+      });
+      return;
+    }
+    // The screen shows which fields, from GET /read/:id.
+    if (refused)
+      logger.warn({ refused }, "[hr-link] the add-on's answer was refused");
+    res.json({ success: true });
   },
 );
 
