@@ -130,12 +130,7 @@ export function HrLinkSources({
               : "The accounts and branches employees are read from. Add as many as you need, from any branch."}
           </CardDescription>
         </div>
-        <PermissionGate
-          anyPermission={[
-            ["hr_sync", "edit"],
-            ["settings", "edit"],
-          ]}
-        >
+        <PermissionGate module="hr_link" action="manage_sources">
           <Button size="sm" onClick={() => setDraft(NEW)}>
             <Plus className="w-4 h-4 me-1" />
             {ar ? "إضافة مصدر" : "Add Source"}
@@ -187,12 +182,7 @@ export function HrLinkSources({
                     </span>
                     <bdi>{s.branch || "—"}</bdi>
                   </p>
-                  <PermissionGate
-                    anyPermission={[
-                      ["hr_sync", "edit"],
-                      ["settings", "edit"],
-                    ]}
-                  >
+                  <PermissionGate module="hr_link" action="manage_sources">
                     <ReachCheck
                       // A changed address makes the old answer wrong.
                       key={s.url}

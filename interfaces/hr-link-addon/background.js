@@ -2,8 +2,9 @@
  * HR Link browser add-on: the part that reads HR.
  *
  * Someone presses "Get employee" in Housing; the page hands the request to the
- * add-on (content.js), which signs in to HR from this browser, reads the
- * employee and gives the page the answer. It only reads, only from the HR
+ * add-on (content.js), which signs in to HR from this browser (or, without an
+ * account, uses the person's own sign-in), reads the employee and gives the
+ * page the answer. It only reads, only from the HR
  * sites in its manifest, and keeps nothing.
  *
  * Housing puts this file together when the add-on is downloaded
@@ -66,11 +67,10 @@ const fetchFor = (stopped) => async (url, init) => {
 function read(request, stopped) {
   const { source } = request;
   if (!mayOpen(source.url)) return { errorCode: "HR_UNREACHABLE" };
-  return withOwnSignIn(new URL(source.url).hostname, (signOut) => {
+  const readAs = (signIn) => {
     class Client extends program.HrClient {
-      async signIn() {
-        await signOut();
-        return super.signIn();
+      signIn() {
+        return signIn(this, () => super.signIn());
       }
     }
     return program.answerRequest(
@@ -79,7 +79,22 @@ function read(request, stopped) {
       // For whoever opens the add-on's own console: what happened, no data.
       (text) => console.info(text),
     );
-  });
+  };
+  // Housing gave no account: this person may not have it. They are signed in to
+  // HR here themselves, or they are told to; nothing is typed for them.
+  if (source.password === undefined)
+    return readAs((client) =>
+      client.openEmployees(
+        "HR_SIGN_IN_FIRST",
+        "nobody is signed in to HR in this browser",
+      ),
+    );
+  return withOwnSignIn(new URL(source.url).hostname, (signOut) =>
+    readAs(async (_client, signIn) => {
+      await signOut();
+      return signIn();
+    }),
+  );
 }
 
 /** One at a time: they share the browser's one sign-in to HR. */

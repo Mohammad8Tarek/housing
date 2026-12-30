@@ -64,78 +64,24 @@ import { requestError } from "@/pages/accommodation/waiting-list/types";
 import { useProperty } from "@/context/PropertyContext";
 import { formatDate, formatDateTime } from "@/lib/date-utils";
 import { maritalStatusText } from "@/pages/profiles/marital-status";
-import { addonReads, useHrAddon } from "@/lib/hr-link-addon";
+import { useHrAddon, wayToRead } from "@/lib/hr-link-addon";
+import { usePermission } from "@/hooks/use-permission";
 import { HrLinkAddon } from "./HrLinkAddon";
 import { HrLinkSources } from "./HrLinkSources";
 import {
-  FAILURE,
+  FIELD_LABEL,
+  OWN_SIGN_IN,
   download,
+  failureText,
   post,
   startRead,
+  type Gender,
   type LinkStatus,
+  type Review,
+  type RowKind,
   type Text,
 } from "./hr-link-shared";
 
-type Gender = "M" | "F";
-type RowKind =
-  | "new"
-  | "update"
-  | "differs"
-  | "same"
-  | "check"
-  | "duplicate"
-  | "inactive";
-
-interface ReviewRow {
-  code: string;
-  nameEn: string;
-  nameAr: string;
-  location: string;
-  department: string;
-  jobTitle: string;
-  level: string;
-  hireDate: string;
-  gender: Gender | null;
-  active: boolean;
-  nationalId: string;
-  nationality: string;
-  dateOfBirth: string;
-  phone: string;
-  email: string;
-  address: string;
-  contractEndDate: string;
-  endedContract: string;
-  section: string;
-  contractType: string;
-  contractStartDate: string;
-  maritalStatus: string;
-  photo: string;
-  incomplete: boolean;
-  kind: RowKind;
-  /** `typed`: Housing has another value, replaced only when ticked */
-  changes: { field: string; from: string; to: string; typed?: boolean }[];
-  savedName?: string;
-  idOwner?: string;
-}
-type Review =
-  | { status: "PENDING" | "RUNNING" }
-  | {
-      status: "FAILED";
-      errorCode: string | null;
-      branches: { name: string; number: string }[];
-      /** Fields the server did not accept. */
-      refused?: string[];
-    }
-  | {
-      status: "DONE";
-      kind: "ONE" | "ALL";
-      counts: Record<RowKind, number>;
-      newWithoutGender: number;
-      incomplete: number;
-      locations: string[];
-      data: ReviewRow[];
-      pagination: { total: number };
-    };
 interface SaveResult {
   added: string[];
   updated: string[];
@@ -179,27 +125,7 @@ const PERSONAL_FIELDS = [
   "contractStartDate",
   "contractEndDate",
 ] as const;
-const FIELD_LABEL: Record<string, Text> = {
-  name: { ar: "الاسم بالإنجليزي", en: "English name" },
-  nameAr: { ar: "الاسم بالعربي", en: "Arabic name" },
-  department: { ar: "القسم", en: "Department" },
-  jobTitle: { ar: "الوظيفة", en: "Job title" },
-  level: { ar: "الدرجة", en: "Level" },
-  hireDate: { ar: "تاريخ التعيين", en: "Hire date" },
-  worksAt: { ar: "مكان العمل", en: "Works at" },
-  gender: { ar: "النوع", en: "Gender" },
-  nationalId: { ar: "الرقم القومي", en: "National ID" },
-  dateOfBirth: { ar: "تاريخ الميلاد", en: "Birth date" },
-  nationality: { ar: "الجنسية", en: "Nationality" },
-  phone: { ar: "الموبايل", en: "Mobile" },
-  email: { ar: "الإيميل", en: "Email" },
-  address: { ar: "العنوان", en: "Address" },
-  contractEndDate: { ar: "نهاية العقد", en: "Contract end" },
-  section: { ar: "القسم الفرعي", en: "Section" },
-  contractType: { ar: "نوع العقد", en: "Contract type" },
-  contractStartDate: { ar: "بداية العقد", en: "Contract start" },
-  maritalStatus: { ar: "الحالة الاجتماعية", en: "Marital status" },
-};
+
 export function HrLinkSection({
   propertyId,
   language,
@@ -238,8 +164,8 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
   const sources = link?.sources.filter((s) => s.isActive) ?? [];
   const source = sources.find((s) => s.id === chosen) ?? sources[0];
   const addon = useHrAddon();
-  const inBrowser = !!source && addonReads(addon, source.url);
-  const ready = !!source && (inBrowser || !!link?.online);
+  const way = source && link ? wayToRead(source.url, addon, link) : null;
+  const { can } = usePermission();
 
   const read = useMutation({
     mutationFn: (employeeCode: string | null) =>
@@ -249,7 +175,7 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
           sourceId: source?.id,
           ...(employeeCode ? { kind: "ONE", employeeCode } : { kind: "ALL" }),
         },
-        inBrowser,
+        way !== "PROGRAM",
       ).then((id) => ({
         id,
         from: [source?.label, source?.branch].filter(Boolean).join(" - "),
@@ -291,15 +217,16 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
         <CardContent className="space-y-4">
           <PermissionGate
             anyPermission={[
-              ["hr_sync", "edit"],
-              ["settings", "edit"],
+              ["hr_link", "lookup"],
+              ["hr_link", "import"],
             ]}
           >
             <form
               className="flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (code.trim()) read.mutate(code.trim());
+                if (code.trim() && can("hr_link", "lookup"))
+                  read.mutate(code.trim());
               }}
             >
               {sources.length > 1 && (
@@ -319,42 +246,51 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
                   </SelectContent>
                 </Select>
               )}
-              <Input
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                maxLength={30}
-                placeholder={ar ? "الرقم الوظيفي" : "Employee number"}
-                aria-label={ar ? "الرقم الوظيفي" : "Employee number"}
-                className="w-44"
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!code.trim() || !ready || read.isPending}
-              >
-                <Search className="w-4 h-4 me-1" />
-                {ar ? "هات الموظف" : "Get employee"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!ready || read.isPending}
-                onClick={() => read.mutate(null)}
-              >
-                <Users className="w-4 h-4 me-1" />
-                {ar ? "هات كل الموظفين" : "Get everyone"}
-              </Button>
+              <PermissionGate module="hr_link" action="lookup">
+                <Input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  maxLength={30}
+                  placeholder={ar ? "الرقم الوظيفي" : "Employee number"}
+                  aria-label={ar ? "الرقم الوظيفي" : "Employee number"}
+                  className="w-44"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!code.trim() || !way || read.isPending}
+                >
+                  <Search className="w-4 h-4 me-1" />
+                  {ar ? "هات الموظف" : "Get employee"}
+                </Button>
+              </PermissionGate>
+              <PermissionGate module="hr_link" action="import">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!way || read.isPending}
+                  onClick={() => read.mutate(null)}
+                >
+                  <Users className="w-4 h-4 me-1" />
+                  {ar ? "هات كل الموظفين" : "Get everyone"}
+                </Button>
+              </PermissionGate>
             </form>
-            {link && !ready && (
+            {way === "OWN_SIGN_IN" && (
+              <p className="text-xs text-muted-foreground mt-2">
+                {ar ? OWN_SIGN_IN.ar : OWN_SIGN_IN.en}
+              </p>
+            )}
+            {link && !way && (
               <p className="text-xs text-muted-foreground mt-2">
                 {!source
                   ? ar
                     ? "ضيف مصدر نشط الأول."
                     : "Add an active source first."
                   : ar
-                    ? "نزّل إضافة المتصفح من فوق الأول."
-                    : "Put in the browser add-on above first."}
+                    ? "نزّل إضافة المتصفح من فوق الأول، أو حدّثها."
+                    : "Put in or update the browser add-on above first."}
               </p>
             )}
           </PermissionGate>
@@ -506,12 +442,7 @@ function LinkCard({
             </div>
           </div>
         )}
-        <PermissionGate
-          anyPermission={[
-            ["hr_sync", "edit"],
-            ["settings", "edit"],
-          ]}
-        >
+        <PermissionGate module="hr_link" action="manage_sources">
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -707,11 +638,7 @@ function ReviewList({
   if (data?.status === "FAILED")
     return (
       <p className="text-sm text-destructive">
-        {t(FAILURE[data.errorCode ?? ""] ?? FAILURE.HR_UNEXPECTED!)}
-        {data.branches.length > 0 &&
-          ` ${ar ? "الفروع المتاحة: " : "Branches: "}${data.branches
-            .map((b) => b.name)
-            .join(ar ? "، " : ", ")}`}
+        {failureText(data, ar)}
         {data.refused && (
           <bdi className="ms-1 font-mono text-xs">
             {data.refused.join(", ")}
@@ -1037,12 +964,7 @@ function ReviewList({
         </div>
       )}
 
-      <PermissionGate
-        anyPermission={[
-          ["hr_sync", "edit"],
-          ["settings", "edit"],
-        ]}
-      >
+      <PermissionGate module="hr_link" action="import">
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"

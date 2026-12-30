@@ -22,6 +22,7 @@ export const MODULES = [
   "inventory",
   "workers",
   "hr_sync",
+  "hr_link",
   "portal_notifications",
   "gate",
 ] as const;
@@ -56,7 +57,11 @@ export type Action =
   | "manage_email"
   | "config"
   | "assign"
-  | "reactivate";
+  | "reactivate"
+  | "lookup"
+  | "use_account"
+  | "import"
+  | "manage_sources";
 
 export const ACTIONS: Action[] = [
   "view",
@@ -87,6 +92,10 @@ export const ACTIONS: Action[] = [
   "config",
   "assign",
   "reactivate",
+  "lookup",
+  "use_account",
+  "import",
+  "manage_sources",
 ];
 
 export const MODULE_ACTIONS: Record<Module, Action[]> = {
@@ -180,6 +189,10 @@ export const MODULE_ACTIONS: Record<Module, Action[]> = {
   inventory: ["view", "create", "edit", "delete", "export"],
   workers: ["view", "create", "edit", "delete", "export"],
   hr_sync: ["view", "edit", "export"],
+  // Employees read from the HR web system (routes/hr-link.ts). `lookup` alone
+  // never puts the saved HR password in the person's browser; `use_account`
+  // and `manage_sources` do.
+  hr_link: ["view", "lookup", "use_account", "import", "manage_sources"],
   portal_notifications: ["view", "create", "delete"],
   gate: ["view", "create", "export"],
 };
@@ -326,6 +339,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     ...allModulePerms("workers"),
     // HR Sync
     ...allModulePerms("hr_sync"),
+    ...allModulePerms("hr_link"),
     // Portal Notifications
     ...allModulePerms("portal_notifications"),
     // Gate Scanner
@@ -412,6 +426,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     ...allModulePerms("hosting_requests"),
     ...allModulePerms("guest_hosting"),
     ...allModulePerms("hr_sync"),
+    ...allModulePerms("hr_link"),
     ...allModulePerms("portal_notifications"),
     "whatsapp.view",
     "whatsapp.create",
@@ -480,6 +495,10 @@ export const MODULE_LABELS: Record<Module, { en: string; ar: string }> = {
   hr_sync: {
     en: "HR Auto-Synchronization",
     ar: "الربط الآلي مع الموارد البشرية",
+  },
+  hr_link: {
+    en: "HR Employees Link",
+    ar: "سحب الموظفين من سيستم الـ HR",
   },
   portal_notifications: {
     en: "Portal Push Notifications",
@@ -581,6 +600,10 @@ export const MODULE_DESCRIPTIONS: Record<Module, { en: string; ar: string }> = {
     en: "Webhook endpoints, API integration, and automated employee data imports.",
     ar: "إعدادات الربط مع نظام HR، استيراد بيانات الموظفين، ومزامنة الإجازات والمغادرات.",
   },
+  hr_link: {
+    en: "Fetch an employee by number from the HR system, here and in the new profile form, and the accounts used for it.",
+    ar: "سحب بيانات الموظف بالكود من سيستم الـ HR، من الإعدادات ومن كارت البروفايل الجديد، وحسابات الربط.",
+  },
   portal_notifications: {
     en: "Broadcast alerts and mobile push notifications to residents.",
     ar: "إرسال التنبيهات العامة وإشعارات الهاتف الفورية لمستخدمي البوابة.",
@@ -674,6 +697,22 @@ export const ACTION_LABELS: Record<Action, { en: string; ar: string }> = {
     en: "Assign to Technician / Staff",
     ar: "تعيين الطلب لفني أو موظف",
   },
+  lookup: {
+    en: "Fetch One Employee by Number",
+    ar: "سحب موظف واحد بالكود",
+  },
+  use_account: {
+    en: "Fetch with the Saved HR Account (its password reaches their browser)",
+    ar: "السحب بحساب الـ HR المحفوظ (الباسورد بيوصل لمتصفحه)",
+  },
+  import: {
+    en: "Fetch Everyone & Save from HR",
+    ar: "سحب كل الموظفين وحفظهم من الـ HR",
+  },
+  manage_sources: {
+    en: "Manage HR Accounts & Link Key",
+    ar: "إدارة حسابات الـ HR ومفتاح الربط",
+  },
 };
 
 export const PERMISSION_GROUPS: Array<{
@@ -747,7 +786,7 @@ export const PERMISSION_GROUPS: Array<{
       en: "Comprehensive reports, PMS audits, system settings, properties, and HR auto-synchronization.",
       ar: "التقارير الشاملة، تدقيق Opera Cloud، إعدادات النظام، الفروع، ومزامنة HR.",
     },
-    modules: ["reports", "settings", "properties", "hr_sync"],
+    modules: ["reports", "settings", "properties", "hr_sync", "hr_link"],
   },
   {
     id: "security",

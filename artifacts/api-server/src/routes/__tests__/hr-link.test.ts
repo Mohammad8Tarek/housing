@@ -13,13 +13,6 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-vi.mock("../../middlewares/permissions.js", async (importOriginal) => {
-  const pass = (_req: any, _res: any, next: any) => next();
-  return {
-    ...(await importOriginal<object>()),
-    requireAnyPermission: () => pass,
-  };
-});
 const logActivity = vi.fn(async (_entry: any) => {});
 vi.mock("../../lib/activity-logger.js", () => ({ logActivity }));
 vi.mock("../../lib/websocket.js", () => ({ broadcastToProperty: vi.fn() }));
@@ -49,6 +42,14 @@ const person = (code: string, over: object = {}) => ({
   ...over,
 });
 
+/** Who is asking: as the session middleware would leave them. */
+const root = { username: "t", roles: ["super_admin"] };
+const someone = (...permissions: string[]) => ({
+  username: "clerk",
+  roles: ["receptionist"],
+  permissions,
+});
+
 describe.skipIf(!ADMIN_URL)("HR Link", () => {
   let server: Server;
   let base: string;
@@ -57,7 +58,8 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
   let dbName: string;
   let key: string;
   let sourceId: number;
-  let mayViewSensitive = true;
+  let user: { username: string; roles: string[] } & Record<string, unknown> =
+    root;
 
   const q = async (sql: string, params: unknown[] = []) =>
     (await db.query(sql, params)).rows;
@@ -147,8 +149,8 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     const app = express();
     app.use(express.json());
     app.use((req: any, _res, next) => {
-      req.session = { userId: 1, username: "t" };
-      req.authUser = mayViewSensitive ? { roles: ["super_admin"] } : undefined;
+      req.session = { userId: 1, username: user.username };
+      req.authUser = user;
       next();
     });
     app.use(
@@ -364,6 +366,138 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     ]);
   });
 
+  it("gives each permission its own part, and the password to few", async () => {
+    const as = async <T>(who: typeof user, work: () => Promise<T>) => {
+      user = who;
+      try {
+        return await work();
+      } finally {
+        user = root;
+      }
+    };
+    const ask = (over: object = {}) =>
+      call("POST", "/read", {
+        propertyId: 1,
+        kind: "ONE",
+        sourceId,
+        employeeCode: "50007",
+        inBrowser: true,
+        ...over,
+      });
+    const others = (await ask()).body.id;
+
+    await as(someone("hr_link.lookup"), async () => {
+      const status = (await call("GET", "/status?propertyId=1")).body;
+      expect(status.mayUseAccount).toBe(false);
+      expect(status.sources[0]).toMatchObject({ id: sourceId, username: "" });
+      // Only the address: their browser reads with their own HR sign-in.
+      const asked = await ask();
+      expect(asked.body.source).toEqual({ url: "http://hr.example.com" });
+      expect(JSON.stringify(asked.body)).not.toContain("hr-pass-1");
+      const { id } = asked.body;
+      const answered = await call("POST", `/read/${id}/answer`, {
+        propertyId: 1,
+        errorCode: "HR_SIGN_IN_FIRST",
+      });
+      expect(answered.status).toBe(200);
+      expect(await review(id)).toMatchObject({
+        status: "FAILED",
+        errorCode: "HR_SIGN_IN_FIRST",
+      });
+      // What somebody else asked for is theirs.
+      expect((await review(others)).code).toBe("NOT_FOUND");
+      const refused = await Promise.all([
+        ask({ kind: "ALL" }),
+        ask({ ...account(), kind: "TEST" }),
+        call("POST", "/sources", { ...account(), label: "X", isActive: true }),
+        call("DELETE", `/sources/${sourceId}?propertyId=1`),
+        call("POST", "/key", { propertyId: 1 }),
+        call("POST", "/apply", {
+          propertyId: 1,
+          requestId: others,
+          addNew: true,
+          updateExisting: true,
+        }),
+      ]);
+      expect(refused.map((r) => r.status)).toEqual(Array(6).fill(403));
+    });
+    for (const action of ["use_account", "manage_sources"])
+      await as(someone("hr_link.lookup", `hr_link.${action}`), async () =>
+        expect((await ask()).body.source.password).toBe("hr-pass-1"),
+      );
+    const scoped = {
+      ...someone("hr_link.lookup", "hr_link.use_account"),
+      permissionScopes: { "hr_link.use_account": [2] },
+    };
+    await as(scoped, async () =>
+      expect((await ask()).body.source).toEqual({
+        url: "http://hr.example.com",
+      }),
+    );
+    // The older permissions open nothing here any more.
+    await as(someone("hr_sync.edit", "settings.edit"), async () =>
+      expect((await ask()).status).toBe(403),
+    );
+  });
+
+  it("gives the new permissions once, to who used the link, where they did", async () => {
+    const { MIGRATIONS } =
+      await import("../../lib/migrations/public-migrations.js");
+    const { q: sql } = MIGRATIONS.find(
+      (m) => m.name === "users.grant_hr_link_permissions",
+    )!;
+    await q(`CREATE TABLE IF NOT EXISTS public.data_migrations_applied
+               (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW());
+             CREATE TABLE IF NOT EXISTS public.role_templates
+               (id SERIAL PRIMARY KEY, key TEXT, name_ar TEXT, name_en TEXT,
+                permissions TEXT[] NOT NULL DEFAULT '{}');`);
+    const buttons = ["lookup", "use_account", "import", "manage_sources"].map(
+      (a) => `hr_link.${a}`,
+    );
+    const users: Record<string, [string[], string[], string[], object]> = {
+      none: [[], ["profiles.create", "settings.edit"], [], {}],
+      viewer: [[], ["hr_sync.view"], [], {}],
+      full: [[], ["hr_sync:view", "settings:edit"], [], {}],
+      denied: [[], ["hr_sync.view", "hr_sync.edit"], ["hr_sync.edit"], {}],
+      scoped: [
+        [],
+        ["hr_sync.view", "hr_sync.edit"],
+        [],
+        { "hr_sync.view": [1, 2], "hr_sync.edit": [2, 3] },
+      ],
+      boss: [["admin"], [], ["hr_sync.view"], {}],
+    };
+    for (const [name, [roles, has, denied, scopes]] of Object.entries(users))
+      await q(
+        `INSERT INTO public.users (username, password_hash, roles, permissions,
+                                   denied_permissions, permission_scopes)
+         VALUES ($1, 'x', $2, $3, $4, $5)`,
+        [name, roles, has, denied, JSON.stringify(scopes)],
+      );
+    await q(sql);
+    await q(sql);
+    const now = async (name: string) =>
+      (await q("SELECT * FROM public.users WHERE username = $1", [name]))[0];
+    const got = async (name: string) =>
+      (await now(name)).permissions.filter((p: string) =>
+        p.startsWith("hr_link"),
+      );
+    expect(await got("none")).toEqual([]);
+    expect(await got("viewer")).toEqual(["hr_link.view"]);
+    expect(await got("full")).toEqual(["hr_link.view", ...buttons]);
+    expect(await got("denied")).toEqual(["hr_link.view"]);
+    expect((await now("scoped")).permission_scopes).toMatchObject({
+      "hr_link.view": [1, 2],
+      "hr_link.import": [2],
+    });
+    // An admin has every module, so what was taken away stays away.
+    expect((await now("boss")).denied_permissions).toEqual([
+      "hr_sync.view",
+      "hr_link.view",
+      ...buttons,
+    ]);
+  });
+
   it("hands a request out once, to its own hotel's bridge", async () => {
     const other = await newKey(2);
     const one = {
@@ -520,9 +654,10 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
       { field: "address", from: "", to: "Street 1" },
     ]);
     expect(twin.kind).toBe("duplicate");
-    mayViewSensitive = false;
+    user = someone("hr_link.view");
     const masked = JSON.stringify(await review(id));
-    mayViewSensitive = true;
+    user = root;
+    expect(masked).toContain('"code":"202"');
     for (const text of ["01222222222", "Street 1", "29001011234567"])
       expect(masked).not.toContain(text);
 

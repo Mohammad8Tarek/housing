@@ -12,7 +12,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { crc32 } from "node:zlib";
-import { addonFiles, zip } from "../hr-link-addon";
+import { addonFiles, wayToRead, zip } from "../hr-link-addon";
 
 const CHROMIUM = [process.env["CHROMIUM"], "/usr/bin/chromium"].find(
   (file) => file && existsSync(file),
@@ -45,6 +45,21 @@ it("makes a zip that names its files and their sums", () => {
   expect(file.readUInt32LE(file.readUInt32LE(second + 42))).toBe(0x04034b50);
 });
 
+it("hands the account to who may use it, and reads another way for the rest", () => {
+  const address = "http://hr.example.com";
+  const addon = { version: "1.1.0", sites: ["hr.example.com"] };
+  const way = (mayUseAccount: boolean, online: boolean, has = addon) =>
+    wayToRead(address, has, { mayUseAccount, online });
+  expect(way(true, true)).toBe("ADDON");
+  expect(way(false, true)).toBe("PROGRAM");
+  expect(way(false, false)).toBe("OWN_SIGN_IN");
+  // The first version would try to sign in with no account.
+  const first = { ...addon, version: "1.0.0" };
+  expect(way(false, false, first)).toBeNull();
+  expect(way(true, false, first)).toBe("ADDON");
+  expect(way(true, false, { ...addon, sites: [] })).toBeNull();
+});
+
 describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
   let hr: Server;
   let housing: Server;
@@ -52,6 +67,8 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
   let housingUrl: string;
   let browser: ChildProcess;
   let logins: any[] = [];
+  /** Whom HR gave employees to. */
+  let readers: string[] = [];
   let send: (method: string, params?: object, sessionId?: string) => any;
 
   const listen = async (server: Server, host: string) => {
@@ -119,7 +136,10 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
           .end(JSON.stringify(body));
       // The person's own visit, and what HR takes them for.
       if (pathname === "/mine") {
-        res.setHeader("set-cookie", "sid=person; path=/; HttpOnly");
+        res.setHeader(
+          "set-cookie",
+          "sid=person; path=/; HttpOnly; SameSite=Lax",
+        );
         return html("signed in");
       }
       if (pathname === "/who") return html(signedInAs ?? "nobody");
@@ -134,11 +154,16 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
         res.setHeader("set-cookie", "sid=reader; path=/; HttpOnly");
         return json({ Success: true });
       }
-      if (signedInAs !== "reader")
-        return res.writeHead(302, { location: "/Login" }).end();
+      if (pathname === "/leave") {
+        res.setHeader("set-cookie", "sid=; path=/; Max-Age=0");
+        return html("signed out");
+      }
+      if (!signedInAs) return res.writeHead(302, { location: "/Login" }).end();
       if (pathname === "/Personal/Employee/Index") return html(TOKEN("page"));
-      if (pathname === "/Personal/Employee/Employee_Read")
+      if (pathname === "/Personal/Employee/Employee_Read") {
+        readers.push(signedInAs);
         return json({ Data: [person], Total: 1 });
+      }
       if (pathname === "/Common/GetEmployeesByUserPrivilege")
         return json([
           {
@@ -237,6 +262,7 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
       expect.objectContaining({ SelectedBranchId: 7, UserName: "reader" }),
     ]);
     expect(await who()).toBe("person");
+    expect(readers).toEqual(["reader"]);
 
     // Two at once wait for each other, and a refusal arrives as one.
     logins = [];
@@ -249,6 +275,20 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
     expect(wrong).toEqual({ errorCode: "HR_LOGIN_FAILED" });
     expect(right).toEqual({ test: { total: 1, locations: [] } });
     expect(await who()).toBe("person");
+    // Without an account it reads as the person, and types nothing for them.
+    logins = [];
+    readers = [];
+    const withoutAccount = { source: { url: hrUrl } };
+    expect((await ask(page, withoutAccount)).employees).toEqual([
+      expect.objectContaining({ EmployeeCode: "50007" }),
+    ]);
+    expect(await who()).toBe("person");
+    expect(readers).toEqual(["person"]);
+    await own(`fetch("/leave").then((r) => r.text())`);
+    expect(await ask(page, withoutAccount)).toEqual({
+      errorCode: "HR_SIGN_IN_FIRST",
+    });
+    expect(logins).toEqual([]);
     // Not on its list: the account goes nowhere.
     logins = [];
     const elsewhere = hrUrl.replace("127.0.0.1", "localhost");

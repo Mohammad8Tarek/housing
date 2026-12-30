@@ -1685,6 +1685,98 @@ We wish you a safe trip and a pleasant stay! ✨';`,
     END $$;`,
   },
   {
+    // The HR employees link got permissions of its own. Whoever could use its
+    // screen until now (hr_sync.view, and hr_sync.edit or settings.edit for
+    // its buttons) keeps the same, in the same properties; nobody else gets
+    // it. The `admin` role has every module by itself, so for it what was
+    // denied stays denied. Runs ONCE per database.
+    name: "users.grant_hr_link_permissions",
+    q: `DO $$
+    DECLARE
+      buttons CONSTANT TEXT[] := ARRAY['hr_link.lookup', 'hr_link.use_account',
+                                       'hr_link.import', 'hr_link.manage_sources'];
+      u RECORD;
+      is_admin BOOLEAN;
+      may_view BOOLEAN;
+      may_press BOOLEAN;
+      -- Where a permission applies; NULL is everywhere.
+      view_in JSONB;
+      press_in JSONB;
+      here JSONB;
+      source TEXT;
+      p TEXT;
+      grants TEXT[];
+      scopes JSONB;
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM public.data_migrations_applied
+        WHERE name = 'users.grant_hr_link_permissions'
+      ) THEN
+        RETURN;
+      END IF;
+      FOR u IN SELECT id, COALESCE(roles, '{}') AS roles,
+                      COALESCE(permissions, '{}') AS permissions,
+                      COALESCE(denied_permissions, '{}') AS denied_permissions,
+                      COALESCE(permission_scopes, '{}'::jsonb) AS permission_scopes
+               FROM public.users LOOP
+        is_admin := 'admin' = ANY(u.roles);
+        may_view := (is_admin OR u.permissions && ARRAY['hr_sync.view', 'hr_sync:view'])
+          AND NOT u.denied_permissions && ARRAY['hr_sync.view', 'hr_sync:view'];
+        view_in := NULLIF(COALESCE(u.permission_scopes->'hr_sync.view',
+                                   u.permission_scopes->'hr_sync:view'), '[]'::jsonb);
+        may_press := false;
+        press_in := '[]'::jsonb;
+        FOREACH source IN ARRAY ARRAY['hr_sync', 'settings'] LOOP
+          IF (is_admin OR u.permissions && ARRAY[source || '.edit', source || ':edit'])
+             AND NOT u.denied_permissions && ARRAY[source || '.edit', source || ':edit'] THEN
+            may_press := may_view;
+            here := NULLIF(COALESCE(u.permission_scopes->(source || '.edit'),
+                                    u.permission_scopes->(source || ':edit')), '[]'::jsonb);
+            press_in := press_in || here;
+          END IF;
+        END LOOP;
+        -- The buttons were on the screen, so only where the screen was.
+        IF press_in IS NULL THEN
+          press_in := view_in;
+        ELSIF view_in IS NOT NULL THEN
+          SELECT COALESCE(jsonb_agg(DISTINCT x), '[]'::jsonb) INTO press_in
+            FROM jsonb_array_elements(press_in) x WHERE view_in @> x;
+        END IF;
+        may_press := may_press AND press_in IS DISTINCT FROM '[]'::jsonb;
+
+        IF is_admin THEN
+          UPDATE public.users
+            SET denied_permissions = u.denied_permissions
+              || CASE WHEN may_view THEN '{}'::text[] ELSE ARRAY['hr_link.view'] END
+              || CASE WHEN may_press THEN '{}'::text[] ELSE buttons END
+            WHERE id = u.id AND NOT (may_view AND may_press);
+        END IF;
+        CONTINUE WHEN NOT may_view;
+        grants := ARRAY['hr_link.view'] || CASE WHEN may_press THEN buttons ELSE '{}'::text[] END;
+        scopes := '{}'::jsonb;
+        FOREACH p IN ARRAY grants LOOP
+          here := CASE WHEN p = 'hr_link.view' THEN view_in ELSE press_in END;
+          IF here IS NOT NULL THEN
+            scopes := scopes || jsonb_build_object(p, here);
+          END IF;
+        END LOOP;
+        UPDATE public.users
+          SET permissions = u.permissions
+                || CASE WHEN is_admin THEN '{}'::text[] ELSE grants END,
+              permission_scopes = u.permission_scopes || scopes
+          WHERE id = u.id;
+      END LOOP;
+      UPDATE public.role_templates
+        SET permissions = permissions || ARRAY['hr_link.view']
+          || CASE WHEN permissions && ARRAY['hr_sync.edit', 'settings.edit']
+                  THEN buttons ELSE '{}'::text[] END
+        WHERE 'hr_sync.view' = ANY(permissions);
+      INSERT INTO public.data_migrations_applied (name)
+        VALUES ('users.grant_hr_link_permissions')
+        ON CONFLICT (name) DO NOTHING;
+    END $$;`,
+  },
+  {
     // Two-step verification (TOTP) per user; secrets encrypted, recovery
     // codes hashed. Separate table so user rows never carry them.
     name: "public.user_mfa",

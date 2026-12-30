@@ -79,6 +79,7 @@ export default function Settings() {
   const canSecurity =
     can("settings", "manage_security") || can("settings", "edit");
   const canHrSync = canView("hr_sync");
+  const canHrLink = canView("hr_link");
   const canDoorLocks = canView("smart_locks");
   const canGates =
     can("gate", "view") || can("gate", "create") || can("settings", "edit");
@@ -265,7 +266,7 @@ export default function Settings() {
           labelAr: "موظفين الـ HR",
           labelEn: "HR Employees",
           icon: Users,
-          allowed: canHrSync,
+          allowed: canHrLink,
         },
         {
           id: "door-locks",
@@ -774,7 +775,7 @@ export default function Settings() {
             </TabsContent>
           )}
 
-          {canView("hr_sync") && (
+          {canView("hr_link") && (
             <TabsContent value="hr-link" className="space-y-4">
               <HrLinkSection
                 propertyId={selectedPropertyId}
