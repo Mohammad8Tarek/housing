@@ -5,13 +5,19 @@
 import { useEffect, useState } from "react";
 
 /** Raise it with every change to the add-on or to the program's reading. */
-export const ADDON_VERSION = "1.0.0";
+export const ADDON_VERSION = "1.1.0";
 
 export interface HrRequest {
   id: number;
   kind: "ONE" | "ALL" | "TEST";
   employeeCode: string | null;
-  source: { url: string; username: string; password: string; branch: string };
+  /** Only the address: read with the person's own sign-in to HR. */
+  source: {
+    url: string;
+    username?: string;
+    password?: string;
+    branch?: string;
+  };
 }
 /** What the server takes as an answer (api-server lib/hr-link/result.ts). */
 export type HrAnswer = Record<string, unknown>;
@@ -164,6 +170,23 @@ export function siteOf(address: string): string | null {
 /** Whether the add-on may read this address. */
 export const addonReads = (addon: HrAddon | null, address: string): boolean =>
   !!addon?.sites.includes(siteOf(address) ?? "");
+
+/** Version 1.0.0 would try to sign in without an account. */
+const usesOwnSignIn = (addon: HrAddon | null): boolean =>
+  !!addon && addon.version !== "1.0.0";
+
+/** How an address is read here; null when nothing here can. */
+export type Way = "ADDON" | "PROGRAM" | "OWN_SIGN_IN";
+export function wayToRead(
+  address: string,
+  addon: HrAddon | null,
+  link: { mayUseAccount: boolean; online: boolean },
+): Way | null {
+  const reads = addonReads(addon, address);
+  if (reads && link.mayUseAccount) return "ADDON";
+  if (link.online) return "PROGRAM";
+  return reads && usesOwnSignIn(addon) ? "OWN_SIGN_IN" : null;
+}
 
 /** The add-on in this browser, or null. */
 export function useHrAddon(): HrAddon | null {

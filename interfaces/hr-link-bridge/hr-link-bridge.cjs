@@ -543,12 +543,18 @@ class HrClient {
       );
     }
 
+    await this.openEmployees(
+      "HR_UNEXPECTED",
+      "HR accepted the account but still shows the sign-in page",
+    );
+  }
+
+  /** Opens the employees page, which the data requests take a token from. */
+  async openEmployees(signedOutCode, signedOutMessage) {
+    this.token = null;
     const page = await this.open(EMPLOYEES_PAGE);
     if (hasPasswordBox(page.text))
-      throw new HrError(
-        "HR_UNEXPECTED",
-        "HR accepted the account but still shows the sign-in page",
-      );
+      throw new HrError(signedOutCode, signedOutMessage);
     this.token = pageToken(page.text) ?? null;
     if (page.status !== 200 || !this.token)
       throw new HrError(

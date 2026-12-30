@@ -27,6 +27,7 @@ export const PERMISSION_MODULES = [
   "inventory",
   "workers",
   "hr_sync",
+  "hr_link",
   "portal_notifications",
   "gate",
 ] as const;
@@ -60,6 +61,10 @@ export const PERMISSION_ACTIONS = [
   "manage_email",
   "config",
   "reactivate",
+  "lookup",
+  "use_account",
+  "import",
+  "manage_sources",
 ] as const;
 
 export type PermissionModule = (typeof PERMISSION_MODULES)[number];
@@ -156,6 +161,10 @@ export const MODULE_ACTIONS: Record<PermissionModule, PermissionAction[]> = {
   inventory: ["view", "create", "edit", "delete", "export"],
   workers: ["view", "create", "edit", "delete", "export"],
   hr_sync: ["view", "edit", "export"],
+  // Employees read from the HR web system (routes/hr-link.ts). `lookup` alone
+  // never puts the saved HR password in the person's browser; `use_account`
+  // and `manage_sources` do.
+  hr_link: ["view", "lookup", "use_account", "import", "manage_sources"],
   portal_notifications: ["view", "create", "delete"],
   gate: ["view", "create", "export"],
 };
@@ -267,6 +276,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     ...allModulePerms("workers"),
     // HR Sync
     ...allModulePerms("hr_sync"),
+    ...allModulePerms("hr_link"),
     // Portal Notifications
     ...allModulePerms("portal_notifications"),
     // Gate Scanner
@@ -353,6 +363,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     ...allModulePerms("hosting_requests"),
     ...allModulePerms("guest_hosting"),
     ...allModulePerms("hr_sync"),
+    ...allModulePerms("hr_link"),
     ...allModulePerms("portal_notifications"),
     "whatsapp.view",
     "whatsapp.create",

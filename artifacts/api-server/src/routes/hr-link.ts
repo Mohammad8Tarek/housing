@@ -3,13 +3,16 @@
  * person. This server cannot open HR, so the reading is done where HR opens,
  * with an HR account saved here (/sources):
  *   1. POST /read      asks for one employee number, for everyone, or for a
- *                      test of the account
+ *                      test of the account. Someone who may only look up does
+ *                      not get the account: their browser reads with their own
+ *                      HR sign-in, or the program below does
  *   2. either the person's own browser reads, with the add-on
  *      (interfaces/hr-link-addon), and answers with POST /read/:id/answer;
  *      or a program in the hotel (interfaces/hr-link-bridge) picks the request
  *      up and answers (routes/hr-link-bridge.ts)
  *   3. GET /read/:id   compares the answer with the property's profiles
  *   4. POST /apply     adds and updates the ones the person chose
+ * The new profile form uses 1 to 3 to fill itself in.
  * Separate from HR Sync (routes/hr-sync.ts), which works on its own.
  */
 import { randomBytes } from "node:crypto";
@@ -59,7 +62,12 @@ import {
 import { encryptSecret } from "../lib/mfa.js";
 import { getCheckedPropertyId, getTenantId, su } from "../lib/request-utils.js";
 import { broadcastToProperty } from "../lib/websocket.js";
-import { requireAnyPermission } from "../middlewares/permissions.js";
+import {
+  hasPermission,
+  requireAnyPermission,
+  requirePermission,
+  scopeAllowsProperty,
+} from "../middlewares/permissions.js";
 import { validate } from "../middlewares/validate.js";
 import {
   HrLinkApplyBody,
@@ -72,7 +80,33 @@ import {
 
 const router: Router = Router();
 
-const canView = requireAnyPermission(["hr_sync", "view"], ["settings", "view"]);
+const manageSources = requirePermission("hr_link", "manage_sources");
+/** Those who ask HR for something; what they may ask for is checked with it. */
+const canRead = requireAnyPermission(
+  ["hr_link", "lookup"],
+  ["hr_link", "import"],
+  ["hr_link", "manage_sources"],
+);
+const READ_NEEDS = {
+  ONE: "lookup",
+  ALL: "import",
+  TEST: "manage_sources",
+} as const;
+
+/** A permission the person has in this property. */
+const may = (
+  req: any,
+  propertyId: number,
+  action: "view" | "use_account" | (typeof READ_NEEDS)[keyof typeof READ_NEEDS],
+): boolean =>
+  hasPermission(req.authUser, "hr_link", action) &&
+  scopeAllowsProperty(req.authUser, "hr_link", action, propertyId);
+/**
+ * Whether a saved HR password may reach this person's browser. Whoever manages
+ * the accounts can give them to a program of their own (POST /key) anyway.
+ */
+const mayUseAccount = (req: any, propertyId: number): boolean =>
+  may(req, propertyId, "use_account") || may(req, propertyId, "manage_sources");
 
 /** The employees of an answer, each number once. */
 function answeredEmployees(request: HrLinkRequest): HrEmployee[] {
@@ -156,12 +190,17 @@ const isOnline = (lastSeenAt: Date | null | undefined): boolean =>
   !!lastSeenAt && Date.now() - lastSeenAt.getTime() < ONLINE_MS;
 
 // ─── GET /hr-link/status ─────────────────────────────────────────────────────
-router.get("/status", canView, async (req, res): Promise<void> => {
+const canSeeStatus = requireAnyPermission(
+  ["hr_link", "view"],
+  ["hr_link", "lookup"],
+);
+router.get("/status", canSeeStatus, async (req, res): Promise<void> => {
   const propertyId = getTenantId(req);
   if (!propertyId) {
     res.status(400).json({ error: "propertyId is required" });
     return;
   }
+  const seesScreen = may(req, propertyId, "view");
   const [link] = await db
     .select()
     .from(hrLinkTable)
@@ -175,8 +214,11 @@ router.get("/status", canView, async (req, res): Promise<void> => {
     // Without the password, not even encrypted: only a read hands it out.
     sources: sources.map(({ passwordEnc, updatedBy: _by, ...s }) => ({
       ...s,
+      // The new profile form only needs to name the source.
+      username: seesScreen ? s.username : "",
       hasPassword: !!passwordEnc,
     })),
+    mayUseAccount: mayUseAccount(req, propertyId),
     linked: !!link,
     online: isOnline(link?.lastSeenAt),
     keyHint: link?.keyHint ?? null,
@@ -190,7 +232,7 @@ router.get("/status", canView, async (req, res): Promise<void> => {
 // ─── POST /hr-link/key — a new key for the bridge; the old one stops working ─
 router.post(
   "/key",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  manageSources,
   validate({ body: HrLinkKeyBody }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -230,35 +272,31 @@ router.post(
 );
 
 // ─── DELETE /hr-link/key — the bridge is refused from now on ─────────────────
-router.delete(
-  "/key",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
-  async (req, res): Promise<void> => {
-    const propertyId = getCheckedPropertyId(req);
-    if (!propertyId) {
-      res.status(400).json({ error: "propertyId is required" });
-      return;
-    }
-    await db.delete(hrLinkTable).where(eq(hrLinkTable.propertyId, propertyId));
-    await db
-      .delete(hrLinkRequestsTable)
-      .where(eq(hrLinkRequestsTable.propertyId, propertyId));
-    const s = su(req);
-    await logActivity({
-      req,
-      propertyId,
-      username: s.username,
-      userId: s.userId,
-      userRole: s.userRole,
-      action: "إيقاف برنامج ربط موظفي الـ HR",
-      actionType: "DELETE",
-      module: "hr_sync",
-      entityType: "hr_link",
-      entityId: propertyId,
-    });
-    res.json({ success: true });
-  },
-);
+router.delete("/key", manageSources, async (req, res): Promise<void> => {
+  const propertyId = getCheckedPropertyId(req);
+  if (!propertyId) {
+    res.status(400).json({ error: "propertyId is required" });
+    return;
+  }
+  await db.delete(hrLinkTable).where(eq(hrLinkTable.propertyId, propertyId));
+  await db
+    .delete(hrLinkRequestsTable)
+    .where(eq(hrLinkRequestsTable.propertyId, propertyId));
+  const s = su(req);
+  await logActivity({
+    req,
+    propertyId,
+    username: s.username,
+    userId: s.userId,
+    userRole: s.userRole,
+    action: "إيقاف برنامج ربط موظفي الـ HR",
+    actionType: "DELETE",
+    module: "hr_sync",
+    entityType: "hr_link",
+    entityId: propertyId,
+  });
+  res.json({ success: true });
+});
 
 // ─── POST /hr-link/sources, PUT and DELETE /hr-link/sources/:id ──────────────
 async function saveSource(req: any, res: any, id: number | null) {
@@ -311,19 +349,19 @@ async function saveSource(req: any, res: any, id: number | null) {
 }
 router.post(
   "/sources",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  manageSources,
   validate({ body: HrLinkSourceBody }),
   (req, res) => saveSource(req, res, null),
 );
 router.put(
   "/sources/:id",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  manageSources,
   validate({ params: IdParams, body: HrLinkSourceBody }),
   (req, res) => saveSource(req, res, Number(req.params.id)),
 );
 router.delete(
   "/sources/:id",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  manageSources,
   validate({ params: IdParams }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -360,7 +398,7 @@ router.delete(
 // Opens the sign-in page of the saved address only; the account is not used.
 router.post(
   "/sources/:id/reach",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  manageSources,
   validate({ params: IdParams }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -388,7 +426,7 @@ router.post(
 // ─── POST /hr-link/read — ask HR for one employee number, or everyone ────────
 router.post(
   "/read",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  canRead,
   validate({ body: HrLinkReadBody }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -397,6 +435,14 @@ router.post(
       return;
     }
     const { kind, sourceId, inBrowser } = req.body;
+    if (!may(req, propertyId, READ_NEEDS[kind as keyof typeof READ_NEEDS])) {
+      res.status(403).json({
+        error: "مالكش صلاحية تطلب ده من الـ HR.",
+        errorEn: "You do not have permission to ask HR for this.",
+        code: "PERMISSION_DENIED",
+      });
+      return;
+    }
     const [link] = await db
       .select({ lastSeenAt: hrLinkTable.lastSeenAt })
       .from(hrLinkTable)
@@ -416,6 +462,9 @@ router.post(
       res.status(404).json(SOURCE_NOT_FOUND);
       return;
     }
+    // Without the account, the add-on reads as whoever is signed in to HR in
+    // that browser: no password leaves this server.
+    const ownSignIn = inBrowser && !mayUseAccount(req, propertyId);
     const { url, username, branch } = kind === "TEST" ? req.body : saved!;
     const passwordEnc =
       kind === "TEST" ? passwordFor(req.body, saved) : saved!.passwordEnc;
@@ -424,8 +473,11 @@ router.post(
       return;
     }
     const account = { url, username, branch, passwordEnc };
-    // Whoever may edit this could also give it to a program (POST /key).
-    const source = inBrowser ? openAccount(account) : null;
+    const source = ownSignIn
+      ? { url }
+      : inBrowser
+        ? openAccount(account)
+        : null;
     if (inBrowser && !source) {
       res.status(400).json(PASSWORD_NEEDED);
       return;
@@ -453,7 +505,7 @@ router.post(
 // ─── POST /hr-link/read/:id/answer — what the person's browser read ──────────
 router.post(
   "/read/:id/answer",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  canRead,
   validate({ params: IdParams }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);
@@ -493,12 +545,22 @@ router.post(
 // ─── GET /hr-link/read/:id — the answer, compared with the profiles here ─────
 router.get(
   "/read/:id",
-  canView,
+  requireAnyPermission(
+    ["hr_link", "view"],
+    ["hr_link", "lookup"],
+    ["hr_link", "import"],
+    ["hr_link", "manage_sources"],
+  ),
   validate({ params: IdParams, query: HrLinkReviewQuery }),
   async (req, res): Promise<void> => {
     const propertyId = getTenantId(req);
     const request = await findRequest(propertyId, Number(req.params.id));
-    if (!request) {
+    // Without the screen, only what the person asked for.
+    if (
+      !request ||
+      (!may(req, propertyId, "view") &&
+        request.requestedBy !== String(su(req).username))
+    ) {
       res.status(404).json({
         error: "البيانات دي اتمسحت. اطلبها من الـ HR تاني.",
         errorEn: "This data was cleared. Ask HR for it again.",
@@ -583,7 +645,7 @@ router.get(
 // ─── POST /hr-link/apply — save the chosen employees ─────────────────────────
 router.post(
   "/apply",
-  requireAnyPermission(["hr_sync", "edit"], ["settings", "edit"]),
+  requirePermission("hr_link", "import"),
   validate({ body: HrLinkApplyBody }),
   async (req, res): Promise<void> => {
     const propertyId = getCheckedPropertyId(req);

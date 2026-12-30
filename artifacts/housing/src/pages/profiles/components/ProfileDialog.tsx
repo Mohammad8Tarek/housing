@@ -73,6 +73,109 @@ import {
   propertyDisplayName,
   scrollToFirstError,
 } from "../profile-form-helpers";
+import {
+  arabicOf,
+  fillFromHr,
+  hrValues,
+  isNewHere,
+  type HrField,
+  type HrValues,
+} from "../hr-link-fill";
+import { useHrLinkLookup } from "../use-hr-link-lookup";
+import { HrLinkAddon } from "@/pages/settings/components/HrLinkAddon";
+import {
+  FIELD_LABEL,
+  OWN_SIGN_IN,
+  failureText,
+  type ReviewRow,
+} from "@/pages/settings/components/hr-link-shared";
+import { requestError } from "@/pages/accommodation/waiting-list/types";
+import { formatDate } from "@/lib/date-utils";
+
+/** An employee HR Link put in the form, and what is left for a person. */
+interface HrFilled {
+  row: ReviewRow;
+  /** Typed here, and different in HR. */
+  kept: HrField[];
+  /** Not shown to this person. */
+  hidden: HrField[];
+  /** HR does not have it, and the form needs it. */
+  missing: HrField[];
+}
+const HR_EXPECTED: HrField[] = [
+  "nationalId",
+  "gender",
+  "department",
+  "jobTitle",
+  "hireDate",
+];
+
+function HrFilledNote({ filled, ar }: { filled: HrFilled; ar: boolean }) {
+  const { row } = filled;
+  const names = (fields: HrField[]) =>
+    fields
+      .map((f) =>
+        f === "photo"
+          ? ar
+            ? "الصورة"
+            : "Photo"
+          : FIELD_LABEL[f]?.[ar ? "ar" : "en"],
+      )
+      .join(ar ? "، " : ", ");
+  const notes = [
+    row.kind === "inactive" &&
+      (ar ? "الموظف ده مش نشط في الـ HR." : "Not active in HR."),
+    row.idOwner &&
+      (ar
+        ? `الرقم القومي ده مسجل هنا لموظف تاني: ${row.idOwner}.`
+        : `This national ID is here already, for: ${row.idOwner}.`),
+    filled.kept.length > 0 &&
+      (ar
+        ? `سيبنا اللي إنت كاتبه، وهو مختلف عن الـ HR: ${names(filled.kept)}.`
+        : `Left as you typed, though HR differs: ${names(filled.kept)}.`),
+    filled.missing.length > 0 &&
+      (ar
+        ? `مش موجود في الـ HR، فاكتبه أو راجعه: ${names(filled.missing)}.`
+        : `Not in HR, so fill in or check: ${names(filled.missing)}.`),
+    filled.hidden.length > 0 &&
+      (ar
+        ? `صلاحيتك ما بتعرضش البيانات دي، فاكتبها بنفسك: ${names(filled.hidden)}.`
+        : `Your permissions do not show these, so type them: ${names(filled.hidden)}.`),
+    row.endedContract &&
+      (ar
+        ? `عقده في الـ HR خلص يوم ${formatDate(row.endedContract)}، فسيبنا نهاية العقد فاضية.`
+        : `The contract in HR ended on ${formatDate(row.endedContract)}, so the end date is left empty.`),
+    row.incomplete &&
+      (ar
+        ? "جزء من بياناته ما اتقراش من الـ HR المرة دي."
+        : "Part of the data could not be read from HR this time."),
+  ].filter(Boolean);
+  return (
+    <div
+      role="status"
+      className="rounded-lg border bg-background p-2.5 text-xs space-y-1"
+    >
+      <p className="font-medium">
+        {ar ? "من الـ HR: " : "From HR: "}
+        <bdi>{(ar ? row.nameAr || row.nameEn : row.nameEn) || row.code}</bdi>
+        {row.location && (
+          <>
+            {" • "}
+            <bdi>{row.location}</bdi>
+          </>
+        )}
+        {ar ? ". راجع البيانات قبل الحفظ." : ". Check the data before saving."}
+      </p>
+      {notes.length > 0 && (
+        <ul className="list-disc ps-4 text-amber-700 dark:text-amber-400">
+          {notes.map((note) => (
+            <li key={String(note)}>{note}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export function ProfileDialog({
   propertyId,
@@ -298,6 +401,23 @@ export function ProfileDialog({
   const lastAutoWorksAt = useRef("");
   const bodyRef = useRef<HTMLDivElement>(null);
   const [initialSnap, setInitialSnap] = useState("");
+
+  /** What HR Link put in the form, and the code it was for. */
+  const fromHr = useRef<{ code: string; start: HrValues; last: HrValues }>({
+    code: "",
+    start: {},
+    last: {},
+  });
+  const [hrRow, setHrRow] = useState<HrFilled | null>(null);
+  const [isReadingHr, setIsReadingHr] = useState(false);
+  const [addonOpen, setAddonOpen] = useState(false);
+  /** The read being waited for; another number means nobody waits for it. */
+  const hrLinkRead = useRef(0);
+  const stopHrLink = () => {
+    hrLinkRead.current++;
+    setIsReadingHr(false);
+    setHrRow(null);
+  };
   const [confirmClose, setConfirmClose] = useState(false);
 
   useEffect(() => {
@@ -317,7 +437,13 @@ export function ProfileDialog({
       setFullArabicInput("");
       setFullEnglishInput("");
       typedName.current = { ar: false, en: false };
+      fromHr.current = {
+        code: "",
+        start: { hireDate: fresh.hireDate, gender: fresh.gender },
+        last: {},
+      };
     }
+    stopHrLink();
   }, [isOpen]);
 
   useEffect(() => {
@@ -386,6 +512,143 @@ export function ProfileDialog({
   });
 
   const [isLookingUpHr, setIsLookingUpHr] = useState(false);
+
+  // HR Link: the property's HR accounts, read from this browser. Without one,
+  // the button below stays HR Sync's.
+  const hrLink = useHrLinkLookup(effectivePropertyId, isOpen);
+  useEffect(stopHrLink, [effectivePropertyId]);
+  // A read takes a while and the form can be typed in meanwhile.
+  const latest = useRef({ form, fullEnglishInput, fullArabicInput, photoData });
+  useEffect(() => {
+    latest.current = { form, fullEnglishInput, fullArabicInput, photoData };
+  });
+
+  /** Fills the form from HR; returns the fields that stay as they were typed. */
+  const putFromHr = (code: string, hr: HrValues) => {
+    const now = latest.current;
+    const { set, last, typed, kept } = fillFromHr(
+      {
+        ...now.form,
+        // A name made by transliteration was not typed.
+        name: typedName.current.en ? now.fullEnglishInput : "",
+        nameAr: typedName.current.ar ? now.fullArabicInput : "",
+        photo: now.photoData ?? "",
+      },
+      fromHr.current.start,
+      fromHr.current.last,
+      // An open contract has no end date by design.
+      now.form.openContract ? { ...hr, contractEndDate: "" } : hr,
+    );
+    fromHr.current = { ...fromHr.current, code, last };
+    const { name, nameAr, photo, ...fields } = set;
+    if (name !== undefined) handleFullEnglishNameChange(name);
+    if (nameAr !== undefined) handleFullArabicNameChange(nameAr);
+    if (photo !== undefined) {
+      setPhotoPreview(photo || null);
+      setPhotoData(photo || null);
+    }
+    const { department, jobTitle } = fields;
+    setForm((p) => ({
+      ...p,
+      ...fields,
+      ...(department !== undefined && {
+        departmentAr: arabicOf(department, departments, translateDepartment),
+      }),
+      ...(jobTitle !== undefined && {
+        jobTitleAr: arabicOf(jobTitle, allJobTitles, translateJobTitle),
+      }),
+    }));
+    // The list only shows what is in it, and only this department's jobs.
+    const inDepartment = department ?? now.form.department;
+    if (department !== undefined)
+      setIsManualDept(
+        !!department && !departments.some((d) => d.value === department),
+      );
+    if (jobTitle !== undefined)
+      setIsManualJobTitle(
+        !!jobTitle &&
+          !allJobTitles.some(
+            (t) =>
+              t.value === jobTitle &&
+              (!t.parentValue || t.parentValue === inDepartment),
+          ),
+      );
+    setErrors((p) => {
+      const left = { ...p };
+      for (const field of Object.keys(fields))
+        delete left[field as keyof ProfileForm];
+      return left;
+    });
+    return { typed, kept };
+  };
+
+  const lookupFromHrLink = async (code: string) => {
+    if (!hrLink.way) {
+      setAddonOpen(true);
+      return;
+    }
+    if (duplicates.profileId) {
+      toast.warning(
+        ar
+          ? `الكود ده مسجل هنا باسم ${duplicates.profileId.name}. عدّل بروفايله بدل ما تضيفه تاني.`
+          : `This code is here already, for ${duplicates.profileId.name}. Edit that profile instead of adding it again.`,
+      );
+      return;
+    }
+    const mine = ++hrLinkRead.current;
+    const wanted = () => hrLinkRead.current === mine;
+    setHrRow(null);
+    setIsReadingHr(true);
+    try {
+      const answer = await hrLink.read(code, wanted);
+      if (!answer || !wanted()) return;
+      const row = answer.status === "DONE" ? answer.data[0] : undefined;
+      if (!row || !isNewHere(row)) {
+        // The data of the employee fetched before must not get this code.
+        if (fromHr.current.code !== code) putFromHr(code, {});
+        if (answer.status === "FAILED") toast.error(failureText(answer, ar));
+        else if (!row)
+          toast.warning(
+            ar
+              ? `مفيش موظف بالكود ${code} في الـ HR (${hrLink.source?.label})`
+              : `HR has no employee with code ${code} (${hrLink.source?.label})`,
+          );
+        else {
+          const name = row.savedName || row.nameAr || row.nameEn;
+          toast.warning(
+            ar
+              ? `الكود ده مسجل هنا باسم ${name}. عدّل بروفايله بدل ما تضيفه تاني.`
+              : `This code is here already, for ${name}. Edit that profile instead of adding it again.`,
+          );
+        }
+        return;
+      }
+      const { values, hidden } = hrValues(row, {
+        departments,
+        jobTitles: allJobTitles,
+      });
+      const { typed, kept } = putFromHr(code, values);
+      const toType = (f: HrField) => !typed.includes(f);
+      setHrRow({
+        row,
+        kept,
+        hidden: hidden.filter(toType),
+        missing: HR_EXPECTED.filter(
+          (f) => !values[f] && !hidden.includes(f) && toType(f),
+        ),
+      });
+    } catch (err) {
+      if (wanted()) toast.error(requestError(err, ar));
+    } finally {
+      if (wanted()) setIsReadingHr(false);
+    }
+  };
+
+  const fetchFromHr = () => {
+    const code = form.profileId?.trim();
+    if (code && hrLink.source) void lookupFromHrLink(code);
+    else void handleLookupFromHr();
+  };
 
   const handleLookupFromHr = async () => {
     const code = form.profileId?.trim();
@@ -814,12 +1077,15 @@ export function ProfileDialog({
                   <div className="flex gap-2">
                     <Input
                       value={form.profileId}
-                      onChange={(e) => set("profileId", e.target.value)}
+                      onChange={(e) => {
+                        set("profileId", e.target.value);
+                        stopHrLink();
+                      }}
                       maxLength={30}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          handleLookupFromHr();
+                          if (!isReadingHr) fetchFromHr();
                         }
                       }}
                       placeholder={ar ? "مثال: 1042 أو EMP-001" : "e.g. 1042"}
@@ -835,8 +1101,10 @@ export function ProfileDialog({
                       type="button"
                       size="sm"
                       variant="secondary"
-                      onClick={handleLookupFromHr}
-                      disabled={isLookingUpHr || !form.profileId?.trim()}
+                      onClick={fetchFromHr}
+                      disabled={
+                        isLookingUpHr || isReadingHr || !form.profileId?.trim()
+                      }
                       className="shrink-0 gap-1.5 h-9 px-3 text-xs bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20"
                       title={
                         ar
@@ -844,7 +1112,7 @@ export function ProfileDialog({
                           : "Fetch employee details from HR"
                       }
                     >
-                      {isLookingUpHr ? (
+                      {isLookingUpHr || isReadingHr ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
                         <Sparkles className="w-3.5 h-3.5 text-amber-500" />
@@ -872,6 +1140,62 @@ export function ProfileDialog({
                         : "Type the clock number and press Enter or Fetch HR to fill the form. Left empty, a code is generated."}
                     </p>
                   )}
+                  {hrLink.sources.length > 0 && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="shrink-0 text-muted-foreground">
+                        {ar ? "بيتجاب من" : "Fetched from"}
+                      </span>
+                      <Select
+                        value={String(hrLink.source?.id ?? "sync")}
+                        onValueChange={(v) => {
+                          hrLink.choose(v === "sync" ? "sync" : Number(v));
+                          stopHrLink();
+                        }}
+                      >
+                        <SelectTrigger
+                          className="h-8 text-xs"
+                          aria-label={ar ? "مصدر الـ HR" : "HR source"}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {hrLink.sources.map((s) => (
+                            <SelectItem key={s.id} value={String(s.id)}>
+                              {s.label}
+                            </SelectItem>
+                          ))}
+                          <SelectItem value="sync">HR Sync</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                  {hrLink.source && hrLink.way === "OWN_SIGN_IN" && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {ar ? OWN_SIGN_IN.ar : OWN_SIGN_IN.en}
+                    </p>
+                  )}
+                  {hrLink.source && !hrLink.way && (
+                    <button
+                      type="button"
+                      onClick={() => setAddonOpen(true)}
+                      className="text-[11px] text-primary hover:underline font-medium"
+                    >
+                      {ar
+                        ? "المتصفح ده محتاج إضافة الـ HR الأول. ركّبها من هنا"
+                        : "This browser needs the HR add-on first. Put it in"}
+                    </button>
+                  )}
+                  {isReadingHr && (
+                    <p
+                      role="status"
+                      className="text-[11px] text-muted-foreground"
+                    >
+                      {ar
+                        ? "بنجيب البيانات من الـ HR. سيب الصفحة مفتوحة."
+                        : "Reading from HR. Keep this page open."}
+                    </p>
+                  )}
+                  {hrRow && <HrFilledNote filled={hrRow} ar={ar} />}
                 </FormRow>
 
                 <FormRow
@@ -1740,6 +2064,17 @@ export function ProfileDialog({
           onOpenChange(false);
         }}
       />
+
+      <Dialog open={addonOpen} onOpenChange={setAddonOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>
+              {ar ? "إضافة المتصفح للـ HR" : "HR browser add-on"}
+            </DialogTitle>
+          </DialogHeader>
+          <HrLinkAddon addon={hrLink.addon} sources={hrLink.sources} ar={ar} />
+        </DialogContent>
+      </Dialog>
 
       <DocumentPreviewModal
         doc={previewDoc}

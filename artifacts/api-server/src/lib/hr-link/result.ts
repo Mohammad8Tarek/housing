@@ -58,6 +58,7 @@ const FailureBody = z.object({
     "HR_PASSWORD",
     "HR_UNEXPECTED",
     "HR_INCOMPLETE",
+    "HR_SIGN_IN_FIRST",
   ]),
 });
 
