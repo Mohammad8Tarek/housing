@@ -1,36 +1,18 @@
 @media print {
   /* ── 1. Hide everything except the report ── */
-  body * {
-    visibility: hidden;
-  }
+  body * { visibility: hidden; }
   .report-printable,
-  .report-printable * {
-    visibility: visible;
-  }
-  .report-printable {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-  }
+  .report-printable * { visibility: visible; }
+  .report-printable { position: absolute; top: 0; left: 0; width: 100%; }
 
   /* ── 2. Hide UI chrome ── */
-  nav,
-  header,
-  aside,
-  footer,
-  .sidebar,
-  .bottom-nav,
-  .toolbar,
-  .no-print,
-  button,
-  .ion-page > ion-header {
-    display: none !important;
-  }
+  nav, header, aside, footer,
+  .sidebar, .bottom-nav, .toolbar,
+  .no-print, button, .ion-page > ion-header { display: none !important; }
 
   /* ── 3. Page setup ── */
   @page {
-    size: A4 landscape; /* switch to portrait if fewer columns */
+    size: A4 landscape;          /* switch to portrait if fewer columns */
     margin: 15mm;
   }
 
@@ -71,15 +53,15 @@
     width: 100%;
     border-collapse: collapse;
     font-size: 8pt;
-    font-family: "Segoe UI", Arial, sans-serif;
+    font-family: 'Segoe UI', Arial, sans-serif;
     color: #1e293b;
-    table-layout: fixed; /* ← CRITICAL: enforces column widths */
+    table-layout: fixed;       /* ← CRITICAL: enforces column widths */
   }
 
   /* Column widths driven by data-width attribute set by the app */
   .report-table th[data-width],
   .report-table td[data-width] {
-    width: attr(data-width); /* e.g. data-width="24mm" */
+    width: attr(data-width);   /* e.g. data-width="24mm" */
   }
 
   /* Header row */
@@ -103,7 +85,7 @@
     border-bottom: 0.2mm solid #e2e8f0;
     vertical-align: top;
     overflow: hidden;
-    word-wrap: break-word; /* ← wraps inside fixed-width cell */
+    word-wrap: break-word;    /* ← wraps inside fixed-width cell */
   }
 
   /* Alternating row shading */
@@ -114,52 +96,33 @@
   }
 
   /* Alignment classes */
-  .report-table .text-right {
-    text-align: right !important;
-  }
-  .report-table .text-center {
-    text-align: center !important;
-  }
-  .report-table .font-mono {
-    font-family: "Courier New", monospace;
-  }
+  .report-table .text-right { text-align: right !important; }
+  .report-table .text-center { text-align: center !important; }
+  .report-table .font-mono { font-family: 'Courier New', monospace; }
 
   /* Status cells — color dot + text (no colored background, prints cleanly) */
   .report-table .status-cell::before {
-    content: "●";
+    content: '●';
     margin-right: 2mm;
     font-size: 6pt;
   }
   .report-table .status-active::before,
-  .report-table .status-approved::before {
-    color: #16a34a;
-  }
-  .report-table .status-pending::before {
-    color: #d97706;
-  }
-  .report-table .status-rejected::before {
-    color: #dc2626;
-  }
-  .report-table .status-inactive::before {
-    color: #94a3b8;
-  }
+  .report-table .status-approved::before  { color: #16a34a; }
+  .report-table .status-pending::before   { color: #d97706; }
+  .report-table .status-rejected::before  { color: #dc2626; }
+  .report-table .status-inactive::before  { color: #94a3b8; }
 
   /* ── 7. Prevent page breaks inside a row ── */
-  .report-table tr {
-    page-break-inside: avoid;
-  }
+  .report-table tr { page-break-inside: avoid; }
 
   /* ── 8. Repeat header on every page ── */
-  .report-table thead {
-    display: table-header-group;
-  }
+  .report-table thead { display: table-header-group; }
 
   /* ── 9. Footer / page number ── */
   .report-print-footer {
     position: fixed;
     bottom: 8mm;
-    left: 0;
-    right: 0;
+    left: 0; right: 0;
     text-align: center;
     font-size: 7pt;
     color: #94a3b8;

@@ -52,7 +52,6 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
   let housingUrl: string;
   let browser: ChildProcess;
   let logins: any[] = [];
-  let origins: (string | undefined)[] = [];
   let send: (method: string, params?: object, sessionId?: string) => any;
 
   const listen = async (server: Server, host: string) => {
@@ -118,7 +117,6 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
         res
           .writeHead(200, { "content-type": "application/json" })
           .end(JSON.stringify(body));
-      if (req.method === "POST") origins.push(req.headers.origin);
       // The person's own visit, and what HR takes them for.
       if (pathname === "/mine") {
         res.setHeader("set-cookie", "sid=person; path=/; HttpOnly");
@@ -260,7 +258,6 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
       }),
     ).toEqual({ errorCode: "HR_UNREACHABLE" });
     expect(logins).toEqual([]);
-    console.log("HR saw these as the origin:", new Set(origins));
   }, 60_000);
 
   it("does not answer pages other than Housing", async () => {
