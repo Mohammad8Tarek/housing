@@ -54,6 +54,9 @@ const fetchFor = (stopped) => async (url, init) => {
     // cannot read other sites than the ones in the manifest.
     redirect: "follow",
     cache: "no-store",
+  }).catch((err) => {
+    console.info(`${url.pathname}: ${err.message}`);
+    throw err;
   });
   if (new URL(res.url).hostname !== url.hostname)
     throw new Error("HR sent us to another site");

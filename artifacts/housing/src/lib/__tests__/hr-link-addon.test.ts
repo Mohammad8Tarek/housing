@@ -230,17 +230,23 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
     );
     expect(hello).toMatchObject({ sites: [hrUrl] });
 
-    const { targetInfos } = await send("Target.getTargets");
-    const worker = targetInfos.find((t: any) => t.type === "service_worker");
-    if (worker) {
-      const { sessionId } = await send("Target.attachToTarget", {
-        targetId: worker.targetId,
-        flatten: true,
-      });
-      await send("Runtime.enable", {}, sessionId);
-    }
-
     const answer = await ask(page);
+    if (!answer.employees) {
+      const { targetInfos } = await send("Target.getTargets");
+      const worker = targetInfos.find((t: any) => t.type === "service_worker");
+      if (worker) {
+        const { sessionId } = await send("Target.attachToTarget", {
+          targetId: worker.targetId,
+          flatten: true,
+        });
+        await send("Runtime.enable", {}, sessionId);
+      }
+      console.log(
+        notes,
+        targetInfos.map((t: any) => `${t.type} ${t.url}`),
+      );
+      console.log((await send("Browser.getVersion")).product);
+    }
     expect(answer.employees, `${JSON.stringify(answer)} ${notes}`).toEqual([
       expect.objectContaining({
         EmployeeCode: "50007",
