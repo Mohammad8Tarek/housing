@@ -51,6 +51,10 @@ export const FAILURE: Record<string, Text> = {
     ar: "سيستم الـ HR بعت جزء من الموظفين بس، فما عرضناش حاجة. جرّب تاني.",
     en: "The HR system sent only part of the employees, so nothing is shown. Try again.",
   },
+  HR_REFUSED: {
+    ar: "الـ HR بعت بيانات بشكل السيستم هنا ما يعرفوش، فما اتحفظش حاجة. ابعت أسماء الخانات دي للدعم.",
+    en: "HR sent data in a form this system does not know, so nothing was kept. Send these field names to support.",
+  },
   HR_UNEXPECTED: {
     ar: "سيستم الـ HR رد بشكل مش متوقع. ممكن يكون اتحدّث أو الحساب مالوش صلاحية على صفحة الموظفين.",
     en: "The HR system gave an unexpected answer. It may have been updated, or the account may not open the employees page.",

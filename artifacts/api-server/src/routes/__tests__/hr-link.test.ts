@@ -41,9 +41,10 @@ const person = (code: string, over: object = {}) => ({
   LocationName: "White Hills",
   DepartmentName: "Kitchen",
   PositionName: "Cook",
-  LevelCode: "4",
+  LevelCode: 4,
   HiringDate: "/Date(1388527200000)/",
-  Active: true,
+  // HR sends numbers here.
+  Active: 1,
   Secret: "secret",
   ...over,
 });
@@ -343,6 +344,28 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     });
   });
 
+  it("names the fields it does not accept, to the bridge and on the screen", async () => {
+    await bridge("GET", "/next");
+    const { id } = (
+      await call("POST", "/read", { propertyId: 1, kind: "ALL", sourceId })
+    ).body;
+    await bridge("GET", "/next");
+    const refused = ["employees.Address"];
+    const sent = await bridge("POST", "/result", {
+      requestId: id,
+      employees: [person("301", { Address: { street: "private" } })],
+    });
+    expect(sent.status).toBe(400);
+    expect(sent.body.refused).toEqual(refused);
+    expect(JSON.stringify(sent.body)).not.toContain("private");
+    expect(await review(id)).toEqual({
+      status: "FAILED",
+      errorCode: "HR_REFUSED",
+      branches: [],
+      refused,
+    });
+  });
+
   it("adds new employees, asking for a gender HR does not give", async () => {
     const id = await read([
       person("201"),
@@ -355,7 +378,7 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
         ContractDate: "2026-01-01",
         MaritalStatus: "Married",
       }),
-      person("203", { Active: false }),
+      person("203", { Active: 0 }),
     ]);
     expect(
       JSON.stringify(await q("SELECT employees FROM hr_link_requests")),

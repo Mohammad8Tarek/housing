@@ -22,7 +22,6 @@ import {
 import { HrRowSchema } from "../lib/hr-link/employees.js";
 import { logger } from "../lib/logger.js";
 import { decryptSecret } from "../lib/mfa.js";
-import { validate } from "../middlewares/validate.js";
 
 const router: Router = Router();
 
@@ -131,70 +130,107 @@ router.get("/alive", (_req, res) => {
   res.json({ success: true });
 });
 
-const ResultBody = z.union([
-  z.object({
-    requestId: z.number().int().positive(),
-    employees: z.array(HrRowSchema).max(10000),
+const requestId = z.number().int().positive();
+const EmployeesBody = z.object({
+  requestId,
+  employees: z.array(HrRowSchema).max(10000),
+});
+const TestBody = z.object({
+  requestId,
+  test: z.object({
+    total: z.number().int().nonnegative(),
+    locations: z.array(z.string().max(200)).max(100),
   }),
-  z.object({
-    requestId: z.number().int().positive(),
-    test: z.object({
-      total: z.number().int().nonnegative(),
-      locations: z.array(z.string().max(200)).max(100),
-    }),
-  }),
-  z.object({
-    requestId: z.number().int().positive(),
-    branches: z
-      .array(
-        z.object({ name: z.string().max(200), number: z.string().max(20) }),
-      )
-      .max(200)
-      .optional(),
-    errorCode: z.enum([
-      "HR_UNREACHABLE",
-      "HR_LOGIN_FAILED",
-      "HR_LOGIN_PAGE",
-      "HR_BRANCH",
-      "HR_UNEXPECTED",
-      "HR_INCOMPLETE",
-    ]),
-  }),
-]);
+});
+const FailureBody = z.object({
+  requestId,
+  branches: z
+    .array(z.object({ name: z.string().max(200), number: z.string().max(20) }))
+    .max(200)
+    .optional(),
+  errorCode: z.enum([
+    "HR_UNREACHABLE",
+    "HR_LOGIN_FAILED",
+    "HR_LOGIN_PAGE",
+    "HR_BRANCH",
+    "HR_UNEXPECTED",
+    "HR_INCOMPLETE",
+  ]),
+});
+
+type Outcome = Partial<typeof hrLinkRequestsTable.$inferInsert>;
+
+/** What the bridge sent, as it is kept; or the names of what is wrong in it. */
+function readResult(body: unknown): Outcome | { refused: string[] } {
+  const has = (name: string) =>
+    typeof body === "object" && body !== null && name in body;
+  const refused = (error: z.ZodError) => ({
+    // "employees.Address": which field, not whose and not what was in it.
+    refused: [
+      ...new Set(
+        error.issues.map(
+          (i) =>
+            i.path.filter((p) => typeof p === "string").join(".") || "answer",
+        ),
+      ),
+    ].slice(0, 30),
+  });
+  if (has("employees")) {
+    const r = EmployeesBody.safeParse(body);
+    return r.success
+      ? { status: "DONE", employees: r.data.employees }
+      : refused(r.error);
+  }
+  if (has("test")) {
+    const r = TestBody.safeParse(body);
+    return r.success
+      ? { status: "DONE", info: { test: r.data.test } }
+      : refused(r.error);
+  }
+  const r = FailureBody.safeParse(body);
+  return r.success
+    ? {
+        status: "FAILED",
+        errorCode: r.data.errorCode,
+        info: { branches: r.data.branches },
+      }
+    : refused(r.error);
+}
 
 // POST /result — what HR answered to a request handed out above
-router.post(
-  "/result",
-  validate({ body: ResultBody }),
-  async (req, res): Promise<void> => {
-    const answer = req.body as z.output<typeof ResultBody>;
-    const [saved] = await db
-      .update(hrLinkRequestsTable)
-      .set(
-        "employees" in answer
-          ? { status: "DONE", employees: answer.employees }
-          : "test" in answer
-            ? { status: "DONE", info: { test: answer.test } }
-            : {
-                status: "FAILED",
-                errorCode: answer.errorCode,
-                info: { branches: answer.branches },
-              },
-      )
-      .where(
-        and(
-          eq(hrLinkRequestsTable.id, answer.requestId),
-          eq(hrLinkRequestsTable.propertyId, res.locals["propertyId"]),
-          eq(hrLinkRequestsTable.status, "RUNNING"),
-        ),
-      )
-      .returning({ id: hrLinkRequestsTable.id });
-    if (!saved) {
-      res.status(409).json({ error: "This request is not waiting any more" });
-      return;
-    }
-    res.json({ success: true });
-  },
-);
+router.post("/result", async (req, res): Promise<void> => {
+  const id = requestId.safeParse(req.body?.requestId);
+  if (!id.success) {
+    res.status(400).json({ error: "requestId is required" });
+    return;
+  }
+  const result = readResult(req.body);
+  const refused = "refused" in result ? result.refused : null;
+  // The person waiting is told too, instead of waiting for the time to run out.
+  const outcome: Outcome = refused
+    ? { status: "FAILED", errorCode: "HR_REFUSED", info: { refused } }
+    : (result as Outcome);
+  const [saved] = await db
+    .update(hrLinkRequestsTable)
+    .set(outcome)
+    .where(
+      and(
+        eq(hrLinkRequestsTable.id, id.data),
+        eq(hrLinkRequestsTable.propertyId, res.locals["propertyId"]),
+        eq(hrLinkRequestsTable.status, "RUNNING"),
+      ),
+    )
+    .returning({ id: hrLinkRequestsTable.id });
+  if (!saved) {
+    res.status(409).json({ error: "This request is not waiting any more" });
+    return;
+  }
+  if (refused) {
+    logger.warn({ refused }, "[hr-link] the bridge's answer was refused");
+    res.status(400).json({ error: "Fields not accepted", refused });
+    return;
+  }
+  res.json({ success: true });
+});
 
 export default router;

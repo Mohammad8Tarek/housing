@@ -425,6 +425,7 @@ router.get(
         status: late ? "FAILED" : request.status,
         errorCode: late ? "TIMEOUT" : request.errorCode,
         branches: request.info?.branches ?? [],
+        ...(request.info?.refused && { refused: request.info.refused }),
       });
       return;
     }

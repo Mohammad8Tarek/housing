@@ -113,6 +113,8 @@ type Review =
       status: "FAILED";
       errorCode: string | null;
       branches: { name: string; number: string }[];
+      /** Fields the server did not accept. */
+      refused?: string[];
     }
   | {
       status: "DONE";
@@ -698,6 +700,11 @@ function ReviewList({
           ` ${ar ? "الفروع المتاحة: " : "Branches: "}${data.branches
             .map((b) => b.name)
             .join(ar ? "، " : ", ")}`}
+        {data.refused && (
+          <bdi className="ms-1 font-mono text-xs">
+            {data.refused.join(", ")}
+          </bdi>
+        )}
       </p>
     );
   if (data?.status !== "DONE")

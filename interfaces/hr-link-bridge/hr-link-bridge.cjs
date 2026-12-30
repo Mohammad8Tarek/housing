@@ -18,7 +18,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 /** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
 const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
 const LOGIN = "/Login";
@@ -971,7 +971,13 @@ async function callHousing(housing, method, name, body) {
   });
   if (res.status === 401)
     throw new Error("Housing refused the key. Make a new one in Settings");
-  if (!res.ok) throw new Error(`Housing answered ${res.status}`);
+  if (!res.ok) {
+    // Names of fields only; Housing never sends back what was in them.
+    const { refused } = await res.json().catch(() => ({}));
+    throw new Error(
+      `Housing answered ${res.status}${Array.isArray(refused) ? `. It did not accept: ${refused.join(", ")}` : ""}`,
+    );
+  }
   return res.json();
 }
 

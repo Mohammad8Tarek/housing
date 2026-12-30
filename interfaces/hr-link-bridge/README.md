@@ -64,6 +64,7 @@ values, for choosing what else to bring.
 | `Could not read the marital status`            | HR has a number for it and no page that says what it means: see `readMaritalStatus`.                                                       |
 | `HR says ... employees but sent ...`           | The list changed while it was read. Try again.                                                                                             |
 | `not found in it (... rows, ...)`              | The directory (mobile, email, contract end, photo) names people another way: see `findInDirectory` and the columns it prints.              |
+| `Housing answered 400. It did not accept: ...` | HR sends that field in a form Housing does not know: `HrRowSchema` in `artifacts/api-server/src/lib/hr-link/employees.ts`.                 |
 | `Housing refused the key`                      | A newer key was made in Housing. Download the settings file again.                                                                         |
 
 This reads the pages staff use, not an official API, so an HR update can break

@@ -60,6 +60,8 @@ export interface HrLinkInfo {
   test?: { total: number; locations: string[] };
   /** The branches HR offers, when the one given is missing or wrong */
   branches?: { name: string; number: string }[];
+  /** The names of fields Housing did not accept, never what was in them */
+  refused?: string[];
 }
 
 // Something the bridge is asked to read. `employees` is what it answered, kept
