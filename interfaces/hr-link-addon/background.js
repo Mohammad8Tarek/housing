@@ -73,6 +73,8 @@ function read(request, stopped) {
     return program.answerRequest(
       request,
       () => new Client(source, fetchFor(stopped)),
+      // For whoever opens the add-on's own console: what happened, no data.
+      (text) => console.info(text),
     );
   });
 }

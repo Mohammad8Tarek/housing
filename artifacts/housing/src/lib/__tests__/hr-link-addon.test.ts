@@ -53,6 +53,8 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
   let browser: ChildProcess;
   let logins: any[] = [];
   let origins: (string | undefined)[] = [];
+  /** What the add-on wrote in its own console. */
+  const notes: string[] = [];
   let send: (method: string, params?: object, sessionId?: string) => any;
 
   const listen = async (server: Server, host: string) => {
@@ -194,6 +196,8 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
     socket.addEventListener("message", ({ data }) => {
       const message = JSON.parse(String(data));
       waiting.get(message.id)?.(message);
+      if (message.method === "Runtime.consoleAPICalled")
+        notes.push(message.params.args.map((a: any) => a.value).join(" "));
     });
     send = (method, params = {}, sessionId) =>
       new Promise((resolve, reject) => {
@@ -226,8 +230,18 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
     );
     expect(hello).toMatchObject({ sites: [hrUrl] });
 
-    const { employees } = await ask(page);
-    expect(employees).toEqual([
+    const { targetInfos } = await send("Target.getTargets");
+    const worker = targetInfos.find((t: any) => t.type === "service_worker");
+    if (worker) {
+      const { sessionId } = await send("Target.attachToTarget", {
+        targetId: worker.targetId,
+        flatten: true,
+      });
+      await send("Runtime.enable", {}, sessionId);
+    }
+
+    const answer = await ask(page);
+    expect(answer.employees, `${JSON.stringify(answer)} ${notes}`).toEqual([
       expect.objectContaining({
         EmployeeCode: "50007",
         Name: "Samir Nabil",
