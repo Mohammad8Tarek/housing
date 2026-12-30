@@ -36,7 +36,9 @@ export async function addonFiles(
     version: ADDON_VERSION,
     minimum_chrome_version: "116",
     permissions: ["cookies"],
-    host_permissions: [...new Set(sites)].map((site) => `${site}/*`),
+    // Any port and both http and https: Chrome asks for that before it shows
+    // the site's cookies.
+    host_permissions: sites.map((site) => `*://${site}/*`),
     background: { service_worker: "background.js" },
     content_scripts: [
       {
@@ -135,7 +137,7 @@ export function zip(files: Record<string, string>): Uint8Array<ArrayBuffer> {
 
 export interface HrAddon {
   version: string;
-  /** The HR sites it may read, like "http://hr.example.com" */
+  /** The HR sites it may read, like "hr.example.com" */
   sites: string[];
 }
 
@@ -150,15 +152,18 @@ function onMessage(handle: (data: any) => void) {
   return () => window.removeEventListener("message", listener);
 }
 
-/** Whether the add-on may read this address. */
-export const addonReads = (addon: HrAddon | null, address: string): boolean => {
+/** The site of an address; null while it is not a whole one. */
+export function siteOf(address: string): string | null {
   try {
-    return !!addon?.sites.includes(new URL(address).origin);
+    return new URL(address).hostname || null;
   } catch {
-    // Not a whole address yet.
-    return false;
+    return null;
   }
-};
+}
+
+/** Whether the add-on may read this address. */
+export const addonReads = (addon: HrAddon | null, address: string): boolean =>
+  !!addon?.sites.includes(siteOf(address) ?? "");
 
 /** The add-on in this browser, or null. */
 export function useHrAddon(): HrAddon | null {

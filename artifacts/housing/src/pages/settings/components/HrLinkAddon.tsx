@@ -14,6 +14,7 @@ import {
 import {
   ADDON_VERSION,
   addonFiles,
+  siteOf,
   zip,
   type HrAddon,
 } from "@/lib/hr-link-addon";
@@ -33,7 +34,10 @@ export function HrLinkAddon({
   ar: boolean;
 }) {
   const sites = [
-    ...new Set([...(addon?.sites ?? []), ...sources.map((s) => s.url)]),
+    ...new Set([
+      ...(addon?.sites ?? []),
+      ...sources.flatMap((s) => siteOf(s.url) ?? []),
+    ]),
   ];
   const current =
     addon?.version === ADDON_VERSION && addon.sites.length === sites.length;

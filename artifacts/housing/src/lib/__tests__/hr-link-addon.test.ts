@@ -53,8 +53,6 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
   let browser: ChildProcess;
   let logins: any[] = [];
   let origins: (string | undefined)[] = [];
-  /** What the add-on wrote in its own console. */
-  const notes: string[] = [];
   let send: (method: string, params?: object, sessionId?: string) => any;
 
   const listen = async (server: Server, host: string) => {
@@ -166,7 +164,7 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
     const addon = path.join(folder, "addon");
     mkdirSync(addon);
     for (const [name, text] of Object.entries(
-      await addonFiles(housingUrl, [hrUrl]),
+      await addonFiles(housingUrl, ["127.0.0.1"]),
     ))
       writeFileSync(path.join(addon, name), text);
     browser = spawn(CHROMIUM ?? "chromium", [
@@ -196,8 +194,6 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
     socket.addEventListener("message", ({ data }) => {
       const message = JSON.parse(String(data));
       waiting.get(message.id)?.(message);
-      if (message.method === "Runtime.consoleAPICalled")
-        notes.push(message.params.args.map((a: any) => a.value).join(" "));
     });
     send = (method, params = {}, sessionId) =>
       new Promise((resolve, reject) => {
@@ -228,27 +224,10 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
         setTimeout(done, 500);
       })`),
     );
-    expect(hello).toMatchObject({ sites: [hrUrl] });
+    expect(hello).toMatchObject({ sites: ["127.0.0.1"] });
 
     const answer = await ask(page);
-    if (!answer.employees) {
-      const { targetInfos } = await send("Target.getTargets");
-      for (const { type, targetId } of targetInfos) {
-        if (type !== "service_worker") continue;
-        const { sessionId } = await send("Target.attachToTarget", {
-          targetId,
-          flatten: true,
-        });
-        await send("Runtime.enable", {}, sessionId);
-      }
-      await new Promise((r) => setTimeout(r, 500));
-      console.log(
-        notes,
-        targetInfos.map((t: any) => `${t.type} ${t.url}`),
-      );
-      console.log((await send("Browser.getVersion")).product);
-    }
-    expect(answer.employees, `${JSON.stringify(answer)} ${notes}`).toEqual([
+    expect(answer.employees, JSON.stringify(answer)).toEqual([
       expect.objectContaining({
         EmployeeCode: "50007",
         Name: "Samir Nabil",

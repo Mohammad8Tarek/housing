@@ -11,7 +11,7 @@ const say = (message) =>
 const { version, host_permissions } = chrome.runtime.getManifest();
 const hello = () =>
   say({
-    hello: { version, sites: host_permissions.map((s) => s.slice(0, -2)) },
+    hello: { version, sites: host_permissions.map((s) => s.slice(4, -2)) },
   });
 
 window.addEventListener("message", ({ source, data }) => {

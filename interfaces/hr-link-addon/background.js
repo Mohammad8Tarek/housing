@@ -17,7 +17,7 @@ const KEEP_AWAKE_MS = 20_000;
 const mayOpen = (address) =>
   chrome.runtime
     .getManifest()
-    .host_permissions.includes(`${new URL(address).origin}/*`);
+    .host_permissions.includes(`*://${new URL(address).hostname}/*`);
 
 /**
  * The person may be signed in to HR in this same browser, as another user or
