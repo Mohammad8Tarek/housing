@@ -266,31 +266,35 @@ router.post(
 );
 
 // ─── DELETE /hr-link/key — the bridge is refused from now on ─────────────────
-router.delete("/key", manageSources, async (req, res): Promise<void> => {
-  const propertyId = getCheckedPropertyId(req);
-  if (!propertyId) {
-    res.status(400).json({ error: "propertyId is required" });
-    return;
-  }
-  await db.delete(hrLinkTable).where(eq(hrLinkTable.propertyId, propertyId));
-  await db
-    .delete(hrLinkRequestsTable)
-    .where(eq(hrLinkRequestsTable.propertyId, propertyId));
-  const s = su(req);
-  await logActivity({
-    req,
-    propertyId,
-    username: s.username,
-    userId: s.userId,
-    userRole: s.userRole,
-    action: "إيقاف برنامج ربط موظفي الـ HR",
-    actionType: "DELETE",
-    module: "hr_sync",
-    entityType: "hr_link",
-    entityId: propertyId,
-  });
-  res.json({ success: true });
-});
+router.delete(
+  "/key",
+  requirePermission("hr_link", "manage_sources"),
+  async (req, res): Promise<void> => {
+    const propertyId = getCheckedPropertyId(req);
+    if (!propertyId) {
+      res.status(400).json({ error: "propertyId is required" });
+      return;
+    }
+    await db.delete(hrLinkTable).where(eq(hrLinkTable.propertyId, propertyId));
+    await db
+      .delete(hrLinkRequestsTable)
+      .where(eq(hrLinkRequestsTable.propertyId, propertyId));
+    const s = su(req);
+    await logActivity({
+      req,
+      propertyId,
+      username: s.username,
+      userId: s.userId,
+      userRole: s.userRole,
+      action: "إيقاف برنامج ربط موظفي الـ HR",
+      actionType: "DELETE",
+      module: "hr_sync",
+      entityType: "hr_link",
+      entityId: propertyId,
+    });
+    res.json({ success: true });
+  },
+);
 
 // ─── POST /hr-link/sources, PUT and DELETE /hr-link/sources/:id ──────────────
 async function saveSource(req: any, res: any, id: number | null) {

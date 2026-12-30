@@ -15,7 +15,7 @@ export function useHrLinkLookup(propertyId: number, isOpen: boolean) {
   const addon = useHrAddon();
   /** Chosen source; "sync" is the older HR Sync lookup. */
   const [chosen, setChosen] = useState<number | "sync" | null>(null);
-  const { data: link } = useQuery({
+  const { data: link, isLoading } = useQuery({
     queryKey: ["/api/hr-link/status", propertyId],
     queryFn: () =>
       customFetch<LinkStatus>(`/api/hr-link/status?propertyId=${propertyId}`),
@@ -31,6 +31,8 @@ export function useHrLinkLookup(propertyId: number, isOpen: boolean) {
       : (sources.find((s) => s.id === chosen) ?? sources[0]);
   const way = source && link ? wayToRead(source.url, addon, link) : null;
   return {
+    /** Not known yet which way this property fetches. */
+    isLoading,
     addon,
     sources,
     source,

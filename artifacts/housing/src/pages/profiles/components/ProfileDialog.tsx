@@ -1085,7 +1085,7 @@ export function ProfileDialog({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          if (!isReadingHr) fetchFromHr();
+                          if (!isReadingHr && !hrLink.isLoading) fetchFromHr();
                         }
                       }}
                       placeholder={ar ? "مثال: 1042 أو EMP-001" : "e.g. 1042"}
@@ -1103,7 +1103,10 @@ export function ProfileDialog({
                       variant="secondary"
                       onClick={fetchFromHr}
                       disabled={
-                        isLookingUpHr || isReadingHr || !form.profileId?.trim()
+                        isLookingUpHr ||
+                        isReadingHr ||
+                        hrLink.isLoading ||
+                        !form.profileId?.trim()
                       }
                       className="shrink-0 gap-1.5 h-9 px-3 text-xs bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20"
                       title={
