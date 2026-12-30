@@ -886,17 +886,26 @@ export const HrLinkSourceBody = z.object({
   isActive: z.boolean(),
   ...hrAccount,
 });
+/** The page's own browser reads HR, with the add-on, and sends the answer. */
+const inBrowser = z.boolean().default(false);
 export const HrLinkReadBody = z.discriminatedUnion("kind", [
   z.object({
     propertyId: zId,
+    inBrowser,
     kind: z.literal("ONE"),
     sourceId: zId,
     employeeCode,
   }),
-  z.object({ propertyId: zId, kind: z.literal("ALL"), sourceId: zId }),
+  z.object({
+    propertyId: zId,
+    inBrowser,
+    kind: z.literal("ALL"),
+    sourceId: zId,
+  }),
   // A test may be of an account that is not saved yet.
   z.object({
     propertyId: zId,
+    inBrowser,
     kind: z.literal("TEST"),
     sourceId: zId.optional(),
     ...hrAccount,

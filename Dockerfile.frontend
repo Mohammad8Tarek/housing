@@ -20,6 +20,7 @@ COPY lib/ ./lib/
 COPY artifacts/housing/ ./artifacts/housing/
 # Settings offers this program as a download.
 COPY interfaces/hr-link-bridge/ ./interfaces/hr-link-bridge/
+COPY interfaces/hr-link-addon/ ./interfaces/hr-link-addon/
 ENV PORT=9000
 ENV API_PORT=4000
 ENV NODE_ENV=production

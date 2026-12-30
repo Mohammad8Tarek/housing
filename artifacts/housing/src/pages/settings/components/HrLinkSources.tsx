@@ -1,6 +1,6 @@
 // The HR accounts employees are read with, one card each, set up in a dialog
 // like HR Sync's sources: label, address, user, password and branch. The test
-// runs through the link program in the hotel, as every read does.
+// runs in this browser or through the program, as every read does.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
@@ -50,10 +50,12 @@ import { PermissionGate } from "@/components/ui/permission-gate";
 import { Switch } from "@/components/ui/switch";
 import { useProperty } from "@/context/PropertyContext";
 import { requestError } from "@/pages/accommodation/waiting-list/types";
+import { addonReads, type HrAddon } from "@/lib/hr-link-addon";
 import {
   FAILURE,
   REACH,
   post,
+  startRead,
   type HrSource,
   type Reach,
 } from "./hr-link-shared";
@@ -86,10 +88,12 @@ type TestAnswer =
 export function HrLinkSources({
   propertyId,
   sources,
+  addon,
   ar,
 }: {
   propertyId: number;
   sources: HrSource[];
+  addon: HrAddon | null;
   ar: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -228,6 +232,7 @@ export function HrLinkSources({
         <SourceDialog
           propertyId={propertyId}
           initial={draft}
+          addon={addon}
           ar={ar}
           onClose={() => setDraft(null)}
           onSaved={() => {
@@ -334,12 +339,14 @@ function ReachCheck({
 function SourceDialog({
   propertyId,
   initial,
+  addon,
   ar,
   onClose,
   onSaved,
 }: {
   propertyId: number;
   initial: Draft;
+  addon: HrAddon | null;
   ar: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -366,13 +373,16 @@ function SourceDialog({
 
   const test = useMutation({
     mutationFn: () =>
-      post<{ id: number }>("/api/hr-link/read", {
-        ...account,
-        kind: "TEST",
-        ...(draft.id !== null && { sourceId: draft.id }),
-      }),
+      startRead(
+        {
+          ...account,
+          kind: "TEST",
+          ...(draft.id !== null && { sourceId: draft.id }),
+        },
+        addonReads(addon, account.url),
+      ),
     onMutate: () => setTestId(null),
-    onSuccess: ({ id }) => setTestId(id),
+    onSuccess: setTestId,
   });
   const { data: answer, error: answerError } = useQuery({
     queryKey: ["/api/hr-link/read", propertyId, testId],

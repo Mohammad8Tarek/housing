@@ -324,6 +324,46 @@ describe.skipIf(!ADMIN_URL)("HR Link", () => {
     expect((await bridge("GET", "/next")).body.request).toBeNull();
   });
 
+  it("lets the person's own browser read, with no bridge running", async () => {
+    const asked = await call("POST", "/read", {
+      propertyId: 1,
+      kind: "ONE",
+      sourceId,
+      employeeCode: "50007",
+      inBrowser: true,
+    });
+    expect(asked.status).toBe(201);
+    const { id } = asked.body;
+    expect(asked.body).toEqual({
+      id,
+      kind: "ONE",
+      employeeCode: "50007",
+      source: {
+        url: "http://hr.example.com",
+        username: "reader",
+        password: "hr-pass-1",
+        branch: "8",
+      },
+    });
+    // Nothing of the account stays, and the bridge does not read it as well.
+    expect(
+      (await q("SELECT account FROM hr_link_requests WHERE id = $1", [id]))[0]
+        .account,
+    ).toBeNull();
+    expect((await bridge("GET", "/next")).body.request).toBeNull();
+    expect((await review(id)).status).toBe("RUNNING");
+
+    const answer = (body: object, propertyId = 1) =>
+      call("POST", `/read/${id}/answer`, { propertyId, ...body });
+    const employees = [person("50007")];
+    expect((await answer({ employees }, 2)).status).toBe(409);
+    expect((await answer({ employees })).status).toBe(200);
+    expect((await answer({ employees: [] })).status).toBe(409);
+    expect((await review(id)).data).toEqual([
+      expect.objectContaining({ code: "50007" }),
+    ]);
+  });
+
   it("hands a request out once, to its own hotel's bridge", async () => {
     const other = await newKey(2);
     const one = {
