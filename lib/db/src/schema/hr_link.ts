@@ -39,6 +39,8 @@ export const hrLinkSourcesTable = pgTable(
     username: text("username").notNull().default(""),
     passwordEnc: text("password_enc"),
     branch: text("branch").notNull().default(""),
+    // Read by the server itself, without the program in the hotel
+    direct: boolean("direct").notNull().default(false),
     updatedBy: text("updated_by").notNull().default(""),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()

@@ -80,46 +80,61 @@ const guardedLookup =
 
 interface Answer {
   status: number;
-  location: string | undefined;
-  text: string;
+  /** Name and value in turn, as they came */
+  headers: string[];
+  body: Buffer;
 }
-function get(url: URL, refuse: Refuse): Promise<Answer> {
+/** Opens one page, without following a redirect. */
+export function openOutside(
+  url: URL,
+  {
+    refuse = isInternalAddress,
+    maxBytes,
+    cut = false,
+    ...request
+  }: {
+    refuse?: Refuse;
+    maxBytes: number;
+    /** A longer page: only its start, instead of a failure */
+    cut?: boolean;
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    signal?: AbortSignal;
+  },
+): Promise<Answer> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   // An address needs no looking up, so it is checked here.
   if (isIP(host) && refuse(host))
     return Promise.reject(failure("INTERNAL_ADDRESS"));
   return new Promise((resolve, reject) => {
-    const req = (url.protocol === "https:" ? https : http).get(
+    const { body, ...options } = request;
+    const req = (url.protocol === "https:" ? https : http).request(
       url,
-      {
-        agent: false,
-        lookup: guardedLookup(refuse),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { Accept: "text/html" },
-      },
+      { ...options, agent: false, lookup: guardedLookup(refuse) },
       (res) => {
         const parts: Buffer[] = [];
         let size = 0;
         const end = () =>
           resolve({
             status: res.statusCode ?? 0,
-            location: res.headers.location,
-            text: Buffer.concat(parts).toString("utf8"),
+            headers: res.rawHeaders,
+            body: Buffer.concat(parts),
           });
         res.on("data", (part: Buffer) => {
           parts.push(part);
           size += part.length;
-          // Enough to know the page by.
-          if (size > MAX_BYTES) {
-            end();
-            res.destroy();
-          }
+          if (size <= maxBytes) return;
+          if (cut) end();
+          else reject(failure("TOO_BIG"));
+          res.destroy();
         });
         res.on("end", end);
         res.on("error", reject);
       },
     );
     req.on("error", reject);
+    req.end(body);
   });
 }
 
@@ -148,16 +163,27 @@ export async function reachSignInPage(
     let url = new URL("/Login", address);
     const { hostname } = url;
     for (let hop = 0; hop < 5; hop++) {
-      const answer = await get(url, refuse);
-      if (answer.status >= 300 && answer.status < 400 && answer.location) {
-        url = new URL(answer.location, url);
+      const answer = await openOutside(url, {
+        refuse,
+        maxBytes: MAX_BYTES,
+        // Its start is enough to know the page by.
+        cut: true,
+        headers: { Accept: "text/html" },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const at = answer.headers.findIndex((h) => /^location$/i.test(h));
+      const location = at < 0 ? undefined : answer.headers[at + 1];
+      if (answer.status >= 300 && answer.status < 400 && location) {
+        url = new URL(location, url);
         if (url.hostname !== hostname || !/^https?:$/.test(url.protocol))
           return done("OTHER_SITE", answer.status);
         continue;
       }
       const isSignIn =
         answer.status === 200 &&
-        /<input\b[^>]*\btype\s*=\s*["']?password/i.test(answer.text);
+        /<input\b[^>]*\btype\s*=\s*["']?password/i.test(
+          answer.body.toString("utf8"),
+        );
       return done(isSignIn ? "SIGN_IN_PAGE" : "OTHER_ANSWER", answer.status);
     }
     return done("OTHER_ANSWER");

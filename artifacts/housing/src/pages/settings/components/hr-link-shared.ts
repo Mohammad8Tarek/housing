@@ -11,6 +11,8 @@ export interface HrSource {
   url: string;
   username: string;
   branch: string;
+  /** Read by the server itself, without the program */
+  direct: boolean;
   hasPassword: boolean;
 }
 export interface LinkStatus {
@@ -24,12 +26,12 @@ export interface LinkStatus {
 /** Why the link program could not do what it was asked. */
 export const FAILURE: Record<string, Text> = {
   TIMEOUT: {
-    ar: "برنامج الربط ما ردش في الوقت. اتأكد إنه شغال وجرّب تاني.",
-    en: "The link program did not answer in time. Check that it is running and try again.",
+    ar: "الرد ما جاش في الوقت. لو المصدر شغال بالبرنامج، اتأكد إنه شغال وجرّب تاني.",
+    en: "No answer came in time. If this source uses the program, check that it is running, then try again.",
   },
   HR_UNREACHABLE: {
-    ar: "جهاز الربط مش قادر يفتح سيستم الـ HR. اتأكد إن الموقع بيفتح عليه.",
-    en: "The link computer cannot open the HR system. Check that the site opens there.",
+    ar: "سيستم الـ HR ما فتحش. لو المصدر شغال بالبرنامج، اتأكد إن الموقع بيفتح على جهازه.",
+    en: "The HR system did not open. If this source uses the program, check that the site opens on its computer.",
   },
   HR_LOGIN_FAILED: {
     ar: "سيستم الـ HR رفض الحساب. راجع اليوزر والباسورد والفرع في المصدر، واختبره.",

@@ -12,13 +12,16 @@
  *   node hr-link-bridge.cjs --test 1234   try HR only; nothing goes to Housing
  *
  * Needs Node.js 20 or newer and nothing else. Setup: README.md.
+ *
+ * The Housing server uses the same code to read HR by itself, for sources set
+ * to work without this program (artifacts/api-server/src/lib/hr-link/direct.ts).
  */
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
 
-const VERSION = "1.3.1";
+const VERSION = "1.4.0";
 /** One file per hotel: "hr-link-bridge.config.json", "….config.3.json"... */
 const CONFIG_FILE = /^hr-link-bridge\.config.*\.json$/;
 const LOGIN = "/Login";
@@ -392,9 +395,11 @@ class HrClient {
   /**
    * @param {{url: string, branch?: string | number, username: string,
    *          password: string}} hr
+   * @param {typeof fetch} [fetchPage] how pages are opened
    */
-  constructor(hr) {
+  constructor(hr, fetchPage = fetch) {
     this.hr = hr;
+    this.fetchPage = fetchPage;
     this.base = new URL(hr.url);
     this.cookies = new Map();
     this.token = null;
@@ -419,7 +424,7 @@ class HrClient {
         );
       let res;
       try {
-        res = await fetch(target, {
+        res = await this.fetchPage(target, {
           method: body === undefined ? "GET" : "POST",
           redirect: "manual",
           signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -996,40 +1001,53 @@ function clientFor(source, fresh) {
   return clients.get(id);
 }
 
+/** What HR answers to a request, or the code of what went wrong. */
+async function answerRequest(request, openClient, note = () => {}) {
+  try {
+    const hr = openClient();
+    if (request.kind === "TEST") {
+      const test = await hr.test();
+      note(`request ${request.id}: the HR account works`);
+      return { test };
+    }
+    const employees = await hr.employees(
+      request.kind === "ONE" ? String(request.employeeCode) : undefined,
+    );
+    note(`request ${request.id}: ${employees.length} employee(s)`);
+    for (const [source, problem] of hr.problems)
+      note(`  not everything was read (${source}): ${problem}`);
+    return { employees };
+  } catch (err) {
+    note(`request ${request.id} failed: ${err.message}`);
+    return {
+      errorCode: err.code?.startsWith?.("HR_") ? err.code : "HR_UNEXPECTED",
+      ...(err.branches?.length && { branches: err.branches }),
+    };
+  }
+}
+
 /** Handles one waiting request; false when there was none. */
 async function runOnce(housing) {
   const { request } = await callHousing(housing, "GET", "next");
   if (!request) return false;
-  const answer = { requestId: request.id, propertyId: request.propertyId };
   // Reading everyone takes minutes; Housing must not think we stopped.
   const alive = setInterval(
     () => callHousing(housing, "GET", "alive").catch(() => {}),
     ALIVE_MS,
   );
-  try {
-    if (!request.source) throw new HrError("HR_UNEXPECTED", "no HR account");
-    const hr = clientFor(request.source, request.kind === "TEST");
-    if (request.kind === "TEST") {
-      answer.test = await hr.test();
-      log(`request ${request.id}: the HR account works`);
-    } else {
-      answer.employees = await hr.employees(
-        request.kind === "ONE" ? String(request.employeeCode) : undefined,
-      );
-      log(`request ${request.id}: ${answer.employees.length} employee(s)`);
-      for (const [source, problem] of hr.problems)
-        log(`  not everything was read (${source}): ${problem}`);
-    }
-  } catch (err) {
-    answer.errorCode = err.code?.startsWith?.("HR_")
-      ? err.code
-      : "HR_UNEXPECTED";
-    if (err.branches?.length) answer.branches = err.branches;
-    log(`request ${request.id} failed: ${err.message}`);
-  } finally {
-    clearInterval(alive);
-  }
-  await callHousing(housing, "POST", "result", answer);
+  const answer = request.source
+    ? await answerRequest(
+        request,
+        () => clientFor(request.source, request.kind === "TEST"),
+        log,
+      )
+    : { errorCode: "HR_UNEXPECTED" };
+  clearInterval(alive);
+  await callHousing(housing, "POST", "result", {
+    requestId: request.id,
+    propertyId: request.propertyId,
+    ...answer,
+  });
   return true;
 }
 
@@ -1190,4 +1208,11 @@ if (require.main === module)
     process.exitCode = 1;
   });
 
-module.exports = { HrClient, describe, fieldNames, loadConfigs, runOnce };
+module.exports = {
+  HrClient,
+  answerRequest,
+  describe,
+  fieldNames,
+  loadConfigs,
+  runOnce,
+};

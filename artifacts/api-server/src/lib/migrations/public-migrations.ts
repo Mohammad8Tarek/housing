@@ -1741,6 +1741,11 @@ We wish you a safe trip and a pleasant stay! ✨';`,
       CREATE INDEX IF NOT EXISTS idx_hr_link_sources_property ON public.hr_link_sources(property_id);`,
   },
   {
+    // A source the server reads by itself, without the program in the hotel.
+    name: "public.hr_link_sources.direct",
+    q: "ALTER TABLE public.hr_link_sources ADD COLUMN IF NOT EXISTS direct BOOLEAN NOT NULL DEFAULT FALSE",
+  },
+  {
     // Perf: maintenance/housekeeping lists always filter by category.
     name: "idx_maintenance_category",
     q: "CREATE INDEX IF NOT EXISTS idx_maintenance_category ON maintenance(category)",

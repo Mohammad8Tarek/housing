@@ -3045,6 +3045,7 @@ We wish you a safe trip and a pleasant stay! ✨',
     username TEXT NOT NULL DEFAULT '',
     password_enc TEXT,
     branch TEXT NOT NULL DEFAULT '',
+    direct BOOLEAN NOT NULL DEFAULT FALSE,
     updated_by TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
@@ -3062,6 +3063,7 @@ We wish you a safe trip and a pleasant stay! ✨',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS idx_hr_link_requests_property ON public.hr_link_requests(property_id, status);
+  ALTER TABLE public.hr_link_sources ADD COLUMN IF NOT EXISTS direct BOOLEAN NOT NULL DEFAULT FALSE;
   CREATE INDEX IF NOT EXISTS idx_hr_link_sources_property ON public.hr_link_sources(property_id);
 
   -- Meta WhatsApp Cloud API columns

@@ -30,6 +30,7 @@ import {
   READ_TIMEOUT_MS,
   hashHrLinkKey,
 } from "../lib/hr-link/bridge.js";
+import { mayReadDirectly, readDirectly } from "../lib/hr-link/direct.js";
 import {
   SENSITIVE_CHANGES,
   idOwnerFinder,
@@ -141,6 +142,14 @@ const SOURCE_NOT_FOUND = {
   error: "المصدر ده مش موجود.",
   errorEn: "This source does not exist.",
   code: "NOT_FOUND",
+};
+
+const NOT_ENCRYPTED = {
+  error:
+    "الموقع ده من غير تشفير (http)، فالسيرفر مش هيبعت الباسورد عليه. شغّل المصدر بالبرنامج، أو استخدم عنوان https.",
+  errorEn:
+    "This site is not encrypted (http), so the server does not send the password to it. Use the program for this source, or an https address.",
+  code: "NOT_ENCRYPTED",
 };
 
 const isOnline = (lastSeenAt: Date | null | undefined): boolean =>
@@ -387,42 +396,55 @@ router.post(
       res.status(400).json({ error: "propertyId is required" });
       return;
     }
-    const [link] = await db
-      .select({ lastSeenAt: hrLinkTable.lastSeenAt })
-      .from(hrLinkTable)
-      .where(eq(hrLinkTable.propertyId, propertyId));
-    if (!isOnline(link?.lastSeenAt)) {
-      res.status(409).json({
-        error: "برنامج الربط مش شغال على جهاز الفندق. شغّله وجرّب تاني.",
-        errorEn:
-          "The link program is not running on the hotel computer. Start it and try again.",
-        code: "BRIDGE_OFFLINE",
-      });
-      return;
-    }
     const { kind, sourceId } = req.body;
     const saved = sourceId ? await findSource(propertyId, sourceId) : undefined;
     if (kind !== "TEST" && !saved?.isActive) {
       res.status(404).json(SOURCE_NOT_FOUND);
       return;
     }
-    const { url, username, branch } = kind === "TEST" ? req.body : saved!;
+    const { url, username, branch, direct } =
+      kind === "TEST" ? req.body : saved!;
+    if (direct && !mayReadDirectly(url)) {
+      res.status(409).json(NOT_ENCRYPTED);
+      return;
+    }
+    if (!direct) {
+      const [link] = await db
+        .select({ lastSeenAt: hrLinkTable.lastSeenAt })
+        .from(hrLinkTable)
+        .where(eq(hrLinkTable.propertyId, propertyId));
+      if (!isOnline(link?.lastSeenAt)) {
+        res.status(409).json({
+          error: "برنامج الربط مش شغال على جهاز الفندق. شغّله وجرّب تاني.",
+          errorEn:
+            "The link program is not running on the hotel computer. Start it and try again.",
+          code: "BRIDGE_OFFLINE",
+        });
+        return;
+      }
+    }
     const passwordEnc =
       kind === "TEST" ? passwordFor(req.body, saved) : saved!.passwordEnc;
     if (!passwordEnc) {
       res.status(400).json(PASSWORD_NEEDED);
       return;
     }
+    const account = { url, username, branch, passwordEnc };
+    const employeeCode: string | null = req.body.employeeCode ?? null;
     const [request] = await db
       .insert(hrLinkRequestsTable)
       .values({
         propertyId,
         kind,
-        account: { url, username, branch, passwordEnc },
-        employeeCode: req.body.employeeCode ?? null,
+        employeeCode,
+        // Read here, it is not waiting for the bridge.
+        ...(direct ? { status: "RUNNING" } : { account }),
         requestedBy: String(su(req).username),
       })
       .returning({ id: hrLinkRequestsTable.id });
+    // The screen asks for the answer; reading everyone takes minutes.
+    if (direct)
+      void readDirectly({ id: request!.id, kind, employeeCode, account });
     res.status(201).json({ id: request!.id });
   },
 );

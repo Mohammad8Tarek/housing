@@ -227,7 +227,7 @@ function HrLink({ propertyId, ar }: { propertyId: number; ar: boolean }) {
 
   const sources = link?.sources.filter((s) => s.isActive) ?? [];
   const source = sources.find((s) => s.id === chosen) ?? sources[0];
-  const ready = !!link?.online && !!source;
+  const ready = !!source && (source.direct || !!link?.online);
 
   const read = useMutation({
     mutationFn: (employeeCode: string | null) =>
