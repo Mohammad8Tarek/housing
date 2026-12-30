@@ -73,8 +73,8 @@ export function renderIdentityCard(
           </div>
           <div className="pt-12 sm:pt-14 flex-1 min-w-0">
             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-              <div>
-                <h1 className="text-2xl font-bold">
+              <div className="min-w-0">
+                <h1 className="text-2xl font-bold break-words">
                   {getProfileDisplayName(emp, ar)}
                 </h1>
                 {/* Alternate language name if available */}
@@ -116,7 +116,7 @@ export function renderIdentityCard(
                   {emp.employmentType === "THIRD_PARTY" ? (
                     <Badge
                       variant="secondary"
-                      className="bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 font-semibold text-xs"
+                      className="bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 font-semibold text-xs whitespace-normal min-w-0 [overflow-wrap:anywhere]"
                     >
                       {ar ? "طرف ثالث" : "Third Party"}
                       {emp.companyName ? ` • ${emp.companyName}` : ""}
@@ -124,7 +124,7 @@ export function renderIdentityCard(
                   ) : (
                     <Badge
                       variant="outline"
-                      className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 font-semibold text-xs"
+                      className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 font-semibold text-xs whitespace-normal min-w-0 [overflow-wrap:anywhere]"
                     >
                       {ar ? "موظف داخلي" : "Internal Employee"}
                       {emp.companyName ? ` • ${emp.companyName}` : ""}
@@ -132,7 +132,7 @@ export function renderIdentityCard(
                   )}
                 </div>
                 {(emp.jobTitle || emp.jobTitleAr) && (
-                  <div className="flex items-center gap-2 text-sm text-primary font-medium mt-1.5">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-primary font-medium mt-1.5">
                     <span>{getProfileDisplayJobTitle(emp, ar)}</span>
                     {emp.employmentType !== "THIRD_PARTY" &&
                       (emp.department || emp.departmentAr) && (
@@ -151,7 +151,7 @@ export function renderIdentityCard(
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-2 self-start">
+              <div className="flex flex-wrap items-center gap-2 self-start lg:flex-shrink-0">
                 <PermissionGate module="profiles" action="edit">
                   <Button
                     size="sm"
@@ -177,7 +177,7 @@ export function renderIdentityCard(
                   </PermissionGate>
                 )}
                 <div
-                  className={`h-8 font-semibold text-xs rounded-full px-3 flex items-center gap-2 border shadow-xs ${
+                  className={`h-8 whitespace-nowrap font-semibold text-xs rounded-full px-3 flex items-center gap-2 border shadow-xs ${
                     emp.status === "ACTIVE"
                       ? "bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800"
                       : emp.status === "VACATION"
@@ -225,7 +225,8 @@ export function renderIdentityCard(
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mt-6">
+        {/* One column on phones, so ID and phone numbers stay on one line. */}
+        <div className="grid grid-cols-1 min-[30rem]:grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mt-6">
           {infoItems.map((item, i) => (
             <div
               key={i}
@@ -235,10 +236,14 @@ export function renderIdentityCard(
                 {item.icon}
               </span>
               <div className="min-w-0">
-                <p className="text-[11px] text-muted-foreground uppercase tracking-wide">
+                <p className="text-[11px] text-muted-foreground uppercase tracking-wide break-words">
                   {item.label}
                 </p>
-                <p className="text-sm font-medium truncate">{item.value}</p>
+                {/* Long values wrap instead of being cut. <bdi> keeps an Arabic
+                    value readable on the English page, and the other way round. */}
+                <p className="text-sm font-medium [overflow-wrap:anywhere]">
+                  <bdi>{item.value}</bdi>
+                </p>
               </div>
             </div>
           ))}
