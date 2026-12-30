@@ -233,14 +233,15 @@ describe.skipIf(!CHROMIUM && !process.env["CI"])("HR Link add-on", () => {
     const answer = await ask(page);
     if (!answer.employees) {
       const { targetInfos } = await send("Target.getTargets");
-      const worker = targetInfos.find((t: any) => t.type === "service_worker");
-      if (worker) {
+      for (const { type, targetId } of targetInfos) {
+        if (type !== "service_worker") continue;
         const { sessionId } = await send("Target.attachToTarget", {
-          targetId: worker.targetId,
+          targetId,
           flatten: true,
         });
         await send("Runtime.enable", {}, sessionId);
       }
+      await new Promise((r) => setTimeout(r, 500));
       console.log(
         notes,
         targetInfos.map((t: any) => `${t.type} ${t.url}`),
