@@ -195,9 +195,7 @@ describe.skipIf(!ADMIN_URL)("data already in the database", () => {
   }, 60_000);
 
   it("a server start keeps inventory added by hand", async () => {
-    await q(
-      `UPDATE hotel_a.rooms SET features_list = ARRAY['TV'] WHERE id = 5`,
-    );
+    await q(`UPDATE hotel_a.rooms SET features = 'TV' WHERE id = 5`);
     await q(
       `INSERT INTO hotel_a.room_inventory (room_id, item_name, notes)
        VALUES (5, 'Chair', NULL), (5, 'Desk', ''), (5, 'Fridge', 'Generated from room features')`,
