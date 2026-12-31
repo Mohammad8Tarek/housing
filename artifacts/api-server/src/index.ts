@@ -340,7 +340,7 @@ async function start(): Promise<void> {
     }
   }
 
-  // Slow, best-effort per-property backfills (room inventory, orphan heal,
+  // Slow, best-effort per-property backfills (room inventory, moved profiles,
   // bilingual). They loop over every tenant, so on installs with many
   // properties they run in the BACKGROUND: boot never waits on them and they
   // cannot threaten the schema migrations above. Each swallows its own errors
