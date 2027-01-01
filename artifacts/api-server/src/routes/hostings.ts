@@ -64,7 +64,10 @@ import {
   type BilingualText,
 } from "../lib/hosting-extension.js";
 import { findHostingAcrossAllProperties } from "../lib/cross-property-service.js";
-import { roomStatusAfterCheckIn } from "../lib/room-status.js";
+import {
+  roomStatusAfterCheckIn,
+  roomStatusAfterDeparture,
+} from "../lib/room-status.js";
 import { validate } from "../middlewares/validate.js";
 import {
   resolveHostingFallbacks,
@@ -1527,7 +1530,8 @@ router.post(
               .update(roomsTable)
               .set({
                 currentOccupancy: newOcc,
-                status: newOcc === 0 ? "available" : "occupied",
+                // Guests leave a room that needs cleaning.
+                status: roomStatusAfterDeparture(newOcc),
               })
               .where(eq(roomsTable.id, rows[0].roomId));
           }

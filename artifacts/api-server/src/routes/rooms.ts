@@ -1,5 +1,6 @@
 import { normalizeGender } from "@workspace/report-rows";
 import { Router } from "express";
+import type { z } from "zod";
 import {
   pool,
   withTenant,
@@ -8,8 +9,6 @@ import {
   profilesTable,
   buildingsTable,
   floorsTable,
-  hostingsTable,
-  reservationsTable,
 } from "@workspace/db";
 import { eq, and, or, desc, SQL, sql, ilike, inArray } from "drizzle-orm";
 import {
@@ -35,10 +34,13 @@ import {
 import { buildRoomSearchConditions } from "../lib/search-helper.js";
 import { safeSchemaName } from "../lib/pg-ident.js";
 import { closeCleanedTasks } from "../lib/cleaning-plan.js";
+import { bookingPeriod } from "../lib/hosting-extension.js";
+import { visitRoomUse } from "./hosting-requests/visit-checks.js";
 import { validate } from "../middlewares/validate.js";
 import {
   IdParams,
   CommonListQuery,
+  RoomByNumberQuery,
   RoomFeaturesBody,
   RoomStatusBody,
   BulkIdsBody,
@@ -184,8 +186,11 @@ router.get(
     ["reservations", "view"],
     ["maintenance", "view"],
     ["reports", "view"],
+    // The hosting request form looks up the visit room.
+    ["hosting_requests", "create"],
+    ["hosting_requests", "edit"],
   ),
-  validate({ query: CommonListQuery }),
+  validate({ query: RoomByNumberQuery }),
   async (req, res) => {
     try {
       const propertyId = getTenantId(req);
@@ -194,11 +199,9 @@ router.get(
         return;
       }
 
-      const { number } = req.query;
-      if (!number || typeof number !== "string") {
-        res.status(400).json({ error: "number query parameter is required" });
-        return;
-      }
+      const { number, from, to, exceptRequestId } =
+        req.query as unknown as z.infer<typeof RoomByNumberQuery>;
+      const stay = from && to ? { from, to } : null;
 
       const roomDetails = await withTenant(propertyId, async (tenantDb) => {
         const rows = await tenantDb
@@ -215,58 +218,23 @@ router.get(
             eq(roomsTable.buildingId, buildingsTable.id),
           )
           .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
-          .where(eq(roomsTable.roomNumber, number.trim()))
+          .where(eq(roomsTable.roomNumber, number))
           .limit(1);
         const room = rows[0];
         if (!room) return null;
 
-        const assignmentsList = await tenantDb
-          .select({ id: assignmentsTable.id })
-          .from(assignmentsTable)
-          .where(
-            and(
-              eq(assignmentsTable.roomId, room.id),
-              eq(assignmentsTable.status, "ACTIVE"),
-            ),
-          )
-          .limit(1);
-
-        const hostingsList = await tenantDb
-          .select({ id: hostingsTable.id })
-          .from(hostingsTable)
-          .where(
-            and(
-              eq(hostingsTable.roomId, room.id),
-              eq(hostingsTable.status, "ACTIVE"),
-            ),
-          )
-          .limit(1);
-
-        const reservationsList = await tenantDb
-          .select({ id: reservationsTable.id })
-          .from(reservationsTable)
-          .where(
-            and(
-              eq(reservationsTable.roomId, room.id),
-              eq(reservationsTable.status, "UPCOMING"),
-            ),
-          )
-          .limit(1);
-
-        // Check if there are any pending or approved hosting requests for this room
-        const pendingHostingRequests = await pool.query(
-          `SELECT id FROM public.hosting_requests 
-         WHERE assigned_room_id = $1 
-         AND status IN ('in_signing', 'approved', 'pending')
-         LIMIT 1`,
-          [room.id],
+        const { occupied, booking } = await visitRoomUse(
+          tenantDb,
+          propertyId,
+          room.id,
+          stay,
+          exceptRequestId,
         );
-
         return {
           ...room,
-          isOccupied: assignmentsList.length > 0 || hostingsList.length > 0,
-          isReserved: reservationsList.length > 0,
-          hasPendingRequest: pendingHostingRequests.rows.length > 0,
+          isOccupied: occupied,
+          // When the nights asked about are taken, the days that take them.
+          bookedPeriod: booking && bookingPeriod(booking),
         };
       });
 

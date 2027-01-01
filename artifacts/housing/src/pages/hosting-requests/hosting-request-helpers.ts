@@ -52,3 +52,11 @@ export function warnNoSigner(
     { duration: 12_000 },
   );
 }
+
+/** A visit must hold at least one night; null while it does. */
+export function visitNightsError(nights: number, ar: boolean): string | null {
+  if (nights >= 1) return null;
+  return ar
+    ? "الزيارة لازم تكون ليلة واحدة على الأقل، فتاريخ النهاية لازم يكون بعد تاريخ البداية"
+    : "The visit must be at least one night, so the end date must be after the start date";
+}

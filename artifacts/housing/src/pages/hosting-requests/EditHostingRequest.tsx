@@ -15,7 +15,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { refreshHostingQueries, warnNoSigner } from "./hosting-request-helpers";
+import {
+  refreshHostingQueries,
+  visitNightsError,
+  warnNoSigner,
+} from "./hosting-request-helpers";
+import { useVisitRoom, VisitRoomField } from "./VisitRoomField";
 import { changed, dateOrderError, intRangeError } from "@/lib/field-rules";
 import { useLocation, useParams } from "wouter";
 import { FormSkeleton } from "@/components/ui/page-states";
@@ -95,6 +100,8 @@ export default function EditHostingRequest() {
         department?: string | null;
         position?: string | null;
         familyMembersIncluded?: string | null;
+        assignedRoomNumber?: string | null;
+        guestHostingId?: number | null;
       }
     | undefined;
 
@@ -169,6 +176,25 @@ export default function EditHostingRequest() {
     };
   }, [form.clockNumber, form.hotelId, saved?.hotelId, activePropertyId]);
 
+  const visitRoom = useVisitRoom({
+    number: form.assignedRoomNumber,
+    hotelId:
+      form.visitHotelId ||
+      form.hotelId ||
+      saved?.hotelId ||
+      activePropertyId ||
+      "",
+    fromDate: form.fromDate,
+    toDate: form.toDate,
+    exceptRequestId: saved?.id,
+  });
+  // Once the guests are on the Guest Hosting page, the room is changed there.
+  const roomLocked = !!saved?.guestHostingId;
+  const roomChanged =
+    !roomLocked &&
+    (changed(saved?.assignedRoomNumber, form.assignedRoomNumber) ||
+      changed(saved?.visitHotelId, form.visitHotelId));
+
   const updateField = (field: string, value: any) => {
     setForm((prev) => {
       const updated = { ...prev, [field]: value };
@@ -202,6 +228,8 @@ export default function EditHostingRequest() {
             ? parseInt(form.visitHotelId)
             : undefined,
           numberOfRooms: parseInt(form.numberOfRooms),
+          // Left out when unchanged: the server then keeps the saved room.
+          assignedRoomId: roomChanged ? visitRoom.info?.id : undefined,
           familyMembersCount: parseInt(form.familyMembersCount),
           // Left out when empty: the server then keeps the saved value.
           familyMembersIncluded: form.familyMembersIncluded || undefined,
@@ -253,6 +281,12 @@ export default function EditHostingRequest() {
       );
       return;
     }
+    if (saved?.assignedRoomNumber && !form.assignedRoomNumber.trim()) {
+      toast.error(
+        ar ? "اكتب رقم غرفة الاستضافة" : "Enter the hosting room number",
+      );
+      return;
+    }
     // Only check values that changed, so older requests can still be saved.
     const initial: any = requestRes?.data ?? {};
     const day = (v: unknown) => (v ? String(v).split("T")[0] : "");
@@ -273,7 +307,14 @@ export default function EditHostingRequest() {
         ar ? "التاريخ" : "Dates",
         changed(day(initial.fromDate), form.fromDate) ||
         changed(day(initial.toDate), form.toDate)
-          ? dateOrderError(form.fromDate, form.toDate, ar)
+          ? dateOrderError(form.fromDate, form.toDate, ar) ||
+            visitNightsError(form.consumedDays, ar)
+          : null,
+      ],
+      [
+        ar ? "غرفة الاستضافة" : "Hosting room",
+        roomChanged && form.assignedRoomNumber.trim()
+          ? visitRoom.problem
           : null,
       ],
     ];
@@ -335,7 +376,7 @@ export default function EditHostingRequest() {
           aria-label={ar ? "رجوع" : "Back"}
           onClick={() => setLocation(`/hosting-requests/${requestId}`)}
         >
-          <ArrowLeft className="w-5 h-5" />
+          <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
         </Button>
         <div>
           <h1 className="text-2xl font-bold text-foreground">
@@ -582,6 +623,14 @@ export default function EditHostingRequest() {
               </div>
             </div>
 
+            <VisitRoomField
+              room={visitRoom}
+              number={form.assignedRoomNumber}
+              onNumberChange={(v) => updateField("assignedRoomNumber", v)}
+              required={!!saved?.assignedRoomNumber}
+              readOnly={roomLocked}
+            />
+
             <div className="space-y-2">
               <Label>{ar ? "ملاحظات" : "Remarks"}</Label>
               <Textarea
@@ -631,7 +680,10 @@ export default function EditHostingRequest() {
           >
             {ar ? "إلغاء" : "Cancel"}
           </Button>
-          <Button type="submit" disabled={updateMutation.isPending}>
+          <Button
+            type="submit"
+            disabled={updateMutation.isPending || visitRoom.isSearching}
+          >
             {updateMutation.isPending ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
             ) : null}
