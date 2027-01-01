@@ -35,8 +35,11 @@ export async function runAutoSeeder() {
     } finally {
       client.release();
     }
-  } catch {
-    // If query fails, continue safely
+  } catch (err) {
+    // Not knowing whether there is data is not the same as an empty database:
+    // seeding truncates tables, so never go on after a failed check.
+    logger.warn({ err }, "[seeder] Could not check for existing data, skipped");
+    return;
   }
 
   logger.info("Starting automatic data migration from seed-data.json...");

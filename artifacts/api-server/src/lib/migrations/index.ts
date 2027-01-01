@@ -212,18 +212,20 @@ export async function runPostMigrationTasks(): Promise<void> {
     console.warn(`[migrations] room-inventory auto-sync notice:`, e?.message);
   }
 
-  // Auto-heal any orphan cross-property assignments
+  // Report stays without a profile, and archive the profiles that moves
+  // between hotels left behind. Neither ends anybody's stay.
   try {
-    const { healOrphanAssignments } =
+    const { cleanupDuplicateTransferredProfiles, reportOrphanAssignments } =
       await import("../cross-property-service.js");
-    const healed = await healOrphanAssignments();
-    if (healed > 0) {
+    await reportOrphanAssignments();
+    const archived = await cleanupDuplicateTransferredProfiles();
+    if (archived > 0) {
       console.info(
-        `[migrations] Auto-healed ${healed} orphan cross-property assignments.`,
+        `[migrations] Archived ${archived} profiles left behind by moves between hotels.`,
       );
     }
   } catch (e: any) {
-    console.warn(`[migrations] healOrphanAssignments notice:`, e?.message);
+    console.warn(`[migrations] cross-property check notice:`, e?.message);
   }
 
   // Backfill Arabic data for profiles and lookups across all schemas

@@ -2229,6 +2229,10 @@ BEGIN
 
     -- ========================================================
     -- CONSTRAINTS & DATA CLEANING
+    -- Each cleaning UPDATE only touches values the constraint right after it
+    -- would refuse. Keep every pair of lists the same: a value missing from the
+    -- UPDATE's list is overwritten on every run (TRANSFERRED and DEPARTED
+    -- profiles used to come back as UNASSIGNED).
     -- ========================================================
 
     -- Profiles status & gender & employment_type
@@ -2237,11 +2241,12 @@ BEGIN
         WHERE gender IS NULL OR gender = '' OR lower(gender) IN ('m', 'male', 'ذكر');
       UPDATE profiles SET gender = 'F' 
         WHERE lower(gender) IN ('f', 'female', 'أنثى', 'انثى');
+      UPDATE profiles SET gender = 'OTHER' WHERE gender = 'other';
       UPDATE profiles SET gender = 'M' 
         WHERE gender NOT IN ('M', 'F', 'OTHER');
 
       UPDATE profiles SET status = 'UNASSIGNED' 
-        WHERE status IS NULL OR status = '' OR status NOT IN ('UNASSIGNED', 'IN_HOUSE', 'CHECKED_OUT', 'VACATION', 'ACTIVE', 'INACTIVE', 'TERMINATED', 'PENDING', 'LEFT');
+        WHERE status IS NULL OR status = '' OR status NOT IN ('UNASSIGNED', 'IN_HOUSE', 'CHECKED_OUT', 'VACATION', 'ACTIVE', 'INACTIVE', 'TERMINATED', 'PENDING', 'LEFT', 'TRANSFERRED', 'DEPARTED');
 
       UPDATE profiles SET employment_type = 'INTERNAL' 
         WHERE employment_type IS NULL OR employment_type = '' OR employment_type NOT IN ('INTERNAL', 'THIRD_PARTY', 'CONTRACTOR', 'GUEST', 'TEMPORARY');
@@ -2286,7 +2291,7 @@ BEGIN
       UPDATE rooms SET capacity = 1 WHERE capacity IS NULL OR capacity < 1;
       UPDATE rooms SET current_occupancy = 0 WHERE current_occupancy IS NULL OR current_occupancy < 0;
       UPDATE rooms SET status = 'available' 
-        WHERE status IS NULL OR status = '' OR status NOT IN ('available', 'occupied', 'dirty', 'occupied_dirty', 'occupied_vacation', 'out_of_service', 'out_of_order');
+        WHERE status IS NULL OR status = '' OR status NOT IN ('available', 'occupied', 'dirty', 'occupied_dirty', 'occupied_vacation', 'out_of_service', 'out_of_order', 'room_vacant', 'bed_vacant', 'room_and_bed_vacant', 'inspected', 'in_cleaning');
 
       ALTER TABLE rooms DROP CONSTRAINT IF EXISTS chk_rooms_capacity;
       ALTER TABLE rooms ADD CONSTRAINT chk_rooms_capacity CHECK (capacity >= 1);

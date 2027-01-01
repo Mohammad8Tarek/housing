@@ -1180,24 +1180,25 @@ export async function findHostingAcrossAllProperties(
 }
 
 /**
- * Self-healing routine to detect and resolve orphan assignments across all hotel schemas.
- * Clones the profile into the local tenant schema and updates the assignment profile_id.
+ * Active stays whose profile row is missing from their hotel. They are only
+ * reported, never changed: the stay holds nothing but the missing row's number,
+ * and every hotel counts its profiles from 1, so the row with that number in
+ * another hotel is normally somebody else. (This used to move that person here
+ * and end their real stay, on every server start.)
  */
-export async function healOrphanAssignments(): Promise<number> {
-  let healedCount = 0;
+export async function reportOrphanAssignments(): Promise<number> {
+  let found = 0;
   try {
     const allProperties = await db
-      .select({ id: propertiesTable.id, name: propertiesTable.name })
+      .select({ id: propertiesTable.id })
       .from(propertiesTable);
 
     for (const prop of allProperties) {
-      const orphanAssignments = await withTenant(prop.id, async (tenantDb) => {
-        const rows = await tenantDb
+      const orphans = await withTenant(prop.id, async (tenantDb) =>
+        tenantDb
           .select({
             id: assignmentsTable.id,
             profileId: assignmentsTable.profileId,
-            roomId: assignmentsTable.roomId,
-            status: assignmentsTable.status,
           })
           .from(assignmentsTable)
           .leftJoin(
@@ -1209,98 +1210,32 @@ export async function healOrphanAssignments(): Promise<number> {
               sql`${profilesTable.id} IS NULL`,
               sql`lower(${assignmentsTable.status}) = 'active'`,
             ),
-          );
-        return rows;
-      }).catch(() => []);
+          ),
+      ).catch(() => []);
+      if (orphans.length === 0) continue;
 
-      for (const orphan of orphanAssignments) {
-        if (!orphan.profileId) continue;
-        logger.info(
-          `[auto-heal] Found orphan assignment #${orphan.id} in property ${prop.id} referencing missing profile ID ${orphan.profileId}`,
-        );
-
-        const foundSource = await findProfileAcrossAllProperties(
-          orphan.profileId,
-        );
-        if (foundSource && foundSource.propertyId !== prop.id) {
-          logger.info(
-            `[auto-heal] Located missing profile in source property ${foundSource.propertyId} (${foundSource.profile.firstName} ${foundSource.profile.lastName})`,
-          );
-
-          const { targetProfile, targetName, srcName } =
-            await syncProfileAcrossProperties({
-              sourcePropertyId: foundSource.propertyId,
-              targetPropertyId: prop.id,
-              sourceProfileId: foundSource.profile.id,
-              transferType: "PERMANENT",
-            });
-
-          await withTenant(prop.id, async (tenantDb) => {
-            await tenantDb
-              .update(assignmentsTable)
-              .set({
-                profileId: targetProfile.id,
-                notes: sql`COALESCE(${assignmentsTable.notes}, '') || ' ' || ${`[تم تصحيح ومزامنة الملف من ${srcName}]`}`,
-              })
-              .where(eq(assignmentsTable.id, orphan.id));
-
-            await tenantDb
-              .update(profilesTable)
-              .set({ status: "ACTIVE" })
-              .where(eq(profilesTable.id, targetProfile.id));
-          });
-
-          // Close source assignment if still active in source property
-          await closeSourceAssignmentOnTransfer(
-            foundSource.propertyId,
-            foundSource.profile.id,
-            targetName,
-          ).catch((e) =>
-            logger.warn(
-              { err: e },
-              `[auto-heal] closeSourceAssignment warning`,
-            ),
-          );
-          await carryPortalAccountToHotel(
-            {
-              propertyId: foundSource.propertyId,
-              profileId: foundSource.profile.id,
-            },
-            { propertyId: prop.id, profileId: targetProfile.id },
-            { closeSource: true },
-          ).catch((e) =>
-            logger.warn({ err: e }, `[auto-heal] portal account warning`),
-          );
-
-          healedCount++;
-          logger.info(
-            `[auto-heal] ✅ Healed assignment #${orphan.id} in property ${prop.id} -> Linked to local profile #${targetProfile.id} (${targetProfile.firstName} ${targetProfile.lastName})`,
-          );
-        }
-      }
-    }
-
-    // Run duplicate cleanup across properties
-    const dedupedCount = await cleanupDuplicateTransferredProfiles();
-    if (dedupedCount > 0) {
-      logger.info(
-        `[auto-heal] 🧹 Cleaned up ${dedupedCount} duplicate transferred profiles across properties.`,
+      found += orphans.length;
+      logger.warn(
+        { propertyId: prop.id, assignmentIds: orphans.map((o) => o.id) },
+        "[startup-check] Active stays without a profile; left as they are, please review",
       );
     }
   } catch (err: any) {
-    logger.error({ err }, "[auto-heal] Error during healOrphanAssignments");
+    logger.error({ err }, "[startup-check] Could not look for orphan stays");
   }
-
-  return healedCount;
+  return found;
 }
 
 /**
- * Deduplicate profiles across all hotel property schemas.
- * Ensures each employee (by staff profileId or nationalId) exists in ONLY ONE property.
- * If duplicates are found across properties:
- * - The profile with an ACTIVE assignment is prioritized as primary.
- * - If neither has an active assignment, the most recently assigned or created profile is prioritized.
- * - All other duplicate profiles are permanently deleted from their old properties.
+ * One person (same staff code or national ID) with a profile in several hotels:
+ * keep the main one and mark what a move left behind as TRANSFERRED.
+ * - The profile with an ACTIVE stay is the main one, else the one housed or
+ *   created last.
+ * - This runs by itself on every server start, so a profile is only marked when
+ *   both hold the same national ID (hotels can use the same staff code for
+ *   different people), it has no active stay (nobody is checked out by a
+ *   restart) and the main one is not itself archived. The others are logged for
+ *   a person to look at.
  */
 export async function cleanupDuplicateTransferredProfiles(): Promise<number> {
   let cleanedCount = 0;
@@ -1395,7 +1330,8 @@ export async function cleanupDuplicateTransferredProfiles(): Promise<number> {
       groups.get(key)!.push(p);
     }
 
-    for (const [key, list] of groups.entries()) {
+    const needReview: Record<string, number>[] = [];
+    for (const list of groups.values()) {
       const propertyIds = new Set(list.map((item) => item.propertyId));
       if (propertyIds.size <= 1) continue;
 
@@ -1420,11 +1356,27 @@ export async function cleanupDuplicateTransferredProfiles(): Promise<number> {
       });
 
       const primary = list[0];
-      const duplicatesToDelete = list.slice(1);
+      const duplicates = list.slice(1);
 
-      for (const dup of duplicatesToDelete) {
+      for (const dup of duplicates) {
         if (dup.propertyId === primary.propertyId && dup.id === primary.id)
           continue;
+        // Already archived by an earlier move or start.
+        if (dup.status.toUpperCase() === "TRANSFERRED") continue;
+        if (
+          dup.hasActiveAssignment ||
+          primary.status.toUpperCase() === "TRANSFERRED" ||
+          !dup.nationalId ||
+          dup.nationalId !== primary.nationalId
+        ) {
+          needReview.push({
+            propertyId: dup.propertyId,
+            profileRowId: dup.id,
+            otherPropertyId: primary.propertyId,
+            otherProfileRowId: primary.id,
+          });
+          continue;
+        }
 
         const targetPropName =
           allProperties.find((p) => p.id === primary.propertyId)?.name ||
@@ -1440,6 +1392,12 @@ export async function cleanupDuplicateTransferredProfiles(): Promise<number> {
         );
         cleanedCount++;
       }
+    }
+    if (needReview.length > 0) {
+      logger.warn(
+        { count: needReview.length, profiles: needReview.slice(0, 50) },
+        "[dedup] Staff codes found in more than one hotel; left as they are, please review",
+      );
     }
   } catch (err: any) {
     logger.error(
