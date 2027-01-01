@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   calendarDaysBetween,
   formatDate,
+  formatDateTime,
   getExportFileName,
 } from "../date-utils";
 
@@ -27,6 +28,41 @@ describe("date formatting (DD/MM/YYYY)", () => {
       "Rooms_Report_09-01-2026.xlsx",
     );
     expect(getExportFileName("a/b", "pdf")).toBe("a_b_09-01-2026.pdf");
+  });
+});
+
+describe("formatDateTime", () => {
+  it("shows a moment on the hotels' clock, winter and summer", () => {
+    for (const value of [
+      "2027-01-01T19:33:20.460Z",
+      "2027-01-01T19:33:20.460137+00:00",
+      "2027-01-01 19:33:20.460137+00",
+      "2027-01-01T21:33:20+0200",
+      new Date("2027-01-01T19:33:20Z"),
+      Date.parse("2027-01-01T19:33:20Z"),
+    ])
+      expect(formatDateTime(value)).toBe("01/01/2027 21:33");
+    expect(formatDateTime("2026-07-15T09:05:00Z")).toBe("15/07/2026 12:05");
+  });
+
+  it("moves to the next day with the hotels' clock", () => {
+    expect(formatDateTime("2026-12-31T22:00:00Z")).toBe("01/01/2027 00:00");
+  });
+
+  it("gives a date with no time no time at all", () => {
+    expect(formatDateTime("2027-01-12")).toBe("12/01/2027");
+    expect(formatDateTime("12/01/2027")).toBe("12/01/2027");
+  });
+
+  it("leaves a time with no zone as it is written", () => {
+    expect(formatDateTime("2027-01-01 08:15:00")).toBe("01/01/2027 08:15");
+  });
+
+  it("uses the fallback for empty or invalid input", () => {
+    expect(formatDateTime(null)).toBe("—");
+    expect(formatDateTime("", "-")).toBe("-");
+    expect(formatDateTime("not a date")).toBe("—");
+    expect(formatDateTime("2027-02-31 08:15")).toBe("—");
   });
 });
 

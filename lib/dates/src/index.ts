@@ -11,6 +11,8 @@
 export const SYSTEM_DATE_FORMAT = "dd/MM/yyyy";
 export const SYSTEM_DATE_TIME_FORMAT = "dd/MM/yyyy HH:mm";
 export const ISO_DATE_FORMAT = "yyyy-MM-dd";
+/** The clock every hotel runs on, as in the server's reports. */
+const HOTEL_TIME_ZONE = "Africa/Cairo";
 
 export type DateInput = Date | string | number | null | undefined;
 
@@ -75,14 +77,56 @@ export function formatDMY(value: DateInput, fallback: string = "—"): string {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
-/** Format any date value as "DD/MM/YYYY HH:mm" (fallback when empty/invalid). */
+// "YYYY-MM-DD", then maybe a time, then maybe its zone (Z, +00, +00:00).
+const ISO_DATE_TIME =
+  /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?)?$/i;
+
+/** The moment a date value stands for; a plain date or an unzoned time has none. */
+function toInstant(value: DateInput): Date | null {
+  if (value == null || value instanceof Date || typeof value === "number")
+    return toDate(value);
+  const m = ISO_DATE_TIME.exec(toAsciiDigits(value).trim());
+  if (!m?.[4]) return null;
+  const zone = /^z$/i.test(m[4])
+    ? "Z"
+    : `${m[4].slice(0, 3)}:${m[4].slice(3).replace(":", "") || "00"}`;
+  const d = new Date(`${m[1]}T${m[2]}${m[3] ?? ":00"}${zone}`);
+  return isRealDate(d) ? d : null;
+}
+
+let hotelClock: Intl.DateTimeFormat | undefined;
+
+/**
+ * Format a moment as "DD/MM/YYYY HH:mm" on the hotels' clock (fallback when
+ * empty/invalid). A value that holds no time shows its date alone, and a time
+ * written without a zone is shown as it stands.
+ */
 export function formatDMYTime(
   value: DateInput,
   fallback: string = "—",
 ): string {
-  const d = toDate(value);
-  if (!d) return fallback;
-  return `${formatDMY(d, fallback)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const moment = toInstant(value);
+  if (!moment) {
+    const date = formatDMY(value, fallback);
+    const time =
+      typeof value === "string"
+        ? ISO_DATE_TIME.exec(toAsciiDigits(value).trim())?.[2]
+        : undefined;
+    return time && toDate(value) ? `${date} ${time}` : date;
+  }
+  hotelClock ??= new Intl.DateTimeFormat("en-GB", {
+    timeZone: HOTEL_TIME_ZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const part = Object.fromEntries(
+    hotelClock.formatToParts(moment).map((p) => [p.type, p.value]),
+  );
+  return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`;
 }
 
 /** Local calendar date → "YYYY-MM-DD" (no UTC day-shift). */
