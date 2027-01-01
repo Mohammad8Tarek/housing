@@ -20,6 +20,7 @@ import { getPropertySlug } from "@/lib/property-slug";
 import {
   holdsPost,
   refreshHostingQueries,
+  returnedOneStepBack,
   warnNoSigner,
 } from "./hosting-request-helpers";
 import {
@@ -481,9 +482,15 @@ export default function HostingRequestDetail() {
 
   // Who returned / rejected the request and why: the step that carries the
   // "returned" / "rejected" status (signer, time, comment), with the
-  // request's own rejection reason as the fallback for the text.
-  const closingStep =
-    request.status === "returned" || request.status === "rejected"
+  // request's own rejection reason as the fallback for the text. A request
+  // returned to the signer before is still in signing, and its returning step
+  // waits again with no signer, so only the post and the reason are known.
+  const stepBack = returnedOneStepBack(request);
+  const closingStep = stepBack
+    ? (Array.isArray(request.approvalSteps) ? request.approvalSteps : []).find(
+        (st: any) => Number(st.stepOrder) === stepBack.byStep,
+      )
+    : request.status === "returned" || request.status === "rejected"
       ? ((Array.isArray(request.approvalSteps) ? request.approvalSteps : [])
           .filter(
             (st: any) =>
@@ -501,9 +508,9 @@ export default function HostingRequestDetail() {
           : undefined))
       : undefined;
   const closingInfo =
-    request.status === "returned" || request.status === "rejected"
+    stepBack || request.status === "returned" || request.status === "rejected"
       ? {
-          returned: request.status === "returned",
+          returned: request.status !== "rejected",
           by: closingStep?.signerName || null,
           role: closingStep
             ? ar
@@ -515,7 +522,11 @@ export default function HostingRequestDetail() {
                 closingStep.roleRequired
             : null,
           at: closingStep?.signedAt || null,
-          reason: closingStep?.comment || request.rejectionReason || null,
+          reason:
+            stepBack?.reason ||
+            closingStep?.comment ||
+            request.rejectionReason ||
+            null,
         }
       : null;
 
@@ -760,13 +771,17 @@ export default function HostingRequestDetail() {
           )}
           <div className="space-y-1 text-sm">
             <p className="font-bold">
-              {closingInfo.returned
+              {stepBack
                 ? ar
-                  ? "تمت إعادة الطلب للتعديل"
-                  : "This request was returned for changes"
-                : ar
-                  ? "تم رفض الطلب"
-                  : "This request was rejected"}
+                  ? "رجع الطلب خطوة للمراجعة والتوقيع من جديد"
+                  : "This request was sent back one step, to be reviewed and signed again"
+                : closingInfo.returned
+                  ? ar
+                    ? "تمت إعادة الطلب للتعديل"
+                    : "This request was returned for changes"
+                  : ar
+                    ? "تم رفض الطلب"
+                    : "This request was rejected"}
             </p>
             {(closingInfo.by || closingInfo.role || closingInfo.at) && (
               <p>
@@ -778,9 +793,11 @@ export default function HostingRequestDetail() {
                     ? "رفضه"
                     : "Rejected by"}{" "}
                 <span className="font-semibold">
-                  {closingInfo.by || (ar ? "غير معروف" : "unknown")}
+                  {closingInfo.by ||
+                    (stepBack && closingInfo.role) ||
+                    (ar ? "غير معروف" : "unknown")}
                 </span>
-                {closingInfo.role && <> ({closingInfo.role})</>}
+                {closingInfo.role && !stepBack && <> ({closingInfo.role})</>}
                 {closingInfo.at && (
                   <>
                     {" "}
@@ -1322,19 +1339,17 @@ export default function HostingRequestDetail() {
                                       {ar ? "اعتماد الطلب" : "Approve"}
                                     </Button>
                                     <div className="flex gap-2">
-                                      {currentStep?.stepOrder > 1 && (
-                                        <Button
-                                          size="sm"
-                                          variant="outline"
-                                          className="flex-1 rounded-full text-amber-600 border-amber-200 hover:bg-amber-50"
-                                          onClick={() =>
-                                            setShowRebackDialog(true)
-                                          }
-                                        >
-                                          <ArrowLeft className="w-3 h-3 mr-1" />
-                                          {ar ? "إرجاع" : "Return"}
-                                        </Button>
-                                      )}
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="flex-1 rounded-full text-amber-600 border-amber-200 hover:bg-amber-50"
+                                        onClick={() =>
+                                          setShowRebackDialog(true)
+                                        }
+                                      >
+                                        <ArrowLeft className="w-3 h-3 mr-1" />
+                                        {ar ? "إرجاع" : "Return"}
+                                      </Button>
                                       <Button
                                         size="sm"
                                         variant="outline"

@@ -531,6 +531,51 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
     expect((await guestHosting(TAAL, clock))[0].guestsCount).toBe(3);
   });
 
+  it("keeps the reason at every return: HR to Housing, Housing to the clerk", async () => {
+    const { number } = await create();
+    const giveBack = (who: string, reason: string) =>
+      as(who, "POST", `/hosting-requests/${number}/reback`, { reason });
+    const seenBy = async (who: string) =>
+      (await as(who, "GET", `/hosting-requests/${number}`)).body.data;
+
+    // The first signer returns it to the clerk, who edits and sends it again.
+    expect((await giveBack("housing", "wrong dates")).status).toBe(200);
+    expect(await seenBy("clerk")).toMatchObject({
+      status: "returned",
+      rejectedAtStep: 1,
+      rejectionReason: "wrong dates",
+    });
+    const edit = await as("clerk", "PUT", `/hosting-requests/${number}`, {
+      numberOfRooms: 1,
+      familyMembersCount: 2,
+      fromDate: day(11),
+      toDate: day(13),
+      consumedDays: 2,
+    });
+    expect(edit.body.resubmitted).toBe(true);
+    expect((await sign("housing", number)).status).toBe(200);
+
+    // HR returns it one step: Housing is told, and reads the reason on the
+    // request until they sign it again.
+    notifyUsers.mockClear();
+    expect((await giveBack("hr", "check the room")).status).toBe(200);
+    expect(told("تم إرجاع طلب الاستضافة")).toEqual(["housing"]);
+    expect(await seenBy("housing")).toMatchObject({
+      status: "in_signing",
+      currentStepOrder: 1,
+      rejectedAtStep: 2,
+      rejectionReason: "check the room",
+    });
+
+    // Housing can pass it on to the clerk, with a reason of their own.
+    expect((await giveBack("housing", "change the room")).status).toBe(200);
+    expect(await seenBy("clerk")).toMatchObject({
+      status: "returned",
+      rejectedAtStep: 1,
+      rejectionReason: "change the room",
+    });
+  });
+
   it("does not notify again when a request in signing is edited", async () => {
     const { number } = await create();
     notifyUsers.mockClear();
