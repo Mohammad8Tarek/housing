@@ -59,6 +59,15 @@ listener on port 10006), so it runs on Railway, not on Vercel functions.
    start (`psql "$DATABASE_URL" < dump.sql`). The auto-seeder only runs when
    `seed-data.json` is present and the database has no properties.
 
+7. Railway stops reading `railway.toml` on 1 January 2027. The root
+   `Dockerfile` already covers the build and the start command. Save the rest in
+   the API service's **Settings → Deploy**: health check path `/api/healthz`,
+   timeout `600`, restart policy **On failure** with 3 retries.
+8. If a merge to `main` does not start a deploy, open the service, press Ctrl+K
+   and choose **Deploy Latest Commit**, then check that autodeploy is enabled in
+   **Settings → Source**. `GET /api/ping` shows the uptime, which restarts from
+   zero once the new version is running.
+
 ## 2. Vercel (two projects)
 
 | Project | Root directory              | Build           | Output        |
