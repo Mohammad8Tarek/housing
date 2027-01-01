@@ -214,13 +214,15 @@ function hostingBooking(r: any): RoomBooking {
 /**
  * Everything that holds a room of `propertyId`, apart from the hosting being
  * changed: other hostings, open reservations, and hosting requests that
- * picked the room but have no hosting yet (still being signed).
+ * picked the room but have no hosting yet (still being signed), apart from
+ * the request being changed.
  */
 export async function loadRoomBookings(
   tenantDb: any,
   propertyId: number,
   roomId: number,
   exceptHostingId: number | null,
+  exceptRequestId?: number,
 ): Promise<RoomBooking[]> {
   const hostings = await tenantDb.execute(sql`
     SELECT h.id, h.expected_from, h.expected_to, h.guests_count,
@@ -245,6 +247,7 @@ export async function loadRoomBookings(
      WHERE assigned_room_id = ${roomId}
        AND COALESCE(NULLIF(visit_hotel_id, 0), property_id) = ${propertyId}
        AND guest_hosting_id IS NULL
+       AND id <> ${exceptRequestId ?? 0}
        AND status IN ('in_signing','pending','approved')
      ORDER BY from_date, id`);
   return [

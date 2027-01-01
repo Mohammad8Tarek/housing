@@ -256,12 +256,22 @@ export function useGuestHostingState() {
     },
   });
 
+  // A refused step must say why, or the button just seems to do nothing.
+  const showRefusal = (e: any) =>
+    toast.error(
+      (ar ? e.data?.messageAr : e.data?.messageEn) ||
+        e.data?.error ||
+        e.message ||
+        (ar ? "خطأ" : "Error"),
+    );
+
   const approveMutation = useApproveHosting({
     mutation: {
       onSuccess: () => {
         invalidate();
         toast.success(ar ? "تمت الموافقة" : "Request approved");
       },
+      onError: showRefusal,
     },
   });
 
@@ -278,6 +288,7 @@ export function useGuestHostingState() {
           setKeyPromptOpen(true);
         }
       },
+      onError: showRefusal,
     },
   });
 
@@ -287,6 +298,7 @@ export function useGuestHostingState() {
         invalidate();
         toast.success(ar ? "تم تسجيل الخروج" : "Guests checked out");
       },
+      onError: showRefusal,
     },
   });
 
@@ -296,6 +308,7 @@ export function useGuestHostingState() {
         invalidate();
         toast.success(ar ? "تم الحذف" : "Deleted");
       },
+      onError: showRefusal,
     },
   });
 
@@ -306,12 +319,7 @@ export function useGuestHostingState() {
         toast.success(ar ? "تم تحديث الاستضافة" : "Hosting updated");
         setEditDialog({ open: false, hosting: null });
       },
-      onError: (e: any) =>
-        toast.error(
-          (ar ? e.data?.messageAr : e.data?.messageEn) ||
-            e.message ||
-            (ar ? "خطأ" : "Error"),
-        ),
+      onError: showRefusal,
     },
   });
 

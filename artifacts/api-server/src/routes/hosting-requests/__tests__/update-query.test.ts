@@ -23,8 +23,11 @@ describe("buildHostingRequestUpdate (PUT /hosting-requests/:id)", () => {
       /remarks = CASE WHEN \$9::text IS NULL THEN remarks ELSE NULLIF\(\$9::text, ''\) END/,
     );
     // Omitted fields go in as NULL, which the COALESCE/CASE turn into "keep".
-    expect(values.slice(5, 9)).toEqual([null, null, null, null]);
-    expect(values[9]).toBe(4);
+    expect(text).toMatch(
+      /assigned_room_id = COALESCE\(\$10::int, assigned_room_id\)/,
+    );
+    expect(values.slice(5, 10)).toEqual([null, null, null, null, null]);
+    expect(values[10]).toBe(4);
   });
 
   it("writes the values the body does send, in parameter order", () => {
@@ -35,6 +38,7 @@ describe("buildHostingRequestUpdate (PUT /hosting-requests/:id)", () => {
         visitHotelId: 2,
         familyMembersIncluded: "Spouse",
         remarks: "",
+        assignedRoomId: 30,
       },
       7,
     );
@@ -48,6 +52,7 @@ describe("buildHostingRequestUpdate (PUT /hosting-requests/:id)", () => {
       2,
       "Spouse",
       "", // "" clears remarks (NULLIF), unlike an omitted value
+      30,
       7,
     ]);
   });

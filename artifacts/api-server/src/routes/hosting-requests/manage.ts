@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { z } from "zod";
 import { pool } from "@workspace/db";
 import { logActivity } from "../../lib/activity-logger.js";
 import { broadcastToProperty } from "../../lib/websocket.js";
@@ -17,8 +18,74 @@ import { tellSigners } from "./tell-signers.js";
 import { validate } from "../../middlewares/validate.js";
 import { RequestRefParams } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
+import { toDay } from "../../lib/date-range.js";
+import {
+  visitDatesIssue,
+  visitRoomIssue,
+  type VisitIssue,
+} from "./visit-checks.js";
 
 const router: Router = Router();
+
+/**
+ * Why an edit cannot be saved, or null. Only what the edit changes is
+ * checked, so a note on an older request can always be saved; a returned
+ * request holds its dates and room again, so there everything is checked.
+ */
+async function editIssue(
+  current: any,
+  body: z.infer<typeof CreateFamilyVisitBody>,
+  resubmitted: boolean,
+): Promise<VisitIssue | null> {
+  const open = ["in_signing", "pending", "approved"].includes(current.status);
+  if (!open && !resubmitted) return null;
+
+  const requestId = Number(current.id);
+  const owner = Number(current.property_id);
+  const savedHotel = Number(current.visit_hotel_id) || owner;
+  const savedRoom = Number(current.assigned_room_id) || null;
+  const hotelId = body.visitHotelId || savedHotel;
+  const roomId = body.assignedRoomId || savedRoom;
+  const movesDates =
+    toDay(body.fromDate) !== current.from_date ||
+    toDay(body.toDate) !== current.to_date;
+  const movesRoom = hotelId !== savedHotel || roomId !== savedRoom;
+
+  if (movesRoom && current.guest_hosting_id)
+    return {
+      status: 409,
+      code: "ALREADY_IN_GUEST_HOSTING",
+      message:
+        "الطلب وصل صفحة تسكين الاستضافات، فتغيير الغرفة أو فندق الزيارة بيتم من هناك / The request is on the Guest Hosting page; change its room or visit hotel there",
+    };
+  // A room belongs to one hotel: the saved one means nothing in another.
+  if (hotelId !== savedHotel && savedRoom && !body.assignedRoomId)
+    return {
+      status: 400,
+      code: "ROOM_REQUIRED",
+      message:
+        "اختر غرفة في فندق الزيارة الجديد / Choose a room in the new visit hotel",
+    };
+
+  const stay = {
+    fromDate: body.fromDate,
+    toDate: body.toDate,
+    exceptRequestId: requestId,
+  };
+  if (movesDates || resubmitted) {
+    const dates = await visitDatesIssue({
+      ...stay,
+      clockNumber: current.clock_number,
+      propertyId: owner,
+    });
+    if (dates) return dates;
+  }
+  return roomId &&
+    !current.guest_hosting_id &&
+    (movesDates || movesRoom || resubmitted)
+    ? visitRoomIssue({ ...stay, hotelId, roomId })
+    : null;
+}
 
 // PUT /api/hosting-requests/:id - Edit request
 router.put(
@@ -49,7 +116,11 @@ router.put(
         await client.query("BEGIN");
 
         const lockRes = await client.query(
-          "SELECT id, status, request_number, property_id, hotel_id, visit_hotel_id FROM public.hosting_requests WHERE id = $1 FOR UPDATE",
+          `SELECT id, status, request_number, property_id, hotel_id,
+                  visit_hotel_id, clock_number, assigned_room_id,
+                  guest_hosting_id, from_date::text AS from_date,
+                  to_date::text AS to_date
+             FROM public.hosting_requests WHERE id = $1 FOR UPDATE`,
           [requestId],
         );
         if (lockRes.rows.length === 0) {
@@ -111,13 +182,21 @@ router.put(
           return;
         }
 
+        const resubmitted = reqStatus === "returned";
+        const problem = await editIssue(current, body, resubmitted);
+        if (problem) {
+          await client.query("ROLLBACK");
+          const { status, ...rest } = problem;
+          res.status(status).json({ success: false, ...rest });
+          return;
+        }
+
         const update = buildHostingRequestUpdate(body, requestId);
         await client.query(update.text, update.values);
 
         // Editing a returned request sends it back for signing: the step that
         // returned it waits again, for the same post, with no trace of the
         // earlier action (which would bar that person from signing it).
-        const resubmitted = reqStatus === "returned";
         if (resubmitted) {
           await client.query(
             `UPDATE public.hosting_request_approval_steps

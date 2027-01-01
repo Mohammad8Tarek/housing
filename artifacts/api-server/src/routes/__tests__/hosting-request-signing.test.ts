@@ -143,7 +143,13 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
   let next = 0;
   /** A request of a new employee, 10 days ahead; returns its number. */
   const create = async (
-    over: { clock?: string; visit?: number; from?: number; to?: number } = {},
+    over: {
+      clock?: string;
+      visit?: number;
+      from?: number;
+      to?: number;
+      room?: number;
+    } = {},
   ) => {
     const clock = over.clock ?? `E${++next}`;
     if (!over.clock) await addProfile("taal_housing", clock);
@@ -156,9 +162,27 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
       fromDate: day(over.from ?? 10),
       toDate: day(over.to ?? 13),
       consumedDays: 3,
+      assignedRoomId: over.room,
     });
     return { ...r, clock, number: r.body.data?.requestNumber as string };
   };
+  const edit = (number: string, from: number, to: number, over = {}) =>
+    as("clerk", "PUT", `/hosting-requests/${number}`, {
+      numberOfRooms: 1,
+      familyMembersCount: 2,
+      fromDate: day(from),
+      toDate: day(to),
+      consumedDays: to - from,
+      ...over,
+    });
+  const addRoom = async (number: string): Promise<number> =>
+    (
+      await q(
+        `INSERT INTO taal_housing.rooms (room_number, capacity, status)
+         VALUES ($1, 4, 'available') RETURNING id`,
+        [number],
+      )
+    )[0].id;
   const sign = (who: string, number: string) =>
     as(who, "POST", `/hosting-requests/${number}/sign`, { comment: "" });
 
@@ -236,6 +260,7 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
     app.use("/api", (await import("../hosting-requests/index.js")).default);
     app.use("/api", (await import("../hostings.js")).default);
     app.use("/api", (await import("../notifications.js")).default);
+    app.use("/api", (await import("../rooms.js")).default);
     server = app.listen(0);
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   }, 120_000);
@@ -327,6 +352,20 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
     );
     expect(checkin.body.status).toBe("ACTIVE");
     expect(await bell("housing", TAAL)).toEqual([]);
+
+    // They leave a room that needs cleaning, not one ready for others.
+    const left = await as(
+      "admin",
+      "POST",
+      `/hostings/${hosting.id}/checkout?propertyId=1`,
+    );
+    expect(left.status).toBe(200);
+    expect(
+      await q(
+        "SELECT status, current_occupancy FROM taal_housing.rooms WHERE id = $1",
+        [room.id],
+      ),
+    ).toEqual([{ status: "dirty", current_occupancy: 0 }]);
   });
 
   it("puts a visit to another hotel on that hotel's page and says which", async () => {
@@ -525,5 +564,110 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
     expect(total).toBeGreaterThan(0);
     expect(count).toBe(total);
     expect(await onScreen(WAHA)).toEqual([0, 0]);
+  });
+
+  it("gives a room to one visit at a time, and refuses an unknown room", async () => {
+    const unknown = await create({ room: 999_999 });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.code).toBe("ROOM_NOT_FOUND");
+
+    const room = await addRoom("401");
+    expect((await create({ room, from: 10, to: 13 })).status).toBe(201);
+    const clash = await create({ room, from: 12, to: 14 });
+    expect(clash.status).toBe(409);
+    expect(clash.body.code).toBe("ROOM_BOOKED");
+    // Arriving on the day the others leave is fine.
+    expect((await create({ room, from: 13, to: 15 })).status).toBe(201);
+  });
+
+  it("looks a room up for the nights asked about, in its own hotel", async () => {
+    const room = await addRoom("402");
+    // The other hotel has a room with the same id.
+    await q(
+      "INSERT INTO el_waha_new.rooms (id, room_number, capacity) VALUES ($1, '402', 4)",
+      [room],
+    );
+    const { number } = await create({ room, from: 10, to: 13 });
+    const [{ id }] = await q(
+      "SELECT id FROM public.hosting_requests WHERE request_number = $1",
+      [number],
+    );
+    const look = async (hotel: number, from: number, to: number, more = "") =>
+      (
+        await as(
+          "clerk",
+          "GET",
+          `/rooms/by-number?number=402&propertyId=${hotel}&from=${day(from)}&to=${day(to)}${more}`,
+        )
+      ).body;
+    expect((await look(TAAL, 11, 12)).bookedPeriod.ar).toContain(
+      day(10).split("-").reverse().join("/"),
+    );
+    expect(await look(TAAL, 40, 43)).toMatchObject({
+      id: room,
+      isOccupied: false,
+      bookedPeriod: null,
+    });
+    expect((await look(WAHA, 11, 12)).bookedPeriod).toBeNull();
+    // A request being edited does not hold its own room.
+    expect(
+      (await look(TAAL, 11, 12, `&exceptRequestId=${id}`)).bookedPeriod,
+    ).toBeNull();
+    const missing = await as(
+      "clerk",
+      "GET",
+      "/rooms/by-number?number=9999&propertyId=1",
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it("holds an edit to the rules of a new request", async () => {
+    const first = await create();
+    const { number } = await create({
+      clock: first.clock,
+      from: 110,
+      to: 113,
+    });
+    expect((await edit(number, 110, 120)).body.code).toBe("OVER_MAX_NIGHTS");
+    expect((await edit(number, 12, 15)).body.code).toBe("DUPLICATE_VISIT");
+    expect((await edit(number, 50, 53)).body.code).toBe("VISIT_TOO_SOON");
+    const sameDay = await edit(number, 110, 110);
+    expect(sameDay.status).toBe(400);
+    expect(sameDay.body.message).toContain("ليلة واحدة");
+    const { body } = await as("clerk", "GET", `/hosting-requests/${number}`);
+    expect(body.data.consumedDays).toBe(3);
+
+    expect((await edit(number, 111, 114)).status).toBe(200);
+  });
+
+  it("changes the room of a request until the guests are on Guest Hosting", async () => {
+    const taken = await addRoom("403");
+    const free = await addRoom("404");
+    await create({ room: taken });
+    const { number } = await create();
+    const clash = await edit(number, 10, 13, { assignedRoomId: taken });
+    expect(clash.status).toBe(409);
+    expect(clash.body.code).toBe("ROOM_BOOKED");
+    expect((await edit(number, 10, 13, { assignedRoomId: free })).status).toBe(
+      200,
+    );
+    // Leaving the room out keeps it; another hotel needs a room of its own.
+    expect((await edit(number, 10, 12)).status).toBe(200);
+    const { body } = await as("clerk", "GET", `/hosting-requests/${number}`);
+    expect(body.data.assignedRoomNumber).toBe("404");
+    expect((await edit(number, 10, 12, { visitHotelId: WAHA })).body.code).toBe(
+      "ROOM_REQUIRED",
+    );
+
+    for (const who of ["housing", "hr", "accounts"]) await sign(who, number);
+    const late = await as("admin", "PUT", `/hosting-requests/${number}`, {
+      numberOfRooms: 1,
+      familyMembersCount: 2,
+      fromDate: day(10),
+      toDate: day(12),
+      consumedDays: 2,
+      assignedRoomId: taken,
+    });
+    expect(late.body.code).toBe("ALREADY_IN_GUEST_HOSTING");
   });
 });

@@ -257,6 +257,12 @@ router.get(
             )
             .leftJoin(floorsTable, eq(roomsTable.floorId, floorsTable.id))
             .where(and(...conditions))
+            // The exact employee number first, so a short number is not
+            // pushed out of the list by the longer ones that contain it.
+            .orderBy(
+              sql`(${profilesTable.profileId} = ${q.trim()}) DESC`,
+              profilesTable.id,
+            )
             .limit(30 - aggregated.length);
 
           return queryResult.map((r) => ({

@@ -16,6 +16,7 @@ export interface HostingRequestEditFields {
   visitHotelId?: number;
   familyMembersIncluded?: string;
   remarks?: string;
+  assignedRoomId?: number;
 }
 
 export function buildHostingRequestUpdate(
@@ -34,8 +35,9 @@ export function buildHostingRequestUpdate(
            visit_hotel_id = COALESCE($7::int, visit_hotel_id),
            family_members_included = COALESCE(NULLIF($8::text, ''), family_members_included),
            remarks = CASE WHEN $9::text IS NULL THEN remarks ELSE NULLIF($9::text, '') END,
+           assigned_room_id = COALESCE($10::int, assigned_room_id),
            updated_at = NOW()
-         WHERE id = $10`,
+         WHERE id = $11`,
     values: [
       body.numberOfRooms,
       body.familyMembersCount,
@@ -46,6 +48,7 @@ export function buildHostingRequestUpdate(
       body.visitHotelId ?? null,
       body.familyMembersIncluded ?? null,
       body.remarks ?? null,
+      body.assignedRoomId ?? null,
       requestId,
     ],
   };

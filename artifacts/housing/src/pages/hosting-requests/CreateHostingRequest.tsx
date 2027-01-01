@@ -30,7 +30,12 @@ import {
   CalendarCheck,
 } from "lucide-react";
 import { useProperty } from "@/context/PropertyContext";
-import { refreshHostingQueries, warnNoSigner } from "./hosting-request-helpers";
+import {
+  refreshHostingQueries,
+  visitNightsError,
+  warnNoSigner,
+} from "./hosting-request-helpers";
+import { useVisitRoom, VisitRoomField } from "./VisitRoomField";
 import { useAuth } from "@/context/AuthContext";
 import {
   Table,
@@ -136,18 +141,6 @@ export default function CreateHostingRequest() {
     attachmentData: "",
   });
 
-  const [assignedRoomInfo, setAssignedRoomInfo] = useState<{
-    id: number;
-    roomType: string;
-    building: string;
-    floor: string;
-    isOccupied?: boolean;
-    isReserved?: boolean;
-    hasPendingRequest?: boolean;
-  } | null>(null);
-  const [isSearchingRoom, setIsSearchingRoom] = useState(false);
-  const searchRoomTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
   const [profile, setProfile] = useState<ProfileResult | null>(null);
   const [isSearchingEmp, setIsSearchingEmp] = useState(false);
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -156,13 +149,17 @@ export default function CreateHostingRequest() {
   useEffect(() => {
     if (!form.clockNumber || form.clockNumber.length < 2) {
       setProfile(null);
+      setIsSearchingEmp(false);
       return;
     }
 
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
 
+    // From the first keystroke, so the last employee's data and "not found"
+    // never show for a number that has not been looked up yet.
+    setProfile(null);
+    setIsSearchingEmp(true);
     searchTimeoutRef.current = setTimeout(async () => {
-      setIsSearchingEmp(true);
       try {
         const propId = form.hotelId || activePropertyId || "";
         const resp = await fetch(
@@ -170,10 +167,12 @@ export default function CreateHostingRequest() {
         );
         const data = await resp.json();
         if (Array.isArray(data) && data.length > 0) {
+          // Only the profile with this exact number: a partial match (e.g.
+          // "1290" for "129") would show another employee's data.
           const exact = data.find(
-            (e) => String(e.profileId) === String(form.clockNumber),
+            (e) => String(e.profileId) === form.clockNumber.trim(),
           );
-          setProfile(exact || data[0]);
+          setProfile(exact || null);
         } else {
           setProfile(null);
         }
@@ -189,47 +188,12 @@ export default function CreateHostingRequest() {
     };
   }, [form.clockNumber, form.hotelId, activePropertyId]);
 
-  // Auto-fetch room info by room number (debounced)
-  useEffect(() => {
-    if (!form.assignedRoomNumber || form.assignedRoomNumber.length < 1) {
-      setAssignedRoomInfo(null);
-      return;
-    }
-
-    if (searchRoomTimeoutRef.current)
-      clearTimeout(searchRoomTimeoutRef.current);
-
-    searchRoomTimeoutRef.current = setTimeout(async () => {
-      setIsSearchingRoom(true);
-      try {
-        const propId =
-          form.visitHotelId || form.hotelId || activePropertyId || "";
-        const resp = await fetch(
-          `/api/rooms/by-number?number=${encodeURIComponent(form.assignedRoomNumber)}&propertyId=${propId}`,
-        );
-        if (resp.ok) {
-          const data = await resp.json();
-          setAssignedRoomInfo(data);
-        } else {
-          setAssignedRoomInfo(null);
-        }
-      } catch {
-        setAssignedRoomInfo(null);
-      } finally {
-        setIsSearchingRoom(false);
-      }
-    }, 500);
-
-    return () => {
-      if (searchRoomTimeoutRef.current)
-        clearTimeout(searchRoomTimeoutRef.current);
-    };
-  }, [
-    form.assignedRoomNumber,
-    form.visitHotelId,
-    form.hotelId,
-    activePropertyId,
-  ]);
+  const visitRoom = useVisitRoom({
+    number: form.assignedRoomNumber,
+    hotelId: form.visitHotelId || form.hotelId || activePropertyId || "",
+    fromDate: form.fromDate,
+    toDate: form.toDate,
+  });
 
   const updateField = (field: string, value: any) => {
     setForm((prev) => {
@@ -264,7 +228,7 @@ export default function CreateHostingRequest() {
             : undefined,
           clockNumber: form.clockNumber || undefined,
           numberOfRooms: 1,
-          assignedRoomId: assignedRoomInfo?.id || undefined,
+          assignedRoomId: visitRoom.info?.id,
           familyMembersCount: parseInt(form.familyMembersCount),
           familyMembersIncluded: form.familyMembersIncluded || undefined,
           fromDate: form.fromDate,
@@ -357,6 +321,11 @@ export default function CreateHostingRequest() {
       );
       return;
     }
+    const nightsErr = visitNightsError(form.consumedDays, ar);
+    if (nightsErr) {
+      toast.error(nightsErr);
+      return;
+    }
     const clockErr = codeError(form.clockNumber, ar);
     if (clockErr) {
       toast.error(`${ar ? "رقم البصمة" : "Clock Number"}: ${clockErr}`);
@@ -373,6 +342,10 @@ export default function CreateHostingRequest() {
           ? `يوجد طلب مكرر للموظف في نفس الفترة (طلب رقم ${hasDateConflict.requestNumber})`
           : `Duplicate request exists for this profile in the same period (Request ${hasDateConflict.requestNumber})`,
       );
+      return;
+    }
+    if (visitRoom.problem) {
+      toast.error(visitRoom.problem);
       return;
     }
     createMutation.mutate();
@@ -756,75 +729,11 @@ export default function CreateHostingRequest() {
               />
             </div>
 
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Label className="text-primary font-semibold">
-                  {ar ? "غرفة الاستضافة المعينة *" : "Assigned Hosting Room *"}
-                </Label>
-                {assignedRoomInfo?.isOccupied && (
-                  <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold border border-red-200">
-                    {ar
-                      ? "هذه الغرفة ساكنة حالياً!"
-                      : "Room is currently occupied!"}
-                  </span>
-                )}
-                {assignedRoomInfo?.isReserved && (
-                  <span className="text-xs bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-bold border border-amber-200">
-                    {ar
-                      ? "يوجد حجز مستقبلي على هذه الغرفة!"
-                      : "Room has a future reservation!"}
-                  </span>
-                )}
-                {assignedRoomInfo?.hasPendingRequest && (
-                  <span className="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-bold border border-orange-200">
-                    {ar
-                      ? "يوجد طلب استضافة قيد المراجعة لهذه الغرفة!"
-                      : "Pending hosting request exists for this room!"}
-                  </span>
-                )}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                <div className="space-y-2">
-                  <Label className="flex justify-between">
-                    <span>{ar ? "رقم الغرفة" : "Room Number"}</span>
-                    {isSearchingRoom && (
-                      <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />
-                    )}
-                  </Label>
-                  <Input
-                    placeholder="101"
-                    value={form.assignedRoomNumber}
-                    onChange={(e) =>
-                      updateField("assignedRoomNumber", e.target.value)
-                    }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{ar ? "نوع الغرفة" : "Room Type"}</Label>
-                  <Input
-                    readOnly
-                    className="bg-muted/50"
-                    value={assignedRoomInfo?.roomType || ""}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{ar ? "المبنى" : "Building"}</Label>
-                  <Input
-                    readOnly
-                    className="bg-muted/50"
-                    value={assignedRoomInfo?.building || ""}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{ar ? "الدور" : "Floor"}</Label>
-                  <Input
-                    readOnly
-                    className="bg-muted/50"
-                    value={assignedRoomInfo?.floor || ""}
-                  />
-                </div>
-              </div>
-            </div>
+            <VisitRoomField
+              room={visitRoom}
+              number={form.assignedRoomNumber}
+              onNumberChange={(v) => updateField("assignedRoomNumber", v)}
+            />
           </CardContent>
         </Card>
 
@@ -901,9 +810,8 @@ export default function CreateHostingRequest() {
             type="submit"
             disabled={
               createMutation.isPending ||
-              !!assignedRoomInfo?.isOccupied ||
-              !!assignedRoomInfo?.isReserved ||
-              !!assignedRoomInfo?.hasPendingRequest ||
+              visitRoom.isSearching ||
+              isSearchingEmp ||
               !!hasDateConflict
             }
           >

@@ -119,7 +119,14 @@ export const CreateFamilyVisitBody = z
     familyMembersIncluded: z.string().max(2000).optional(),
     fromDate: visitDate("تاريخ البداية From date"),
     toDate: visitDate("تاريخ النهاية To date"),
-    consumedDays: z.number().int().min(1).max(366),
+    consumedDays: z
+      .number()
+      .int()
+      .min(
+        1,
+        "الزيارة لازم تكون ليلة واحدة على الأقل / The visit must be at least one night",
+      )
+      .max(366, "الزيارة مينفعش تزيد عن سنة / The visit cannot exceed a year"),
     remarks: z.string().max(2000).optional(),
     attachmentData: z.string().optional(),
   })

@@ -610,6 +610,21 @@ export const CommonListQuery = z
   })
   .passthrough();
 
+/** GET /rooms/by-number: with from/to, who holds the room on those nights. */
+const dayQuery = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "must be a YYYY-MM-DD day")
+  .optional();
+export const RoomByNumberQuery = z
+  .object({
+    number: z.string().trim().min(1, "number is required").max(50),
+    from: dayQuery,
+    to: dayQuery,
+    /** The hosting request being edited, which does not hold its own room. */
+    exceptRequestId: z.coerce.number().int().positive().optional(),
+  })
+  .passthrough();
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Request-body guards for routes that previously read req.body unchecked.
 // Every field is optional and nothing is coerced: handlers keep their own
