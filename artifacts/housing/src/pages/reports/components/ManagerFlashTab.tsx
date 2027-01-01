@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { ReportPrintStudioModal } from "./ReportPrintStudioModal";
 import type { ReportColumnConfig } from "./PrintableReportDocument";
 import { loadStyledXlsx, writeSunriseWorkbook } from "@/lib/xlsx-brand";
-import { getExportFileName } from "@/lib/date-utils";
+import { getExportFileName, todayISO } from "@/lib/date-utils";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { computeManagerFlash, type ManagerFlash } from "@workspace/report-rows";
@@ -351,9 +351,7 @@ export function ManagerFlashTab({
           <Button
             variant="outline"
             size="sm"
-            onClick={() =>
-              setReportDate(new Date().toISOString().split("T")[0])
-            }
+            onClick={() => setReportDate(todayISO())}
             className="text-xs h-8 bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700"
           >
             {ar ? "اليوم" : "Today"}

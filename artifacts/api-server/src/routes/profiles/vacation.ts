@@ -19,6 +19,7 @@ import {
   VacationStartBody,
   VacationReturnBody,
 } from "../../validation/schemas.js";
+import { todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -179,8 +180,7 @@ router.post(
     propertyId = resolved.propertyId;
     if (!assertPropertyAccess(req, res, propertyId)) return;
 
-    const returnDate =
-      req.body.returnDate || new Date().toISOString().split("T")[0];
+    const returnDate = req.body.returnDate || todayISO();
 
     const result = await withTenant(propertyId, async (tenantDb) => {
       const [emp] = await tenantDb

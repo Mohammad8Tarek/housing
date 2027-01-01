@@ -21,6 +21,13 @@ import {
   CommonListQuery,
 } from "../validation/schemas.js";
 import { getTenantId } from "../lib/request-utils.js";
+import {
+  addDaysISO,
+  calendarDaysBetween,
+  formatDMYTime,
+  hotelDay,
+  todayISO,
+} from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -59,11 +66,17 @@ router.get(
           .json({ success: false, message: "propertyId required" });
 
       const now = new Date();
-      const targetYear = Number(year) || now.getFullYear();
-      const targetMonth = Number(month) || now.getMonth() + 1;
+      const today = todayISO(now);
+      const targetYear = Number(year) || Number(today.slice(0, 4));
+      const targetMonth = Number(month) || Number(today.slice(5, 7));
 
-      const fromDate = new Date(targetYear, targetMonth - 1, 1);
-      const toDate = new Date(targetYear, targetMonth, 0, 23, 59, 59);
+      // First and last day of the month.
+      const fromStr = new Date(Date.UTC(targetYear, targetMonth - 1, 1))
+        .toISOString()
+        .slice(0, 10);
+      const toStr = new Date(Date.UTC(targetYear, targetMonth, 0))
+        .toISOString()
+        .slice(0, 10);
 
       const { events, upcomingDeadlines, priorityItems } = await withTenant(
         propertyId,
@@ -74,14 +87,8 @@ router.get(
             .from(activitiesTable)
             .where(
               and(
-                gte(
-                  activitiesTable.startDate,
-                  fromDate.toISOString().split("T")[0],
-                ),
-                lte(
-                  activitiesTable.startDate,
-                  toDate.toISOString().split("T")[0],
-                ),
+                gte(activitiesTable.startDate, fromStr),
+                lte(activitiesTable.startDate, toStr),
               ),
             )
             .orderBy(activitiesTable.startDate);
@@ -121,13 +128,10 @@ router.get(
           // Map evaluations with expiry dates as calendar events
           for (const e of evaluations) {
             const color = EVAL_COLORS[e.category || ""] || EVAL_COLORS.general;
-            const eventDate = e.expiresAt
-              ? e.expiresAt.toISOString().split("T")[0]
-              : e.submittedAt.toISOString().split("T")[0];
+            const eventDate = hotelDay(e.expiresAt ?? e.submittedAt) ?? "";
 
             // Only include if in target month
-            const evDate = new Date(eventDate);
-            if (evDate < fromDate || evDate > toDate) continue;
+            if (eventDate < fromStr || eventDate > toStr) continue;
 
             events.push({
               id: `eval-${e.id}`,
@@ -208,12 +212,8 @@ router.get(
       const sess = portalSession(req)!;
       const { from, to } = req.query;
 
-      const fromDate = from ? new Date(String(from)) : new Date();
-      const toDate = to
-        ? new Date(String(to))
-        : new Date(fromDate.getTime() + 30 * 86400000);
-      const fromStr = fromDate.toISOString().split("T")[0];
-      const toStr = toDate.toISOString().split("T")[0];
+      const fromStr = (from && hotelDay(String(from))) || todayISO();
+      const toStr = (to && hotelDay(String(to))) || addDaysISO(fromStr, 30);
 
       const result = await withTenant(sess.propertyId, async (tenantDb) => {
         // Residents see only published activities (drafts and hidden ones
@@ -282,7 +282,7 @@ router.get(
           const color = EVAL_COLORS[e.category || ""] || EVAL_COLORS.general;
           // Show evaluation expiry date on calendar
           if (e.expiresAt) {
-            const expiryStr = e.expiresAt.toISOString().split("T")[0];
+            const expiryStr = hotelDay(e.expiresAt) ?? "";
             if (expiryStr >= fromStr && expiryStr <= toStr) {
               events.push({
                 id: `eval-${e.id}`,
@@ -306,8 +306,8 @@ router.get(
       });
 
       res.json({
-        from: fromDate.toISOString(),
-        to: toDate.toISOString(),
+        from: new Date(fromStr).toISOString(),
+        to: new Date(toStr).toISOString(),
         events: result,
       });
     } catch (err) {
@@ -330,7 +330,7 @@ router.get(
 
       const result = await withTenant(propertyId, async (tenantDb) => {
         const now = new Date();
-        const nowStr = now.toISOString().split("T")[0];
+        const nowStr = todayISO(now);
 
         const activities = await tenantDb
           .select()
@@ -409,12 +409,7 @@ router.get("/reminders", requirePortalAuth, async (req, res, next) => {
       const activities = await tenantDb
         .select()
         .from(activitiesTable)
-        .where(
-          gte(
-            activitiesTable.startDate as any,
-            now.toISOString().split("T")[0],
-          ),
-        )
+        .where(gte(activitiesTable.startDate as any, todayISO(now)))
         .orderBy(activitiesTable.startDate)
         .limit(20);
 
@@ -445,10 +440,7 @@ router.get("/reminders", requirePortalAuth, async (req, res, next) => {
 
       // Upcoming activities
       for (const a of activities) {
-        const aDate = new Date(a.startDate);
-        const daysLeft = Math.ceil(
-          (aDate.getTime() - now.getTime()) / 86400000,
-        );
+        const daysLeft = calendarDaysBetween(now, a.startDate) ?? 0;
         const item = {
           id: `act-${a.id}`,
           type: "activity",
@@ -509,9 +501,9 @@ router.post(
             category: type === "evaluation" ? "educational" : type || "social",
             locationEn: location || "",
             locationAr: location || "",
-            startDate: eventDate.toISOString().split("T")[0],
-            endDate: eventDate.toISOString().split("T")[0],
-            startTime: eventDate.toTimeString().slice(0, 5),
+            startDate: hotelDay(eventDate)!,
+            endDate: hotelDay(eventDate)!,
+            startTime: formatDMYTime(eventDate).slice(-5),
             status: "published",
           } as any)
           .returning();

@@ -91,6 +91,7 @@ import {
   cairoToday,
   parseDay,
 } from "../validation/field-rules.js";
+import { todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 const MAX_DOCUMENT_IMAGE_LENGTH = 7 * 1024 * 1024;
@@ -1511,7 +1512,7 @@ router.post(
         const rows = await tenantDb
           .update(hostingsTable)
           .set({
-            actualCheckOut: new Date().toISOString().split("T")[0],
+            actualCheckOut: todayISO(),
             status: "COMPLETED",
           })
           .where(eq(hostingsTable.id, params.data.id))

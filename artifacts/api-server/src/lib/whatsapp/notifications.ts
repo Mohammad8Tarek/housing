@@ -13,6 +13,7 @@ import {
 import { getWhatsAppSession } from "./session.js";
 import { sendWhatsAppMessageSafe, logDelivery } from "./send.js";
 import { logger } from "../logger.js";
+import { todayISO } from "@workspace/dates";
 
 /**
  * Automatic Check-In WhatsApp Notification Handler
@@ -140,9 +141,7 @@ export async function sendCheckInWhatsAppNotification(params: {
         : "First Floor";
 
     // Clean check-in date
-    const cleanDate =
-      String(startDate || "").split("T")[0] ||
-      new Date().toISOString().split("T")[0];
+    const cleanDate = String(startDate || "").split("T")[0] || todayISO();
 
     // 6. Compile template based on detected language
     const portalUrl =

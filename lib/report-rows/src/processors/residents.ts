@@ -20,13 +20,10 @@ import {
   translateHostingStatus,
   translateHostingRelation,
 } from "../value-translators";
-import {
-  reservationOverdue,
-  reservationOverdueLabel,
-  todayISO,
-} from "./stale-stays";
+import { reservationOverdue, reservationOverdueLabel } from "./stale-stays";
 import type { ReportProcessorContext } from "./context";
 import { matchesRoomType, matchesGender } from "./context";
+import { calendarDaysBetween, toDate, todayISO } from "@workspace/dates";
 
 // 4. PROFILES DIRECTORY REPORT (دليل البروفايلات)
 export function processProfiles(ctx: ReportProcessorContext): any[] {
@@ -207,7 +204,7 @@ export function processExpiringContracts(ctx: ReportProcessorContext): any[] {
     roomMap,
     applySearchAndDate,
   } = ctx;
-  const now = new Date();
+  const today = todayISO();
   const activeAssByProfile = new Map<number, any>();
   assignments
     .filter((a: any) => a.status?.toLowerCase() === "active")
@@ -224,10 +221,7 @@ export function processExpiringContracts(ctx: ReportProcessorContext): any[] {
       if (filterNationality !== "all" && p.nationality !== filterNationality)
         return false;
 
-      const exp = new Date(p.contractEndDate);
-      const diffDays = Math.ceil(
-        (exp.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
-      );
+      const diffDays = calendarDaysBetween(today, p.contractEndDate) ?? NaN;
       if (filterStatus === "expired" && diffDays >= 0) return false;
       if (filterStatus === "expiring_30" && (diffDays < 0 || diffDays > 30))
         return false;
@@ -236,9 +230,7 @@ export function processExpiringContracts(ctx: ReportProcessorContext): any[] {
       return true;
     })
     .map((p: any) => {
-      const exp = new Date(p.contractEndDate);
-      const diffTime = exp.getTime() - now.getTime();
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      const diffDays = calendarDaysBetween(today, p.contractEndDate) ?? NaN;
       const asgn = activeAssByProfile.get(p.id);
       const room = asgn ? roomMap[asgn.roomId] : null;
 
@@ -711,8 +703,7 @@ export function processBirthdays(ctx: ReportProcessorContext): any[] {
     applySearchAndDate,
   } = ctx;
 
-  const now = new Date();
-  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const today0 = toDate(todayISO())!;
 
   const activeAssByProfile = new Map<number, any>();
   assignments
@@ -731,14 +722,14 @@ export function processBirthdays(ctx: ReportProcessorContext): any[] {
       return true;
     })
     .map((p: any) => {
-      const dob = new Date(p.dateOfBirth);
-      if (isNaN(dob.getTime())) return null;
+      const dob = toDate(p.dateOfBirth);
+      if (!dob) return null;
       const bMonth = dob.getMonth();
       const bDay = dob.getDate();
 
-      let nextBday = new Date(now.getFullYear(), bMonth, bDay);
+      let nextBday = new Date(today0.getFullYear(), bMonth, bDay);
       if (nextBday < today0)
-        nextBday = new Date(now.getFullYear() + 1, bMonth, bDay);
+        nextBday = new Date(today0.getFullYear() + 1, bMonth, bDay);
       const daysUntil = Math.round(
         (nextBday.getTime() - today0.getTime()) / (1000 * 60 * 60 * 24),
       );

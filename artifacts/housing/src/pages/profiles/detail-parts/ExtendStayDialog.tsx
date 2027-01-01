@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { CalendarPlus } from "lucide-react";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, todayISO } from "@/lib/date-utils";
 import type {
   ProfileDetailState,
   ProfileDetailView,
@@ -81,7 +81,7 @@ export function renderExtendStayDialog(
             <DateInput
               value={extendNewDate}
               onChange={(iso) => setExtendNewDate(iso)}
-              min={new Date().toISOString().split("T")[0]}
+              min={todayISO()}
               className="font-mono text-sm"
             />
             <div className="flex flex-wrap items-center gap-1.5 pt-1.5">

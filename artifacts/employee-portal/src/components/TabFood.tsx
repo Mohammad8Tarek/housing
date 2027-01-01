@@ -11,6 +11,7 @@ import {
 import MaterialIcon from "./MaterialIcon";
 import PortalDateInput from "./PortalDateInput";
 import { cairoToday } from "../lib/field-rules";
+import { todayISO } from "@workspace/dates";
 
 interface MenuItem {
   id: number;
@@ -39,7 +40,7 @@ interface MealOrder {
 export default function TabFood() {
   const { lang } = useTheme();
   const isRtl = lang === "ar";
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayISO();
   const invalidate = usePortalInvalidate();
   const menuQuery = useFoodMenu(today);
   const ordersQuery = useMyOrders();

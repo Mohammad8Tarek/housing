@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { DateInput } from "@/components/ui/date-input";
 import { Textarea } from "@/components/ui/textarea";
 import { CalendarPlus } from "lucide-react";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, todayISO } from "@/lib/date-utils";
 import { EmpAvatar } from "./EmpAvatar";
 
 export type ExtendDialogState = {
@@ -122,7 +122,7 @@ export function ExtendStayDialog({
             <DateInput
               value={extendNewDate}
               onChange={(iso) => setExtendNewDate(iso)}
-              min={new Date().toISOString().split("T")[0]}
+              min={todayISO()}
               className="font-mono text-sm"
             />
             <div className="flex flex-wrap items-center gap-1.5 pt-1.5">

@@ -5,6 +5,7 @@
 // strings, so the result does not depend on the runtime's time zone.
 import { getProfileDisplayDepartment } from "./profile-display-utils";
 import { formatNationality } from "./countries";
+import { comparableDate } from "./processors/context";
 
 export interface ManagerFlashInput {
   ar: boolean;
@@ -69,23 +70,23 @@ export function computeManagerFlash({
     // Daily Movements (Based on reportDate)
     const arrivalsExpected = reservations.filter((res: any) => {
       if (res.status === "CANCELLED") return false;
-      const d = res.checkInDate ? String(res.checkInDate).slice(0, 10) : "";
+      const d = comparableDate(res.checkInDate);
       return d === reportDate;
     }).length;
 
     const arrivalsCheckedIn = reservations.filter((res: any) => {
-      const d = res.checkInDate ? String(res.checkInDate).slice(0, 10) : "";
+      const d = comparableDate(res.checkInDate);
       return d === reportDate && res.status === "CHECKED_IN";
     }).length;
 
     const departuresExpected = assignments.filter((a: any) => {
       if (a.status !== "ACTIVE" && a.status !== "VACATION") return false;
-      const d = a.checkOutDate ? String(a.checkOutDate).slice(0, 10) : "";
+      const d = comparableDate(a.checkOutDate);
       return d === reportDate;
     }).length;
 
     const departuresCheckedOut = assignments.filter((a: any) => {
-      const d = a.checkOutDate ? String(a.checkOutDate).slice(0, 10) : "";
+      const d = comparableDate(a.checkOutDate);
       return (
         d === reportDate && (a.status === "CHECKED_OUT" || a.status === "LEFT")
       );
@@ -102,7 +103,7 @@ export function computeManagerFlash({
     // A moved stay is closed with its move date as checkOutDate (stays have
     // no updatedAt column).
     const roomTransfers = assignments.filter((a: any) => {
-      const d = a.checkOutDate ? String(a.checkOutDate).slice(0, 10) : "";
+      const d = comparableDate(a.checkOutDate);
       return d === reportDate && a.status === "TRANSFERRED";
     }).length;
 

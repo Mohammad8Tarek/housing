@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useProperty } from "@/context/PropertyContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, todayISO } from "@/lib/date-utils";
 import { toast } from "sonner";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { loadXlsx } from "@/lib/lazy-xlsx";
@@ -291,7 +291,7 @@ export function HousingPulseSection() {
     const currentPropName =
       properties?.find((p) => String(p.id) === String(activePropertyId))
         ?.name || "Property";
-    const dateStr = new Date().toISOString().split("T")[0];
+    const dateStr = todayISO();
     XLSX.writeFile(wb, `Housing_Pulse_${currentPropName}_${dateStr}.xlsx`);
     toast.success(
       ar ? "تم تصدير ملف الإكسل بنجاح" : "Excel file exported successfully",

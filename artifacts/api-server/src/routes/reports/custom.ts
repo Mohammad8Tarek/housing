@@ -32,6 +32,8 @@ import {
 import { logger } from "../../lib/logger.js";
 import { resolveHostingFallbacks } from "../../lib/hosting-host-fallback.js";
 import { stayDaysInHouse } from "../../lib/stay-days.js";
+import { formatDMY } from "@workspace/dates";
+import { isBeforeDay } from "../../lib/date-range.js";
 
 const router: Router = Router();
 
@@ -357,13 +359,12 @@ router.post(
 
                   if (dateFrom) {
                     const itemDate = r.checkInDate;
-                    if (itemDate && new Date(itemDate) < new Date(dateFrom))
+                    if (itemDate && isBeforeDay(itemDate, dateFrom))
                       return false;
                   }
                   if (dateTo) {
                     const itemDate = r.checkInDate;
-                    if (itemDate && new Date(itemDate) > new Date(dateTo))
-                      return false;
+                    if (itemDate && isBeforeDay(dateTo, itemDate)) return false;
                   }
 
                   const fullName = [r.firstName, r.lastName]
@@ -798,23 +799,9 @@ router.post(
                       ),
                     ).join("، ") || "—";
 
-                  const formatDMYString = (d: any) => {
-                    if (!d) return "";
-                    try {
-                      const dt = new Date(d);
-                      if (isNaN(dt.getTime())) return String(d);
-                      const day = String(dt.getDate()).padStart(2, "0");
-                      const month = String(dt.getMonth() + 1).padStart(2, "0");
-                      const year = dt.getFullYear();
-                      return `${day}/${month}/${year}`;
-                    } catch {
-                      return String(d);
-                    }
-                  };
-
                   const occupantCheckInDates =
                     assigns
-                      .map((a) => formatDMYString(a.checkInDate))
+                      .map((a) => formatDMY(a.checkInDate, ""))
                       .filter(Boolean)
                       .join("، ") || "—";
 
@@ -927,13 +914,13 @@ router.post(
                   if (
                     dateFrom &&
                     r.checkInDate &&
-                    new Date(r.checkInDate) < new Date(dateFrom)
+                    isBeforeDay(r.checkInDate, dateFrom)
                   )
                     return false;
                   if (
                     dateTo &&
                     r.checkInDate &&
-                    new Date(r.checkInDate) > new Date(dateTo)
+                    isBeforeDay(dateTo, r.checkInDate)
                   )
                     return false;
 
@@ -1066,13 +1053,13 @@ router.post(
                   if (
                     dateFrom &&
                     r.reportedAt &&
-                    new Date(r.reportedAt) < new Date(dateFrom)
+                    isBeforeDay(r.reportedAt, dateFrom)
                   )
                     return false;
                   if (
                     dateTo &&
                     r.reportedAt &&
-                    new Date(r.reportedAt) > new Date(dateTo)
+                    isBeforeDay(dateTo, r.reportedAt)
                   )
                     return false;
 
@@ -1161,14 +1148,10 @@ router.post(
                   if (
                     dateFrom &&
                     r.startDate &&
-                    new Date(r.startDate) < new Date(dateFrom)
+                    isBeforeDay(r.startDate, dateFrom)
                   )
                     return false;
-                  if (
-                    dateTo &&
-                    r.startDate &&
-                    new Date(r.startDate) > new Date(dateTo)
-                  )
+                  if (dateTo && r.startDate && isBeforeDay(dateTo, r.startDate))
                     return false;
 
                   const fullName = [r.firstName, r.lastName]
@@ -1333,14 +1316,10 @@ router.post(
                   if (
                     dateFrom &&
                     r.startDate &&
-                    new Date(r.startDate) < new Date(dateFrom)
+                    isBeforeDay(r.startDate, dateFrom)
                   )
                     return false;
-                  if (
-                    dateTo &&
-                    r.startDate &&
-                    new Date(r.startDate) > new Date(dateTo)
-                  )
+                  if (dateTo && r.startDate && isBeforeDay(dateTo, r.startDate))
                     return false;
 
                   const hostName = [r.firstName, r.lastName]

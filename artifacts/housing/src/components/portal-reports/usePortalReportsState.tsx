@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useProperty } from "@/context/PropertyContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { formatDate, getExportFileName } from "@/lib/date-utils";
+import { formatDate, getExportFileName, hotelDay } from "@/lib/date-utils";
 import { toast } from "sonner";
 import { useState } from "react";
 import { BarChart3, Users, Star, Target } from "lucide-react";
@@ -122,8 +122,8 @@ export function usePortalReportsState({
     }
     setReportConfig({
       ...reportConfig,
-      dateFrom: from.toISOString().split("T")[0],
-      dateTo: to.toISOString().split("T")[0],
+      dateFrom: hotelDay(from) ?? "",
+      dateTo: hotelDay(to) ?? "",
     });
   };
 

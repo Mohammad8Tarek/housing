@@ -98,6 +98,7 @@ import {
   EsignRefreshBody,
   SOURCE_ID_RE,
 } from "../validation/schemas.js";
+import { todayISO } from "@workspace/dates";
 
 // ============================================================================
 // GET /api/hr-sync/config — Get HR sync config for current property
@@ -936,8 +937,7 @@ router.post(
           .update(profilesTable)
           .set({
             status: "VACATION",
-            vacationStartDate:
-              startDate || new Date().toISOString().split("T")[0],
+            vacationStartDate: startDate || todayISO(),
             vacationEndDate: endDate || null,
             vacationNotes: notes || "إجازة مسجلة من HR",
           })
@@ -952,8 +952,7 @@ router.post(
           previousStatus: profile.status,
           newStatus: "VACATION",
           autoVacationSync: true,
-          vacationStartDate:
-            startDate || new Date().toISOString().split("T")[0],
+          vacationStartDate: startDate || todayISO(),
           vacationEndDate: endDate || null,
           vacationNotes: notes || "إجازة مسجلة من HR",
           req,

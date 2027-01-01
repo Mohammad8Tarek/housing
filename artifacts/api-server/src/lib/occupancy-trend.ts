@@ -1,3 +1,4 @@
+import { addDaysISO, hotelDay, todayISO } from "@workspace/dates";
 // Occupancy per day for the dashboard's timeline, worked out from the stays
 // themselves: who was in a bed at the end of each day.
 
@@ -20,12 +21,9 @@ export interface TrendPoint {
   occupiedBeds: number;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
-
 /** First day of a `days`-long timeline that ends today. */
 export function trendStart(days: number, now: Date = new Date()): string {
-  return dateOf(new Date(now.getTime() - (days - 1) * DAY_MS));
+  return addDaysISO(todayISO(now), 1 - days);
 }
 
 export function occupancyTrend(opts: {
@@ -37,20 +35,19 @@ export function occupancyTrend(opts: {
   const { stays, capacityByRoom, days, now = new Date() } = opts;
   const totalRooms = capacityByRoom.size;
   const capacity = [...capacityByRoom.values()].reduce((s, c) => s + c, 0);
-  const today = dateOf(now);
+  const today = todayISO(now);
 
   const points: TrendPoint[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * DAY_MS);
-    const date = dateOf(d);
+    const date = addDaysISO(today, -i);
     const rooms = new Set<number>();
     let occupiedBeds = 0;
     for (const stay of stays) {
       const roomCapacity = capacityByRoom.get(Number(stay.roomId));
       if (roomCapacity === undefined) continue;
       const active = String(stay.status ?? "").toLowerCase() === "active";
-      const from = String(stay.checkInDate ?? "").slice(0, 10);
-      const to = String(stay.checkOutDate ?? "").slice(0, 10);
+      const from = hotelDay(stay.checkInDate) ?? "";
+      const to = hotelDay(stay.checkOutDate) ?? "";
       const there = active
         ? date === today || from <= date
         : from <= date && to > date;
@@ -60,7 +57,10 @@ export function occupancyTrend(opts: {
     }
     points.push({
       date,
-      day: d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" }),
+      day: new Date(date).toLocaleDateString("en-US", {
+        weekday: "short",
+        timeZone: "UTC",
+      }),
       occupancy:
         totalRooms > 0 ? Math.round((rooms.size / totalRooms) * 1000) / 10 : 0,
       capacity,

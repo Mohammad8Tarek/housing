@@ -28,6 +28,7 @@ import {
 } from "../validation/schemas.js";
 import { logger } from "../lib/logger.js";
 import { resolveCardDeparture } from "../lib/lock-card-expiry.js";
+import { hotelDay } from "@workspace/dates";
 
 // Open-ended contracts (عقد مفتوح) have no end date, so a card issued for them
 // would otherwise never expire. Give it a bounded default validity instead.
@@ -35,7 +36,7 @@ const OPEN_CONTRACT_CARD_MONTHS = 12;
 function openContractCardExpiry(): string {
   const d = new Date();
   d.setMonth(d.getMonth() + OPEN_CONTRACT_CARD_MONTHS);
-  return d.toISOString().split("T")[0];
+  return hotelDay(d)!;
 }
 
 const router = Router();

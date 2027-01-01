@@ -17,7 +17,7 @@ import {
   getProfileDisplayJobTitle,
   getProfileDisplayDepartment,
 } from "../profile-display-utils";
-import { todayISO } from "./stale-stays";
+import { todayISO } from "@workspace/dates";
 import type { ReportProcessorContext } from "./context";
 import { matchesGender } from "./context";
 

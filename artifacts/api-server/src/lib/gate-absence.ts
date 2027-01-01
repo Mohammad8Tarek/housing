@@ -18,6 +18,7 @@
 // only ever embeds a clamped integer and a validated YYYY-MM-DD date, so it is
 // safe to pass through sql.raw().
 import { cairoToday } from "./maintenance-daily-report.js";
+import { hotelDaySql } from "./day-filter.js";
 
 /** Default for settings.absence_alert_days; 0 turns the check off. */
 export const DEFAULT_ABSENCE_ALERT_DAYS = 7;
@@ -76,7 +77,7 @@ export function absentResidentConditionSql(
       WHERE gl_any.scanned_at >= now() - interval '${GATE_ACTIVE_WINDOW_DAYS} days'
     )
     AND upper(coalesce(profiles.status, '')) <> 'VACATION'
-    AND left(assignments.check_in_date, 10) <= '${cutoff}'
+    AND ${hotelDaySql("assignments.check_in_date")} <= '${cutoff}'
     AND NOT (
       coalesce(profiles.vacation_start_date, '') <> ''
       AND left(profiles.vacation_start_date, 10) <= '${t}'
@@ -126,7 +127,7 @@ export function absentResidentsListSql(
            profiles.department,
            rooms.room_number, assignments.bed_number,
            buildings.name AS building_name,
-           left(assignments.check_in_date, 10) AS check_in_date,
+           ${hotelDaySql("assignments.check_in_date")} AS check_in_date,
            ${LAST_GATE_SCAN_AT_SQL} AS last_scan_at,
            ${LAST_GATE_DIRECTION_SQL} AS last_direction
     FROM assignments

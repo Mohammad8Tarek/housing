@@ -3,6 +3,7 @@
  */
 import { splitCompoundName } from "../bilingual-translator.js";
 import { egyptianNidToDob } from "../national-id.js";
+import { todayISO } from "@workspace/dates";
 
 // ============================================================================
 // Helper: Status Normalization
@@ -365,7 +366,7 @@ export function extractProfileFields(
       "joining_date",
       "hired_at",
       "تاريخ_التعيين",
-    ]) ?? new Date().toISOString().split("T")[0];
+    ]) ?? todayISO();
   let dateOfBirth =
     getVal("dateOfBirth", [
       "date_of_birth",
@@ -449,7 +450,7 @@ export function extractProfileFields(
 
   // If vacation dates are provided and status is active, check if currently on vacation
   if (vacationStartDate && vacationEndDate && normalizedStatus === "ACTIVE") {
-    const today = new Date().toISOString().split("T")[0];
+    const today = todayISO();
     if (vacationStartDate <= today && vacationEndDate >= today) {
       normalizedStatus = "VACATION";
     }

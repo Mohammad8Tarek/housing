@@ -12,6 +12,7 @@ import { eq, and } from "drizzle-orm";
 import { logActivity } from "../activity-logger.js";
 import { broadcastToProperty } from "../websocket.js";
 import { checkoutStayInTx } from "../stay-checkout.js";
+import { todayISO } from "@workspace/dates";
 
 // ============================================================================
 // Helper: Sync accommodation and room lifecycle for an employee
@@ -64,8 +65,7 @@ export async function syncEmployeeAccommodationLifecycle({
     // ========================================================================
     if (newStatus === "DEPARTED") {
       if (activeAssign && autoCheckoutOnDeparture) {
-        const checkOutDate =
-          departureDate || new Date().toISOString().split("T")[0];
+        const checkOutDate = departureDate || todayISO();
         const notes = departureReason
           ? `تصفية من الموارد البشرية (HR Departure): ${departureReason}`
           : "تصفية من الموارد البشرية (HR Departure) — إنهاء خدمة / استقالة";
@@ -270,7 +270,7 @@ export async function syncEmployeeAccommodationLifecycle({
       autoVacationSync
     ) {
       // Close active vacation records
-      const returnDate = new Date().toISOString().split("T")[0];
+      const returnDate = todayISO();
       await tenantDb
         .update(profileVacationsTable)
         .set({

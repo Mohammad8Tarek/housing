@@ -37,6 +37,7 @@ import {
   absentResidentConditionSql,
   normalizeAbsenceDays,
 } from "../../lib/gate-absence.js";
+import { sqlHotelDay } from "../../lib/day-filter.js";
 
 const router: Router = Router();
 
@@ -357,11 +358,13 @@ router.get(
     const fromQ = day(query.from);
     const toQ = day(query.to);
     if (toQ) {
-      conditions.push(sql`left(${assignmentsTable.checkInDate}, 10) <= ${toQ}`);
+      conditions.push(
+        sql`${sqlHotelDay(assignmentsTable.checkInDate)} <= ${toQ}`,
+      );
     }
     if (fromQ) {
       conditions.push(
-        sql`left(COALESCE(${assignmentsTable.checkOutDate}, '9999-12-31'), 10) >= ${fromQ}`,
+        sql`COALESCE(${sqlHotelDay(assignmentsTable.checkOutDate)}, '9999-12-31') >= ${fromQ}`,
       );
     }
     // Movement type, in the names people use.

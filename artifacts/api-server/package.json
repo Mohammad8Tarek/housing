@@ -19,6 +19,7 @@
     "@types/web-push": "^3.6.4",
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "@workspace/api-zod": "workspace:*",
+    "@workspace/dates": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/queue": "workspace:*",
     "@workspace/report-rows": "workspace:*",

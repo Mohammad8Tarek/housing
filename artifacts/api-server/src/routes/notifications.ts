@@ -36,6 +36,7 @@ import {
   isAllPropertiesRequest,
   reportPropertyList,
 } from "../lib/report-property-list.js";
+import { addDaysISO, todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -107,10 +108,8 @@ router.get(
 
     try {
       await withTenant(pid, async (tenantDb) => {
-        const today = new Date().toISOString().split("T")[0];
-        const threeDaysLater = new Date(Date.now() + 3 * 86400000)
-          .toISOString()
-          .split("T")[0];
+        const today = todayISO();
+        const threeDaysLater = addDaysISO(today, 3);
 
         const notifications: Array<{
           id: string;
@@ -404,7 +403,7 @@ router.get(
                   JOIN rooms r ON a.room_id = r.id
                   WHERE a.status = 'CHECKED_OUT'
                     AND a.notes LIKE '%HR departure%'
-                    AND a.check_out_date >= TO_CHAR(CURRENT_DATE - INTERVAL '2 days', 'YYYY-MM-DD')
+                    AND a.check_out_date >= ${addDaysISO(today, -2)}
                   ORDER BY a.check_out_date DESC
                   LIMIT 15`,
               )

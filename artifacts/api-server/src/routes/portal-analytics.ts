@@ -13,6 +13,7 @@ import { validate } from "../middlewares/validate.js";
 import { AnalyticsDaysQuery } from "../validation/schemas.js";
 import { withTableFallback } from "../lib/with-table-fallback.js";
 import { getTenantId } from "../lib/request-utils.js";
+import { hotelDay, todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -79,10 +80,10 @@ router.get("/", requireAuth, async (req, res, next): Promise<any> => {
           const activities = await tenantDb.select().from(activitiesTable);
           const totalActivities = activities.length;
           const upcomingActivities = activities.filter(
-            (a) => new Date(a.startDate) > new Date(),
+            (a) => String(a.startDate) > todayISO(),
           ).length;
           const pastActivities = activities.filter(
-            (a) => new Date(a.startDate) <= new Date(),
+            (a) => String(a.startDate) <= todayISO(),
           ).length;
 
           // المستندات
@@ -183,9 +184,7 @@ router.get(
             const groupByDate = (items: any[], dateField: string) => {
               const grouped: any = {};
               items.forEach((item) => {
-                const date = new Date(item[dateField])
-                  .toISOString()
-                  .split("T")[0];
+                const date = hotelDay(item[dateField]) ?? "";
                 grouped[date] = (grouped[date] || 0) + 1;
               });
               return Object.entries(grouped)

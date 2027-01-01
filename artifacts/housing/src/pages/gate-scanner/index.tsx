@@ -47,6 +47,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { todayISO } from "@/lib/date-utils";
 
 function playChime(isSuccess: boolean) {
   try {
@@ -329,10 +330,7 @@ export default function GateScannerPage() {
     const ws = XLSX.utils.json_to_sheet(dataToExport);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "GateLogs");
-    XLSX.writeFile(
-      wb,
-      `Housing_Gate_Logs_${new Date().toISOString().slice(0, 10)}.xlsx`,
-    );
+    XLSX.writeFile(wb, `Housing_Gate_Logs_${todayISO()}.xlsx`);
     toast.success(
       isAr
         ? "تم تصدير سجل البوابة إلى ملف Excel"

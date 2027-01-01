@@ -25,6 +25,7 @@ import {
   PermissionMatrixCenterProps,
   SYSTEM_ROLE_PRESETS,
 } from "./PermissionMatrixCenter.constants";
+import { todayISO } from "@/lib/date-utils";
 
 /** super_admin / system_admin (by role or flag) always have every permission. */
 function isSuperAdminUser(userObj: any): boolean {
@@ -419,7 +420,7 @@ export function usePermissionMatrixCenterState({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `permissions_${activeUser.username}_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `permissions_${activeUser.username}_${todayISO()}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

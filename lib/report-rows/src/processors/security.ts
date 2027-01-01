@@ -19,7 +19,7 @@ import {
   translateProfileStatus,
 } from "../value-translators";
 import type { ReportProcessorContext } from "./context";
-import { matchesRoomType, matchesGender } from "./context";
+import { comparableDate, matchesGender, matchesRoomType } from "./context";
 
 // 13. GATE LOGS REPORT (سجل البوابة والأمن)
 export function processGateLogs(ctx: ReportProcessorContext): any[] {
@@ -31,7 +31,7 @@ export function processGateLogs(ctx: ReportProcessorContext): any[] {
       return true;
     })
     .map((g: any) => {
-      const rawDate = g.scannedAt ? String(g.scannedAt).slice(0, 10) : "";
+      const rawDate = comparableDate(g.scannedAt);
       const isExit = g.direction === "exit" || g.direction === "OUT";
       const isValid =
         g.status === "valid" ||

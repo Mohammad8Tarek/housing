@@ -1,6 +1,7 @@
 // Shared inputs and helpers for report row builders.
 import { parseDMY } from "../date-utils";
 import { normalizeSearchText } from "../search-utils";
+import { hotelDay } from "@workspace/dates";
 
 export interface ReportProcessorContext {
   ar: any;
@@ -54,7 +55,7 @@ export function comparableDate(v: unknown): string {
   if (!s || s === "—" || s === "-") return "";
   const fromDisplay = parseDMY(s);
   if (fromDisplay) return fromDisplay;
-  return s.slice(0, 10);
+  return hotelDay(s) ?? s.slice(0, 10);
 }
 
 export function normalizeItemName(name: string): string {

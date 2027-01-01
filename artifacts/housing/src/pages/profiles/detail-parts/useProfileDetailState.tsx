@@ -25,7 +25,12 @@ import {
   Mail,
   PhoneCall,
 } from "lucide-react";
-import { formatDate } from "@/lib/date-utils";
+import {
+  calendarDaysBetween,
+  extendFrom,
+  formatDate,
+  todayISO,
+} from "@/lib/date-utils";
 import { downloadDocument } from "@/components/ui/document-preview-modal";
 import { generateHousingLetterPdf } from "@/lib/pdf-utils";
 import { usePrintLanguage } from "@/lib/PrintLanguageDialog";
@@ -76,9 +81,7 @@ export function useProfileDetailState() {
     | number
     | undefined;
   const [vacationModalOpen, setVacationModalOpen] = useState(false);
-  const [vacationStartDate, setVacationStartDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [vacationStartDate, setVacationStartDate] = useState(todayISO());
   const [vacationEndDate, setVacationEndDate] = useState("");
   const [vacationNotes, setVacationNotes] = useState("");
   const [vacationSubmitting, setVacationSubmitting] = useState(false);
@@ -470,31 +473,13 @@ export function useProfileDetailState() {
 
   const openExtendFromDetail = () => {
     if (!currentAssignment) return;
-    let baseDate = new Date();
-    if (currentAssignment.expectedCheckOutDate) {
-      const exp = new Date(currentAssignment.expectedCheckOutDate);
-      if (!isNaN(exp.getTime()) && exp > baseDate) {
-        baseDate = exp;
-      }
-    }
-    const nextDate = new Date(baseDate);
-    nextDate.setDate(nextDate.getDate() + 7);
-    setExtendNewDate(nextDate.toISOString().split("T")[0]);
+    setExtendNewDate(extendFrom(currentAssignment.expectedCheckOutDate, 7));
     setExtendNotes(currentAssignment.notes || "");
     setExtendModalOpen(true);
   };
 
   const applyExtendPresetDetail = (days: number) => {
-    let baseDate = new Date();
-    if (currentAssignment?.expectedCheckOutDate) {
-      const exp = new Date(currentAssignment.expectedCheckOutDate);
-      if (!isNaN(exp.getTime()) && exp > baseDate) {
-        baseDate = exp;
-      }
-    }
-    const nextDate = new Date(baseDate);
-    nextDate.setDate(nextDate.getDate() + days);
-    setExtendNewDate(nextDate.toISOString().split("T")[0]);
+    setExtendNewDate(extendFrom(currentAssignment?.expectedCheckOutDate, days));
   };
 
   const handleConfirmExtendFromDetail = async () => {
@@ -986,11 +971,7 @@ export type ProfileDetailView = ReturnType<typeof buildProfileDetailView>;
 function expiryText(date: unknown, ar: boolean): string | null {
   const iso = String(date ?? "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const now = new Date();
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  const days = Math.round(
-    (Date.parse(`${iso}T00:00:00Z`) - today) / 86_400_000,
-  );
+  const days = calendarDaysBetween(todayISO(), iso) ?? 0;
   const shown = formatDate(iso);
   if (days < 0) return ar ? `${shown} (منتهي)` : `${shown} (expired)`;
   if (days <= 90)

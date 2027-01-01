@@ -7,6 +7,7 @@ import { parseDay } from "../../validation/field-rules.js";
 import { getTenantId } from "../../lib/request-utils.js";
 import { approvalRoleKey, postKeys } from "../../lib/hosting-signers.js";
 import { guestHostingPropertyId } from "./guest-hosting.js";
+import { todayISO } from "@workspace/dates";
 
 export const APPROVAL_ROLES = [
   "housing_manager",
@@ -261,7 +262,7 @@ export async function generateRequestNumber(
   client: any,
   propertyId: number,
 ): Promise<string> {
-  const year = new Date().getFullYear();
+  const year = Number(todayISO().slice(0, 4));
   let code = "FV";
 
   if (propertyId) {

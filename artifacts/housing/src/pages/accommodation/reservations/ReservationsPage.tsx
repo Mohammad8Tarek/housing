@@ -35,7 +35,7 @@ import {
   PrintLanguageDialog,
 } from "@/lib/PrintLanguageDialog";
 import { useLookupValues, LOOKUP_CATEGORIES } from "@/hooks/use-lookup-values";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, todayISO } from "@/lib/date-utils";
 import { exportExcel } from "@/pages/reports/utils/export";
 import { Plus, CalendarDays } from "lucide-react";
 import { usePermission } from "@/hooks/use-permission";
@@ -257,9 +257,7 @@ export default function ReservationsPage() {
   );
   const [selectedRoomId, setSelectedRoomId] = useState("");
   const [selectedBed, setSelectedBed] = useState("");
-  const [checkInDate, setCheckInDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [checkInDate, setCheckInDate] = useState(todayISO());
   const [notes, setNotes] = useState("");
   const [searchBuilding, setSearchBuilding] = useState("all");
   const [searchFloor, setSearchFloor] = useState("all");
@@ -784,7 +782,7 @@ export default function ReservationsPage() {
     setBookingType("direct");
     setSelectedRoomId("");
     setSelectedBed("");
-    setCheckInDate(new Date().toISOString().split("T")[0]);
+    setCheckInDate(todayISO());
     setExpectedCheckOut("");
     setNotes("");
     setSearchBuilding("all");
@@ -1017,7 +1015,7 @@ export default function ReservationsPage() {
           phone: newForm.phone.trim(),
           dateOfBirth: newForm.dateOfBirth || "",
           address: newForm.address || "",
-          hireDate: newForm.hireDate || new Date().toISOString().split("T")[0],
+          hireDate: newForm.hireDate || todayISO(),
           contractEndDate:
             newForm.employmentType !== "THIRD_PARTY"
               ? newForm.contractEndDate || null

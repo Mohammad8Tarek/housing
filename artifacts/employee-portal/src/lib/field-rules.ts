@@ -10,6 +10,7 @@
  * On edit forms, only check a field when its value changed, so records
  * saved before these rules can still be edited: `changed(initial, value)`.
  */
+import { hotelDay } from "@workspace/dates";
 
 export type Lang = "ar" | "en" | boolean;
 
@@ -202,12 +203,15 @@ export function parseDay(value: unknown): string | "invalid" | null {
     if (d > new Date(Date.UTC(y, m, 0)).getUTCDate()) return "invalid";
     return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
   };
+  // A full timestamp belongs to the day it falls on at the hotels.
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s))
+    return hotelDay(s) ?? "invalid";
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T ])/.exec(s);
   if (m) return real(+m[1], +m[2], +m[3]);
   m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);
   if (m) return real(+m[3], +m[2], +m[1]);
   const t = Date.parse(s);
-  return Number.isNaN(t) ? "invalid" : new Date(t).toISOString().slice(0, 10);
+  return (Number.isNaN(t) ? null : hotelDay(new Date(t))) ?? "invalid";
 }
 
 /** End date before start date (a same-day range is fine). */

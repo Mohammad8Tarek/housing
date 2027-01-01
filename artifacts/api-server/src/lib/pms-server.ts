@@ -2,6 +2,7 @@ import * as net from "net";
 import { logger } from "./logger.js";
 import { resolveCardDeparture } from "./lock-card-expiry.js";
 import { fiasField } from "./fias-field.js";
+import { hotelDay } from "@workspace/dates";
 
 const STX = 0x02;
 const ETX = 0x03;
@@ -50,17 +51,13 @@ let _app: any = null; // Express app reference for WebSocket broadcast
 
 // ─── Format Dates for FIAS ────────────────────────────────────────────────────
 function formatFiasDate(d: Date): string {
-  const yy = String(d.getFullYear()).slice(-2);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yy}${mm}${dd}`; // YYMMDD
+  return (hotelDay(d) ?? "").slice(2).replaceAll("-", ""); // YYMMDD
 }
 
 function formatFiasTime(d: Date): string {
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  const ss = String(d.getSeconds()).padStart(2, "0");
-  return `${hh}${mm}${ss}`; // HHMMSS
+  return d
+    .toLocaleTimeString("en-GB", { timeZone: "Africa/Cairo" })
+    .replaceAll(":", ""); // HHMMSS
 }
 
 // ─── FiAS Frame Builder ───────────────────────────────────────────────────────

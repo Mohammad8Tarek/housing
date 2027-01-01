@@ -20,6 +20,7 @@ import {
   reportPropertyList,
 } from "../../lib/report-property-list.js";
 import { withTableFallback } from "../../lib/with-table-fallback.js";
+import { withinDays } from "../../lib/day-filter.js";
 
 const router: Router = Router();
 
@@ -91,28 +92,9 @@ async function serviceRatingRows(
           conditions.push(eq(maintenanceTable.category, category));
         }
 
-        if (fromDate) {
-          try {
-            const d = new Date(fromDate);
-            if (!isNaN(d.getTime())) {
-              conditions.push(
-                sql`${maintenanceTable.reportedAt} >= ${d.toISOString()}::timestamptz`,
-              );
-            }
-          } catch {}
-        }
-
-        if (toDate) {
-          try {
-            const d = new Date(toDate);
-            if (!isNaN(d.getTime())) {
-              d.setHours(23, 59, 59, 999);
-              conditions.push(
-                sql`${maintenanceTable.reportedAt} <= ${d.toISOString()}::timestamptz`,
-              );
-            }
-          } catch {}
-        }
+        conditions.push(
+          ...withinDays(maintenanceTable.reportedAt, fromDate, toDate),
+        );
 
         const whereClause = conditions.length ? and(...conditions) : undefined;
 
@@ -310,24 +292,9 @@ router.get(
         conditions.push(eq(propertyHousingRatingsTable.rating, ratingFilter));
       }
 
-      if (fromDate) {
-        const d = new Date(fromDate);
-        if (!isNaN(d.getTime())) {
-          conditions.push(
-            sql`${propertyHousingRatingsTable.createdAt} >= ${d.toISOString()}::timestamptz`,
-          );
-        }
-      }
-
-      if (toDate) {
-        const d = new Date(toDate);
-        if (!isNaN(d.getTime())) {
-          d.setHours(23, 59, 59, 999);
-          conditions.push(
-            sql`${propertyHousingRatingsTable.createdAt} <= ${d.toISOString()}::timestamptz`,
-          );
-        }
-      }
+      conditions.push(
+        ...withinDays(propertyHousingRatingsTable.createdAt, fromDate, toDate),
+      );
 
       const whereClause = conditions.length ? and(...conditions) : undefined;
 

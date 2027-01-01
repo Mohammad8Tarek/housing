@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { CalendarPlus } from "lucide-react";
+import { todayISO } from "@/lib/date-utils";
 
 type Props = {
   ar: boolean;
@@ -79,7 +80,7 @@ export function BulkExtendDialog({
             <DateInput
               value={bulkExtendDate}
               onChange={(iso) => setBulkExtendDate(iso)}
-              min={new Date().toISOString().split("T")[0]}
+              min={todayISO()}
               className="font-mono text-sm"
             />
             <div className="flex flex-wrap items-center gap-1.5 pt-1.5">

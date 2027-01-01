@@ -18,6 +18,7 @@ import {
   enrichProfileBilingual,
   transliterateName,
 } from "../../lib/bilingual-translator.js";
+import { todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -57,8 +58,7 @@ router.post(
           req.body.employmentType === "THIRD_PARTY" ? "Third Party" : "";
       }
       if (!req.body.gender) req.body.gender = "M";
-      if (!req.body.hireDate)
-        req.body.hireDate = new Date().toISOString().split("T")[0];
+      if (!req.body.hireDate) req.body.hireDate = todayISO();
       if (req.body.contractEndDate === "") req.body.contractEndDate = null;
       // ID card / passport expiry: an empty field means "not recorded".
       for (const k of [

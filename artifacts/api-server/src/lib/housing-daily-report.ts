@@ -43,6 +43,7 @@ import {
   normalizeDocumentAlertDays,
   type DocumentKind,
 } from "./document-expiry.js";
+import { hotelDay } from "@workspace/dates";
 
 /** Most no-gate-activity rows listed in the email (the CSV gets the same). */
 const NO_GATE_EMAIL_ROWS = 50;
@@ -830,7 +831,7 @@ export function renderHousingDailyCsv(
         x.room,
         x.building,
         x.lastScanAt
-          ? `${x.lastScanAt.slice(0, 10)}${x.direction ? ` ${x.direction}` : ""}`
+          ? `${hotelDay(x.lastScanAt)}${x.direction ? ` ${x.direction}` : ""}`
           : HSG_T.neverScanned[lang],
         "",
       ]

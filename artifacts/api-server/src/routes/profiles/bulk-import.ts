@@ -14,6 +14,7 @@ import { enrichProfileBilingual } from "../../lib/bilingual-translator.js";
 import { validate } from "../../middlewares/validate.js";
 import { ProfilesBulkBody } from "../../validation/schemas.js";
 import { normalizeProfileDigits, profileFieldIssue } from "./shared.js";
+import { todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -448,7 +449,7 @@ router.post(
             department: String(p.department || "").trim(),
             departmentAr: String(p.departmentAr || "").trim(),
             status: "UNASSIGNED",
-            hireDate: p.hireDate || new Date().toISOString().split("T")[0],
+            hireDate: p.hireDate || todayISO(),
             gender: p.gender === "F" ? "F" : "M",
             employmentType: p.employmentType || "INTERNAL",
             companyName: p.companyName || "",

@@ -12,6 +12,8 @@ import {
   activityLogLoginPredicate,
   activityLogSearchCondition,
 } from "../lib/activity-log-conditions.js";
+import { todayISO } from "@workspace/dates";
+import { withinDays } from "../lib/day-filter.js";
 
 const router: Router = Router();
 
@@ -94,25 +96,9 @@ router.get(
           conditions.push(eq(activityLogsTable.userId, userIdFilter));
         }
 
-        if (dateFrom) {
-          try {
-            const fromDate = new Date(`${dateFrom}T00:00:00`);
-            if (!isNaN(fromDate.getTime())) {
-              conditions.push(
-                sql`${activityLogsTable.timestamp} >= ${fromDate}`,
-              );
-            }
-          } catch {}
-        }
-
-        if (dateTo) {
-          try {
-            const toDate = new Date(`${dateTo}T23:59:59.999`);
-            if (!isNaN(toDate.getTime())) {
-              conditions.push(sql`${activityLogsTable.timestamp} <= ${toDate}`);
-            }
-          } catch {}
-        }
+        conditions.push(
+          ...withinDays(activityLogsTable.timestamp, dateFrom, dateTo),
+        );
 
         if (searchFilter && searchFilter.trim()) {
           conditions.push(
@@ -428,16 +414,7 @@ router.get(
           activityLogSearchCondition(activityLogsTable, searchFilter.trim()),
         );
       }
-      if (dateFrom) {
-        const fromDate = new Date(`${dateFrom}T00:00:00`);
-        if (!isNaN(fromDate.getTime()))
-          base.push(sql`${activityLogsTable.timestamp} >= ${fromDate}`);
-      }
-      if (dateTo) {
-        const toDate = new Date(`${dateTo}T23:59:59.999`);
-        if (!isNaN(toDate.getTime()))
-          base.push(sql`${activityLogsTable.timestamp} <= ${toDate}`);
-      }
+      base.push(...withinDays(activityLogsTable.timestamp, dateFrom, dateTo));
       const baseWhere = base.length > 0 ? and(...base) : undefined;
 
       // Type-specific counts across the whole scoped set (not just one page) so
@@ -458,17 +435,13 @@ router.get(
       const securityPredicate = sql`(LOWER(${activityLogsTable.severity}) IN ('warning','high','critical','error') OR UPPER(${activityLogsTable.actionType}) = 'SECURITY')`;
       const securityWhere = and(...base, securityPredicate);
 
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const todayWhere = and(
-        ...base,
-        sql`${activityLogsTable.timestamp} >= ${todayStart}`,
+      const sinceToday = withinDays(
+        activityLogsTable.timestamp,
+        todayISO(),
+        null,
       );
-      const securityTodayWhere = and(
-        ...base,
-        sql`${activityLogsTable.timestamp} >= ${todayStart}`,
-        securityPredicate,
-      );
+      const todayWhere = and(...base, ...sinceToday);
+      const securityTodayWhere = and(...base, ...sinceToday, securityPredicate);
 
       const [
         [totalRow],

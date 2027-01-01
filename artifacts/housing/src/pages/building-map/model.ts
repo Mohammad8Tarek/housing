@@ -5,6 +5,7 @@
 // natural room-number order, each room classified into a single map state.
 // Kept free of React so it can be unit-tested.
 import { toAsciiDigits } from "@workspace/dates";
+import { hotelDay } from "@/lib/date-utils";
 
 export type MapRoomState =
   | "vacant"
@@ -177,7 +178,7 @@ export function toOccupant(a: any, todayISO: string): MapOccupant {
     jobTitleAr: a.profileJobTitleAr ?? "",
     bedNumber: a.bedNumber != null ? Number(a.bedNumber) : null,
     isEntireRoom: !!a.isEntireRoom,
-    checkInDate: a.checkInDate ? String(a.checkInDate).slice(0, 10) : null,
+    checkInDate: hotelDay(a.checkInDate),
     expectedCheckOutDate: expected,
     daysLeft: daysBetween(todayISO, expected),
   };

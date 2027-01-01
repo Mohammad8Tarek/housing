@@ -49,6 +49,7 @@ import {
   ProfileIdImageBody,
 } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
+import { todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -477,7 +478,7 @@ router.patch(
                   // came from completed, so it no longer shows "Checked In".
                   await checkoutStayInTx(tenantDb, {
                     assignmentId: activeAssign.id,
-                    checkOutDate: new Date().toISOString().split("T")[0],
+                    checkOutDate: todayISO(),
                     reason: "تغيير حالة الملف إلى مغادر / Profile set to Left",
                   });
                 }
