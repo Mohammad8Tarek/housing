@@ -1,5 +1,5 @@
 # API server image (artifacts/api-server). It lives at the repo root on purpose:
-# Railway builds a root Dockerfile even when it does not read railway.toml,
+# Railway builds a root Dockerfile without railway.toml (not read from 2027 on),
 # instead of falling back to Railpack (which finds no start command here).
 FROM node:22-slim
 RUN corepack enable && corepack prepare pnpm@10.28.0 --activate
