@@ -18,6 +18,7 @@ import {
   DEFAULT_SIGNATURE_POLICY,
   PoliciesSectionProps,
 } from "./PoliciesSection.constants";
+import { todayISO } from "@/lib/date-utils";
 
 export function usePoliciesSectionState({
   propertyId,
@@ -536,10 +537,7 @@ export function usePoliciesSectionState({
     XLSX.utils.book_append_sheet(wb, wsCustom, "CustomRules");
     XLSX.utils.book_append_sheet(wb, wsGeneral, "GeneralPolicies");
 
-    XLSX.writeFile(
-      wb,
-      `Housing_Policy_Template_${new Date().toISOString().split("T")[0]}.xlsx`,
-    );
+    XLSX.writeFile(wb, `Housing_Policy_Template_${todayISO()}.xlsx`);
     toast.success(
       ar
         ? "تم تصدير نموذج إكسيل للسياسات بنجاح"

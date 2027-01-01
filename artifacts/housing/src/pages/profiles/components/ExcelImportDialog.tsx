@@ -33,6 +33,7 @@ import {
   nationalIdError,
   phoneError,
 } from "@/lib/field-rules";
+import { hotelDay, todayISO } from "@/lib/date-utils";
 
 /** Value the API returns for sensitive fields the user may not see. */
 const MASKED_VALUE = "***";
@@ -246,7 +247,7 @@ export function ExcelImportDialog({
   const parseExcelDate = (val: any): string => {
     if (!val) return "";
     if (val instanceof Date) {
-      return isNaN(val.getTime()) ? "" : val.toISOString().split("T")[0];
+      return hotelDay(val) ?? "";
     }
     if (typeof val === "number") {
       const d = new Date(Math.round((val - 25569) * 86400 * 1000));
@@ -774,7 +775,7 @@ export function ExcelImportDialog({
     ).trim();
     const hd =
       parseExcelDate(r.Hire_Date || r.hireDate || r["تاريخ التعيين"]) ||
-      new Date().toISOString().split("T")[0];
+      todayISO();
     const ced =
       parseExcelDate(
         r.Contract_End_Date ||
@@ -1349,10 +1350,7 @@ export function ExcelImportDialog({
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Skipped_Duplicates");
-    XLSX.writeFile(
-      wb,
-      `skipped_duplicates_${new Date().toISOString().split("T")[0]}.xlsx`,
-    );
+    XLSX.writeFile(wb, `skipped_duplicates_${todayISO()}.xlsx`);
     toast.success(
       ar ? "تم تنزيل تقرير الصفوف المستبعدة" : "Downloaded skipped rows report",
     );

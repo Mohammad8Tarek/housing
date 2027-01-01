@@ -24,6 +24,8 @@ import { getTenantId } from "../../lib/request-utils.js";
 import { reportPropertyCondition } from "../../lib/report-property-scope.js";
 import { withTableFallback } from "../../lib/with-table-fallback.js";
 import { filterSensitive } from "../../lib/sensitive-fields.js";
+import { hotelDay, todayISO } from "@workspace/dates";
+import { withinDays } from "../../lib/day-filter.js";
 
 const router: Router = Router();
 
@@ -75,24 +77,9 @@ router.get(
         );
       }
 
-      if (fromDate) {
-        const d = new Date(fromDate);
-        if (!isNaN(d.getTime())) {
-          conditions.push(
-            sql`${roomMovesTable.createdAt} >= ${d.toISOString()}::timestamptz`,
-          );
-        }
-      }
-
-      if (toDate) {
-        const d = new Date(toDate);
-        if (!isNaN(d.getTime())) {
-          d.setHours(23, 59, 59, 999);
-          conditions.push(
-            sql`${roomMovesTable.createdAt} <= ${d.toISOString()}::timestamptz`,
-          );
-        }
-      }
+      conditions.push(
+        ...withinDays(roomMovesTable.createdAt, fromDate, toDate),
+      );
 
       const whereClause = conditions.length ? and(...conditions) : undefined;
 
@@ -168,11 +155,10 @@ router.get(
         : allRows;
 
       // Aggregations
-      const todayStr = new Date().toISOString().split("T")[0];
-      const todayMoves = filteredRows.filter((r) => {
-        const dStr = new Date(r.createdAt).toISOString().split("T")[0];
-        return dStr === todayStr;
-      }).length;
+      const todayStr = todayISO();
+      const todayMoves = filteredRows.filter(
+        (r) => hotelDay(r.createdAt) === todayStr,
+      ).length;
 
       const reasonsMap: Record<string, number> = {};
       const usersMap: Record<string, number> = {};
@@ -300,7 +286,7 @@ router.get(
               }
             }
 
-            const todayStr = new Date().toISOString().slice(0, 10);
+            const todayStr = todayISO();
 
             const data = vacationRows
               .map((v) => {

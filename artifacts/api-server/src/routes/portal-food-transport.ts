@@ -25,6 +25,7 @@ import {
   notPastDayIssue,
   sendFieldIssue,
 } from "../validation/field-rules.js";
+import { todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -70,8 +71,7 @@ router.get(
     try {
       const sess = portalSession(req)!;
       const type = (req.query.type as string) || "daily";
-      const date =
-        (req.query.date as string) || new Date().toISOString().split("T")[0];
+      const date = (req.query.date as string) || todayISO();
 
       const items = await withTenant(sess.propertyId, async (tenantDb) => {
         return await tenantDb

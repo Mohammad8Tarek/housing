@@ -29,6 +29,27 @@ export function holdsPost(
   );
 }
 
+/**
+ * A signer after the first returned the request one step back: it is still in
+ * signing, and waits at the post before the one that returned it until that
+ * post signs again. The server keeps the step that returned it and the reason
+ * on the request itself. Null when it is not waiting on such a return.
+ */
+export function returnedOneStepBack(request: {
+  status?: string | null;
+  currentStepOrder?: number | null;
+  rejectedAtStep?: number | null;
+  rejectionReason?: string | null;
+}): { byStep: number; reason: string | null } | null {
+  const byStep = Number(request.rejectedAtStep ?? 0);
+  if (
+    request.status !== "in_signing" ||
+    byStep <= Number(request.currentStepOrder ?? 0)
+  )
+    return null;
+  return { byStep, reason: request.rejectionReason || null };
+}
+
 /** Reload every open list a change to a hosting request can show up in. */
 export function refreshHostingQueries(queryClient: QueryClient): void {
   queryClient.invalidateQueries({

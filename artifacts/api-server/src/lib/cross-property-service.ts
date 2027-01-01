@@ -29,6 +29,7 @@ import {
   evaluatePlacementPolicy,
   exceptionColumns,
 } from "./placement-policy.js";
+import { todayISO } from "@workspace/dates";
 
 export interface SyncProfileOptions {
   sourcePropertyId: number;
@@ -172,8 +173,7 @@ export async function syncProfileAcrossProperties(options: SyncProfileOptions) {
         department: sourceProfile.department || "",
         departmentAr: sourceProfile.departmentAr || "",
         status: "UNASSIGNED",
-        hireDate:
-          sourceProfile.hireDate || new Date().toISOString().split("T")[0],
+        hireDate: sourceProfile.hireDate || todayISO(),
         gender: sourceProfile.gender || "M",
         employmentType: sourceProfile.employmentType || "INTERNAL",
         companyName: sourceProfile.companyName || "",

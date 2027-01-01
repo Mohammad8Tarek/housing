@@ -40,6 +40,7 @@ import {
   canViewSensitive,
   maskSensitiveRecord,
 } from "../../lib/sensitive-fields.js";
+import { addDaysISO, calendarDaysBetween, todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -1079,13 +1080,9 @@ router.get(
       return;
     }
 
-    const today = new Date().toISOString().split("T")[0]!;
-    const future7 = new Date(Date.now() + 7 * 86_400_000)
-      .toISOString()
-      .split("T")[0]!;
-    const future30 = new Date(Date.now() + 30 * 86_400_000)
-      .toISOString()
-      .split("T")[0]!;
+    const today = todayISO();
+    const future7 = addDaysISO(today, 7);
+    const future30 = addDaysISO(today, 30);
 
     const result = await withTenant(propertyId, async (tenantDb) => {
       const checkOuts = await safeSelect(() =>
@@ -1198,18 +1195,10 @@ router.get(
       };
     });
 
-    const todayDate = new Date();
-    todayDate.setHours(0, 0, 0, 0);
+    const daysTo = (date: string | null) =>
+      calendarDaysBetween(today, date) ?? 0;
 
     const checkOutsEnriched = result.checkOuts.map((r) => {
-      let daysRemaining = 0;
-      if (r.assignment.expectedCheckOutDate) {
-        const exp = new Date(r.assignment.expectedCheckOutDate);
-        exp.setHours(0, 0, 0, 0);
-        daysRemaining = Math.round(
-          (exp.getTime() - todayDate.getTime()) / 86_400_000,
-        );
-      }
       const fullName = [r.profile?.firstName, r.profile?.lastName]
         .filter(Boolean)
         .join(" ");
@@ -1220,19 +1209,11 @@ router.get(
         department: r.profile?.department || "",
         roomNumber: r.room?.roomNumber || "N/A",
         buildingName: r.building?.name || "",
-        daysRemaining,
+        daysRemaining: daysTo(r.assignment.expectedCheckOutDate),
       };
     });
 
     const checkInsEnriched = result.checkIns.map((r) => {
-      let daysUntil = 0;
-      if (r.reservation.checkInDate) {
-        const d = new Date(r.reservation.checkInDate);
-        d.setHours(0, 0, 0, 0);
-        daysUntil = Math.round(
-          (d.getTime() - todayDate.getTime()) / 86_400_000,
-        );
-      }
       const fullName = [r.reservation.firstName, r.reservation.lastName]
         .filter(Boolean)
         .join(" ");
@@ -1241,7 +1222,7 @@ router.get(
         guestName: fullName,
         roomNumber: r.room?.roomNumber || "Pending",
         buildingName: r.building?.name || "",
-        daysUntil,
+        daysUntil: daysTo(r.reservation.checkInDate),
       };
     });
 
@@ -1262,14 +1243,6 @@ router.get(
     }));
 
     const expiringContractsEnriched = result.expiringContracts.map((r) => {
-      let daysUntil = 0;
-      if (r.profile.contractEndDate) {
-        const d = new Date(r.profile.contractEndDate);
-        d.setHours(0, 0, 0, 0);
-        daysUntil = Math.round(
-          (d.getTime() - todayDate.getTime()) / 86_400_000,
-        );
-      }
       const fullName = [r.profile.firstName, r.profile.lastName]
         .filter(Boolean)
         .join(" ");
@@ -1280,7 +1253,7 @@ router.get(
         department: r.profile.department,
         jobTitle: r.profile.jobTitle,
         contractEndDate: r.profile.contractEndDate,
-        daysUntil,
+        daysUntil: daysTo(r.profile.contractEndDate),
       };
     });
 

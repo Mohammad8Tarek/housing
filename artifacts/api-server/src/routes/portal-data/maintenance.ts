@@ -16,6 +16,8 @@ import { logActivity } from "../../lib/activity-logger.js";
 import { CreateMaintenanceSchema, RateMaintenanceSchema } from "./shared.js";
 import { validate } from "../../middlewares/validate.js";
 import { CommonListQuery } from "../../validation/schemas.js";
+import { hotelDay } from "@workspace/dates";
+import { withinDays } from "../../lib/day-filter.js";
 
 const router: Router = Router();
 
@@ -67,7 +69,12 @@ router.get(
         const roomFilter = assignment.checkInDate
           ? and(
               eq(maintenanceTable.roomId, assignment.roomId),
-              sql`${maintenanceTable.reportedAt} >= ${String(assignment.checkInDate).slice(0, 10)}::date`,
+              // An unreadable check-in date shows none of the room's tickets.
+              ...withinDays(
+                maintenanceTable.reportedAt,
+                hotelDay(assignment.checkInDate) ?? "9999-12-31",
+                null,
+              ),
             )!
           : eq(maintenanceTable.roomId, assignment.roomId);
         userFilters.push(roomFilter);
@@ -350,8 +357,8 @@ router.post("/rate-maintenance", async (req, res): Promise<void> => {
       !!assignment &&
       (!assignment.checkInDate ||
         !reportedAt ||
-        reportedAt.toISOString().slice(0, 10) >=
-          String(assignment.checkInDate).slice(0, 10));
+        (hotelDay(reportedAt) ?? "") >=
+          (hotelDay(assignment.checkInDate) ?? "9999-12-31"));
 
     const isAuthorized =
       reportedBySelf ||

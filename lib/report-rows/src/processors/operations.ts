@@ -21,9 +21,9 @@ import {
   noStayLabel,
   reservationOverdue,
   reservationOverdueLabel,
-  todayISO,
   type ReservationOverdue,
 } from "./stale-stays";
+import { todayISO } from "@workspace/dates";
 
 /** A reservation status with its overdue flag appended, when it has one. */
 function withOverdue(
@@ -228,7 +228,7 @@ export function processDeparturesManifest(ctx: ReportProcessorContext): any[] {
     filteredFloorIds,
     applySearchAndDate,
   } = ctx;
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = todayISO();
   const stayRows = assignments
     .filter((a: any) => {
       const emp = empMap[a.profileId] || {};
@@ -437,7 +437,7 @@ export function processHousekeepingSheet(ctx: ReportProcessorContext): any[] {
     filteredFloorIds,
     applySearchAndDate,
   } = ctx;
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = todayISO();
   const rowsList = rooms
     .filter((room: any) => {
       if (filterBuilding !== "all" && !filteredBuildingIds.has(room.buildingId))

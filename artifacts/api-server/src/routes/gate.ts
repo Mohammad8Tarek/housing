@@ -59,6 +59,8 @@ import {
   type GateDirection,
   type GateMethod,
 } from "../lib/gate-access.js";
+import { todayISO } from "@workspace/dates";
+import { withinDays } from "../lib/day-filter.js";
 
 const router: Router = Router();
 
@@ -877,9 +879,7 @@ router.get(
         );
       }
       if (date) {
-        conditions.push(
-          sql`DATE(${gateLogsTable.scannedAt} AT TIME ZONE 'UTC') = ${date}::date`,
-        );
+        conditions.push(...withinDays(gateLogsTable.scannedAt, date, date));
       }
 
       const whereClause =
@@ -953,12 +953,9 @@ router.get(
         req,
         gateLogsTable.propertyId,
       );
-      const date =
-        (req.query.date as string) || new Date().toISOString().slice(0, 10);
+      const date = (req.query.date as string) || todayISO();
 
-      const baseConditions = [
-        sql`DATE(${gateLogsTable.scannedAt} AT TIME ZONE 'UTC') = ${date}::date`,
-      ];
+      const baseConditions = withinDays(gateLogsTable.scannedAt, date, date);
       if (propertyScope) baseConditions.push(propertyScope);
 
       const whereBase = and(...baseConditions);

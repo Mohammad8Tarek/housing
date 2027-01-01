@@ -22,6 +22,7 @@ import {
   type Gender,
   type HrEmployee,
 } from "./employees.js";
+import { todayISO } from "@workspace/dates";
 
 export interface ApplyChoice {
   /** Only these employee numbers; every employee when left out. */
@@ -107,7 +108,7 @@ export async function applyHrEmployees(
           department: e.department,
           jobTitle: e.jobTitle,
           level: e.level,
-          hireDate: e.hireDate || new Date().toISOString().slice(0, 10),
+          hireDate: e.hireDate || todayISO(),
           gender,
           companyName: e.location,
           employmentType: "INTERNAL",

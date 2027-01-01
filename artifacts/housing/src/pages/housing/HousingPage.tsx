@@ -12,7 +12,7 @@ import {
   BedDouble,
 } from "lucide-react";
 import { loadXlsx } from "@/lib/lazy-xlsx";
-import { getExportFileName } from "@/lib/date-utils";
+import { getExportFileName, hotelDay } from "@/lib/date-utils";
 import { roomReadiness } from "@workspace/report-rows";
 import { toast } from "sonner";
 import { useState } from "react";
@@ -367,7 +367,7 @@ export function HousingPage() {
                   asgn?.department ||
                   "",
                 "تاريخ التسكين": asgn?.checkInDate
-                  ? String(asgn.checkInDate).split("T")[0]
+                  ? hotelDay(asgn.checkInDate)
                   : "",
                 "تاريخ الخروج المتوقع": asgn?.expectedCheckOutDate
                   ? String(asgn.expectedCheckOutDate).split("T")[0]
@@ -389,7 +389,7 @@ export function HousingPage() {
                 "Job Title": emp?.jobTitle || asgn?.jobTitle || "",
                 Department: emp?.department || asgn?.department || "",
                 "Check-In Date": asgn?.checkInDate
-                  ? String(asgn.checkInDate).split("T")[0]
+                  ? hotelDay(asgn.checkInDate)
                   : "",
                 "Expected Check-Out": asgn?.expectedCheckOutDate
                   ? String(asgn.expectedCheckOutDate).split("T")[0]

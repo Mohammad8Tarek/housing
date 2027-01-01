@@ -13,16 +13,12 @@
 // profile code / national ID. Same rule as the server's
 // lib/stale-reservations.ts.
 import { comparableDate } from "./context";
+import { todayISO } from "@workspace/dates";
 
 const OPEN_STAY = new Set(["ACTIVE", "VACATION", "OCCUPIED_VACATION"]);
 
 export function isOpenStay(a: any): boolean {
   return OPEN_STAY.has(String(a?.status ?? "").toUpperCase());
-}
-
-/** YYYY-MM-DD for today (local). */
-export function todayISO(now: Date = new Date()): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 /** Whole days from `iso` to `today` (positive when `iso` is in the past). */

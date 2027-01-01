@@ -84,6 +84,7 @@ import {
   IMAGE_REFERENCE_ERROR,
   isSafeImageReference,
 } from "../lib/upload-validation.js";
+import { withinDays } from "../lib/day-filter.js";
 
 const router: Router = Router();
 const assignedProfile = aliasedTable(profilesTable, "assigned_profile");
@@ -393,27 +394,9 @@ function buildConditions(
   }
 
   // 6. التاريخ من / إلى
-  if (query.fromDate) {
-    try {
-      const fromD = new Date(query.fromDate);
-      if (!isNaN(fromD.getTime())) {
-        conditions.push(
-          sql`${maintenanceTable.reportedAt} >= ${fromD.toISOString()}::timestamptz`,
-        );
-      }
-    } catch {}
-  }
-  if (query.toDate) {
-    try {
-      const toD = new Date(query.toDate);
-      if (!isNaN(toD.getTime())) {
-        toD.setHours(23, 59, 59, 999);
-        conditions.push(
-          sql`${maintenanceTable.reportedAt} <= ${toD.toISOString()}::timestamptz`,
-        );
-      }
-    } catch {}
-  }
+  conditions.push(
+    ...withinDays(maintenanceTable.reportedAt, query.fromDate, query.toDate),
+  );
 
   // 7. البحث النصي
   if (query.search && String(query.search).trim()) {

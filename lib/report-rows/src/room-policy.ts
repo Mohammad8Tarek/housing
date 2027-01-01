@@ -1,3 +1,4 @@
+import { todayISO } from "@workspace/dates";
 /**
  * Shared by the admin screens and the API (server-side policy enforcement).
  * Room Recommendation Engine based on Employee Level, Gender, and Department
@@ -1068,7 +1069,7 @@ export function checkPolicyCompliance({
 
   // 6. Contract Expiry Policy Check
   if (profile.contractEndDate) {
-    const today = new Date().toISOString().split("T")[0];
+    const today = todayISO();
     if (profile.contractEndDate < today) {
       violations.push({
         code: "CONTRACT_EXPIRED",

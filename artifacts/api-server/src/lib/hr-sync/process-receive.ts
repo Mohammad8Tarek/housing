@@ -22,6 +22,7 @@ import {
 import { extractProfileFields } from "./profile-fields.js";
 import { syncEmployeeAccommodationLifecycle } from "./lifecycle.js";
 import { autoRegisterLookups } from "./lookups.js";
+import { todayISO } from "@workspace/dates";
 
 /**
  * Run an optional step in its own savepoint: if it fails it is rolled back
@@ -548,7 +549,7 @@ export async function processReceive(
               status: emp.status || "UNASSIGNED",
               gender: (emp as any).gender || "M",
               level: emp.level || "",
-              hireDate: emp.hireDate || new Date().toISOString().split("T")[0],
+              hireDate: emp.hireDate || todayISO(),
               dateOfBirth: emp.dateOfBirth || "",
               email: emp.email || "",
               emergencyContact: emp.emergencyContact || "",

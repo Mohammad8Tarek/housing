@@ -4,6 +4,7 @@
 // OccupancyForecastTab; days are calendar days in `timeZone` (the browser's
 // own zone when omitted), so each row's movements match its label.
 import { calendarDay } from "./calendar";
+import { comparableDate } from "./processors/context";
 
 export interface ForecastInput {
   ar: boolean;
@@ -59,7 +60,7 @@ export function computeOccupancyForecast({
       if (r.status?.toUpperCase() === "CANCELLED") return false;
       if (r.roomId && !activeRoomIds.has(r.roomId)) return false;
       if (!r.checkInDate) return false;
-      const inDate = String(r.checkInDate).slice(0, 10);
+      const inDate = comparableDate(r.checkInDate);
       return inDate === dIso;
     }).length;
 
@@ -68,7 +69,7 @@ export function computeOccupancyForecast({
       if (!activeRoomIds.has(a.roomId)) return false;
       if (a.status !== "ACTIVE" && a.status !== "VACATION") return false;
       if (!a.checkOutDate) return false;
-      const outDate = String(a.checkOutDate).slice(0, 10);
+      const outDate = comparableDate(a.checkOutDate);
       return outDate === dIso;
     }).length;
 

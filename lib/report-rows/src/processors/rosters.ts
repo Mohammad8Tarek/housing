@@ -19,22 +19,11 @@ import {
   linkReservationsToStays,
   noStayLabel,
 } from "./stale-stays";
-
-/** YYYY-MM-DD for today (local). */
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+import { addDaysISO, calendarDaysBetween, todayISO } from "@workspace/dates";
 
 /** Whole days between an ISO-ish date and today (positive = in the past). */
 function daysSince(iso: any): number | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  d.setHours(0, 0, 0, 0);
-  return Math.round((today.getTime() - d.getTime()) / 86_400_000);
+  return calendarDaysBetween(iso, todayISO());
 }
 
 const companyLabel = (emp: any, ar: boolean): string =>
@@ -179,7 +168,7 @@ export function processOverstay(ctx: ReportProcessorContext): any[] {
     .filter(({ a }) => {
       const exp = a.expectedCheckOutDate;
       if (!exp) return false;
-      const iso = String(exp).slice(0, 10);
+      const iso = comparableDate(exp);
       return iso < today; // expected check-out already passed
     })
     .map(({ a, emp, room, bldName }) => {
@@ -266,16 +255,14 @@ export function processCheckoutLog(ctx: ReportProcessorContext): any[] {
   // last 30 days so the report stays a useful, bounded "recent departures".
   let fromBound = dateFrom;
   if (!dateFrom && !dateTo) {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    fromBound = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    fromBound = addDaysISO(todayISO(), -30);
   }
   const list = assignments
     .filter((a: any) => {
       const st = String(a.status || "").toUpperCase();
       if (st !== "CHECKED_OUT" && st !== "ENDED") return false;
       if (!a.checkOutDate) return false;
-      const iso = String(a.checkOutDate).slice(0, 10);
+      const iso = comparableDate(a.checkOutDate);
       if (fromBound && iso < fromBound) return false;
       if (dateTo && iso > dateTo) return false;
       return true;

@@ -7,6 +7,7 @@ import {
 } from "../profile-display-utils";
 import type { ReportProcessorContext } from "./context";
 import { comparableDate } from "./context";
+import { todayISO } from "@workspace/dates";
 
 // POLICY EXCEPTIONS & LEVEL AUDIT REPORT (تقرير استثناءات ومخالفات السياسة والدرجات الوظيفية)
 export function processPolicyExceptions(ctx: ReportProcessorContext): any[] {
@@ -57,7 +58,7 @@ export function processPolicyExceptions(ctx: ReportProcessorContext): any[] {
     }
   }
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = todayISO();
 
   // 1. Audit active and historical occupants for violations & resolutions
   for (const a of assignments) {

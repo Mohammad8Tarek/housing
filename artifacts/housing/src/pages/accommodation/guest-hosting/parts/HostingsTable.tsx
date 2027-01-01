@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime } from "@/lib/date-utils";
+import { formatDateTime, todayISO } from "@/lib/date-utils";
 import { LogIn, Pencil, Key, ArrowRightLeft, CalendarPlus } from "lucide-react";
 import {
   DropdownMenu,
@@ -330,9 +330,7 @@ export function renderHostingsTable(s: GuestHostingState) {
                                       checkinMutation.mutate({
                                         id: h.id,
                                         data: {
-                                          actualCheckIn: new Date()
-                                            .toISOString()
-                                            .split("T")[0],
+                                          actualCheckIn: todayISO(),
                                         } as any,
                                       })
                                     }

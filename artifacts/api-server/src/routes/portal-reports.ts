@@ -17,6 +17,13 @@ import { withTableFallback } from "../lib/with-table-fallback.js";
 import { getTenantId, su } from "../lib/request-utils.js";
 import { validate } from "../middlewares/validate.js";
 import { CommonListQuery } from "../validation/schemas.js";
+import { hotelDay, hotelDayRange, todayISO } from "@workspace/dates";
+
+/** A report's period runs over whole days at the hotels, both ends included. */
+const periodStart = (day: string): Date =>
+  hotelDayRange(hotelDay(day) ?? day).start;
+const periodEnd = (day: string): Date =>
+  hotelDayRange(hotelDay(day) ?? day).end;
 
 const router: Router = Router();
 
@@ -95,7 +102,7 @@ router.get("/", requireAuth, async (req, res, next): Promise<any> => {
               stats: {
                 total: activities.length,
                 upcoming: activities.filter(
-                  (a) => new Date(a.startDate) > new Date(),
+                  (a) => String(a.startDate) > todayISO(),
                 ).length,
                 registered: totalRegistered,
                 attended: totalAttended,
@@ -145,9 +152,9 @@ router.post("/generate", requireAuth, async (req, res, next): Promise<any> => {
       async () =>
         withTenant(propertyId, async (tenantDb) => {
           const fromDate = dateRange?.from
-            ? new Date(dateRange.from)
+            ? periodStart(dateRange.from)
             : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-          const toDate = dateRange?.to ? new Date(dateRange.to) : new Date();
+          const toDate = dateRange?.to ? periodEnd(dateRange.to) : new Date();
           const departmentFilter = filters?.department as string | undefined;
 
           if (type === "evaluations") {
@@ -244,10 +251,10 @@ router.get(
           .json({ success: false, message: "propertyId required" });
 
       const fromDate = req.query.from
-        ? new Date(req.query.from as string)
+        ? periodStart(req.query.from as string)
         : new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
       const toDate = req.query.to
-        ? new Date(req.query.to as string)
+        ? periodEnd(req.query.to as string)
         : new Date();
       const department = req.query.department as string | undefined;
 
@@ -295,10 +302,10 @@ router.get(
           .json({ success: false, message: "propertyId required" });
 
       const fromDate = req.query.from
-        ? new Date(req.query.from as string)
+        ? periodStart(req.query.from as string)
         : new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
       const toDate = req.query.to
-        ? new Date(req.query.to as string)
+        ? periodEnd(req.query.to as string)
         : new Date();
       const department = req.query.department as string | undefined;
 
@@ -343,10 +350,10 @@ router.get(
           .json({ success: false, message: "propertyId required" });
 
       const fromDate = req.query.from
-        ? new Date(req.query.from as string)
+        ? periodStart(req.query.from as string)
         : new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
       const toDate = req.query.to
-        ? new Date(req.query.to as string)
+        ? periodEnd(req.query.to as string)
         : new Date();
       const department = req.query.department as string | undefined;
 
@@ -397,10 +404,10 @@ router.get(
           .json({ success: false, message: "propertyId required" });
 
       const fromDate = req.query.from
-        ? new Date(req.query.from as string)
+        ? periodStart(req.query.from as string)
         : new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
       const toDate = req.query.to
-        ? new Date(req.query.to as string)
+        ? periodEnd(req.query.to as string)
         : new Date();
       const department = req.query.department as string | undefined;
       const modules = (
@@ -748,8 +755,7 @@ async function buildEvaluationsReport(
   // Trend (responses per month)
   const trendMap: Record<string, number> = {};
   allResponses.forEach((r: any) => {
-    const d = new Date(r.createdAt);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const key = (hotelDay(r.createdAt) ?? "").slice(0, 7);
     trendMap[key] = (trendMap[key] || 0) + 1;
   });
   const trend = Object.entries(trendMap)
@@ -1175,14 +1181,12 @@ async function buildEngagementReport(
   // Monthly trend
   const evalTrend: Record<string, number> = {};
   allResponses.forEach((r: any) => {
-    const d = new Date(r.createdAt);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const key = (hotelDay(r.createdAt) ?? "").slice(0, 7);
     evalTrend[key] = (evalTrend[key] || 0) + 1;
   });
   const actTrend: Record<string, number> = {};
   registrations.forEach((r: any) => {
-    const d = new Date(r.createdAt);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const key = (hotelDay(r.createdAt) ?? "").slice(0, 7);
     actTrend[key] = (actTrend[key] || 0) + 1;
   });
   const allMonths = [

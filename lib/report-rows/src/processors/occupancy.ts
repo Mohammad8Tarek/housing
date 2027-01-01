@@ -9,7 +9,7 @@ import {
 import { formatNationality } from "../countries";
 import { translateRoomType } from "../value-translators";
 import type { ReportProcessorContext } from "./context";
-import { matchesRoomType, matchesGender } from "./context";
+import { comparableDate, matchesGender, matchesRoomType } from "./context";
 import { stayReasons } from "../stay-movement";
 
 // OPERA PMS: 7/14/30-DAY OCCUPANCY & AVAILABILITY FORECAST (توقعات الإشغال المستقبلية)
@@ -58,14 +58,14 @@ export function processOccupancyForecast(ctx: ReportProcessorContext): any[] {
       if (r.status?.toUpperCase() === "CANCELLED") return false;
       if (r.roomId && !fRoomIds.has(r.roomId)) return false;
       if (!r.checkInDate) return false;
-      return r.checkInDate.slice(0, 10) === dIso;
+      return comparableDate(r.checkInDate) === dIso;
     }).length;
 
     const dayDepartures = assignments.filter((a: any) => {
       if (!fRoomIds.has(a.roomId)) return false;
       if (a.status !== "ACTIVE" && a.status !== "VACATION") return false;
       if (!a.checkOutDate) return false;
-      return a.checkOutDate.slice(0, 10) === dIso;
+      return comparableDate(a.checkOutDate) === dIso;
     }).length;
 
     const netShift = dayArrivals - dayDepartures;

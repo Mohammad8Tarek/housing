@@ -1,3 +1,4 @@
+import { hotelDay } from "@workspace/dates";
 /**
  * Calendar-day helpers for stays, reservations and vacations. Dates in this
  * app are stored as text: "YYYY-MM-DD" or a full ISO timestamp. Only the day
@@ -10,10 +11,11 @@ export function toDay(value: unknown): string | null {
   const s = String(value).trim();
   if (!s) return null;
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  // A full timestamp belongs to the day it falls on at the hotels.
+  if (m) return (s.length > 10 && hotelDay(s)) || `${m[1]}-${m[2]}-${m[3]}`;
   const t = Date.parse(s);
   if (Number.isNaN(t)) return null;
-  return new Date(t).toISOString().slice(0, 10);
+  return hotelDay(new Date(t));
 }
 
 /** The day after a "YYYY-MM-DD" day. */
@@ -21,6 +23,13 @@ export function nextDay(day: string): string {
   const d = new Date(`${day}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
+}
+
+/** Whether `a` falls on an earlier day than `b`; false when either is unreadable. */
+export function isBeforeDay(a: unknown, b: unknown): boolean {
+  const x = toDay(a);
+  const y = toDay(b);
+  return !!x && !!y && x < y;
 }
 
 /**

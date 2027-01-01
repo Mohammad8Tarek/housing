@@ -9,6 +9,8 @@
 
 import { fieldsOf, parseDate, wallClock } from "./calendar";
 import { roomReadiness } from "./room-readiness";
+import { addDaysISO, todayISO } from "@workspace/dates";
+import { comparableDate } from "./processors/context";
 
 export interface AnalyticsInput {
   ar: boolean;
@@ -193,31 +195,18 @@ export function computeReportAnalytics({
     ).length;
 
     // Contract expiration within 30 days
-    const now = new Date();
-    const f = fieldsOf(now, timeZone);
-    const thirtyDaysAhead = wallClock(
-      timeZone,
-      f.y,
-      f.m,
-      f.d + 30,
-      f.h,
-      f.mi,
-      f.s,
-      f.ms,
-    );
-    const todayStr = now.toISOString().split("T")[0];
+    const todayStr = todayISO();
+    const thirtyDaysAhead = addDaysISO(todayStr, 30);
 
     const expiringContracts = safeProfiles.filter((p: any) => {
       if (p.employmentType === "THIRD_PARTY" || !p.contractEndDate)
         return false;
-      const d = parseDate(p.contractEndDate, timeZone);
-      return d <= thirtyDaysAhead;
+      return comparableDate(p.contractEndDate) <= thirtyDaysAhead;
     }).length;
 
     // Movement: Due In (Today arrivals) & Due Out (Today departures)
     const todayArrivals = safeReservations.filter((res: any) => {
-      const isToday =
-        res.checkInDate && String(res.checkInDate).startsWith(todayStr);
+      const isToday = comparableDate(res.checkInDate) === todayStr;
       return isToday && res.status !== "CANCELLED";
     }).length;
 

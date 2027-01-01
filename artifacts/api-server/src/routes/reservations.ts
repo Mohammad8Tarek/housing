@@ -67,6 +67,7 @@ import {
   sendFieldIssue,
   type FieldKind,
 } from "../validation/field-rules.js";
+import { todayISO } from "@workspace/dates";
 
 const RESERVATION_FIELD_RULES: Record<string, FieldKind> = {
   guestPhone: "phone",
@@ -1188,8 +1189,7 @@ router.post(
               jobTitle: current.jobTitle || "",
               nationality: (current as any).nationality || "",
               gender: (current as any).gender || "M",
-              hireDate:
-                current.checkInDate || new Date().toISOString().split("T")[0],
+              hireDate: current.checkInDate || todayISO(),
               status: "ACTIVE",
               employmentType: isTP
                 ? "THIRD_PARTY"

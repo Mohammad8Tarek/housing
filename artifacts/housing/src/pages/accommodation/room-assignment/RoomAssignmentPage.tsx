@@ -60,6 +60,7 @@ import {
   MIN_EXCEPTION_REASON,
   useExceptionApprover,
 } from "@/components/PolicyExceptionApprovalModal";
+import { todayISO } from "@/lib/date-utils";
 
 export default function RoomAssignment() {
   const { activePropertyId } = useProperty();
@@ -175,9 +176,7 @@ export default function RoomAssignment() {
       return "";
     }
   });
-  const [checkInDate, setCheckInDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [checkInDate, setCheckInDate] = useState(todayISO());
   const [expectedCheckOut, setExpectedCheckOut] = useState("");
   const [notes, setNotes] = useState("");
   const [isEntireRoom, setIsEntireRoom] = useState(false);

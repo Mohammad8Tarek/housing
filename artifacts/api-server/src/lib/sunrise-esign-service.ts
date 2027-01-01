@@ -5,6 +5,7 @@ import {
   enrichProfileBilingual,
   splitCompoundName,
 } from "./bilingual-translator.js";
+import { todayISO } from "@workspace/dates";
 
 export interface SunriseEsignConfig {
   id?: string;
@@ -365,9 +366,7 @@ export function normalizeEsignRecord(
     const s = String(val).trim();
     return s.split(/[T ]/)[0] || "";
   };
-  const hireDate = raw.HiringDate
-    ? cleanIsoDate(raw.HiringDate)
-    : new Date().toISOString().split("T")[0];
+  const hireDate = raw.HiringDate ? cleanIsoDate(raw.HiringDate) : todayISO();
   const dateOfBirth = raw.BirthDate ? cleanIsoDate(raw.BirthDate) : "";
   const contractEndDate = raw.ContractExpireDate
     ? cleanIsoDate(raw.ContractExpireDate)

@@ -16,6 +16,7 @@
  */
 import type { Response } from "express";
 import { toDay } from "../lib/date-range.js";
+import { hotelDay } from "@workspace/dates";
 
 export interface FieldIssue {
   field: string;
@@ -264,6 +265,9 @@ function realDay(y: number, m: number, d: number): string | null {
  */
 export function parseDay(value: unknown): string | "invalid" | null {
   const s = normalizeDigits(String(value ?? "")).trim();
+  // A full timestamp belongs to the day it falls on at the hotels.
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s))
+    return hotelDay(s) ?? "invalid";
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T ])/.exec(s);
   if (m) return realDay(+m[1], +m[2], +m[3]) ?? "invalid";
   m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s);

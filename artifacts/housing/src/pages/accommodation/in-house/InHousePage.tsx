@@ -22,7 +22,7 @@ import { GatePassModal } from "../GatePassModal";
 import { BroadcastWhatsAppDialog } from "@/components/BroadcastWhatsAppDialog";
 import { useColumnVisibility } from "@/components/ui/column-chooser";
 import { ProfileProfilePopup } from "@/components/ui/profile-profile-popup";
-import { formatDate } from "@/lib/date-utils";
+import { addDaysISO, extendFrom, formatDate, todayISO } from "@/lib/date-utils";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   usePrintLanguage,
@@ -142,9 +142,7 @@ export default function InHouse() {
     open: false,
     emp: null,
   });
-  const [vacationStartDate, setVacationStartDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [vacationStartDate, setVacationStartDate] = useState(todayISO());
   const [vacationEndDate, setVacationEndDate] = useState("");
   const [vacationNotes, setVacationNotes] = useState("");
   const [vacationSubmitting, setVacationSubmitting] = useState(false);
@@ -161,9 +159,7 @@ export default function InHouse() {
     open: false,
     id: null,
   });
-  const [checkoutDate, setCheckoutDate] = useState(
-    new Date().toISOString().split("T")[0],
-  );
+  const [checkoutDate, setCheckoutDate] = useState(todayISO());
   const [checkoutReason, setCheckoutReason] = useState("");
   const [checkoutNotes, setCheckoutNotes] = useState("");
   const [transferRoomId, setTransferRoomId] = useState("");
@@ -546,17 +542,7 @@ export default function InHouse() {
   };
 
   const openExtendDialog = (assignment: any, emp: any, room: any) => {
-    let baseDate = new Date();
-    if (assignment?.expectedCheckOutDate) {
-      const exp = new Date(assignment.expectedCheckOutDate);
-      if (!isNaN(exp.getTime()) && exp > baseDate) {
-        baseDate = exp;
-      }
-    }
-    const nextDate = new Date(baseDate);
-    nextDate.setDate(nextDate.getDate() + 7);
-
-    setExtendNewDate(nextDate.toISOString().split("T")[0]);
+    setExtendNewDate(extendFrom(assignment?.expectedCheckOutDate, 7));
     setExtendNotes(assignment?.notes || "");
     setExtendDialog({
       open: true,
@@ -567,16 +553,9 @@ export default function InHouse() {
   };
 
   const applyExtendPreset = (days: number) => {
-    let baseDate = new Date();
-    if (extendDialog.assignment?.expectedCheckOutDate) {
-      const exp = new Date(extendDialog.assignment.expectedCheckOutDate);
-      if (!isNaN(exp.getTime()) && exp > baseDate) {
-        baseDate = exp;
-      }
-    }
-    const nextDate = new Date(baseDate);
-    nextDate.setDate(nextDate.getDate() + days);
-    setExtendNewDate(nextDate.toISOString().split("T")[0]);
+    setExtendNewDate(
+      extendFrom(extendDialog.assignment?.expectedCheckOutDate, days),
+    );
   };
 
   const handleConfirmExtend = async () => {
@@ -627,9 +606,7 @@ export default function InHouse() {
   };
 
   const applyBulkExtendPreset = (days: number) => {
-    const baseDate = new Date();
-    baseDate.setDate(baseDate.getDate() + days);
-    setBulkExtendDate(baseDate.toISOString().split("T")[0]);
+    setBulkExtendDate(addDaysISO(todayISO(), days));
   };
 
   const handleBulkExtend = async () => {
@@ -1028,17 +1005,15 @@ export default function InHouse() {
     },
     onReturnFromVacation: handleReturnFromVacation,
     onSetVacation: (emp, room) => {
-      const today = new Date().toISOString().split("T")[0];
+      const today = todayISO();
       setVacationStartDate(today);
-      const future = new Date();
-      future.setDate(future.getDate() + 14);
-      setVacationEndDate(future.toISOString().split("T")[0]);
+      setVacationEndDate(addDaysISO(today, 14));
       setVacationNotes("");
       setVacationDialog({ open: true, emp, room });
     },
     onWhatsApp: handleOpenWhatsAppDialog,
     onCheckout: (a, emp) => {
-      setCheckoutDate(new Date().toISOString().split("T")[0]);
+      setCheckoutDate(todayISO());
       setCheckoutNotes("");
       setCheckoutReason("");
       setCheckoutDialog({
@@ -1106,9 +1081,7 @@ export default function InHouse() {
           setBroadcastOpen(true);
         }}
         onBulkExtend={() => {
-          const defaultDate = new Date();
-          defaultDate.setDate(defaultDate.getDate() + 14);
-          setBulkExtendDate(defaultDate.toISOString().split("T")[0]);
+          setBulkExtendDate(addDaysISO(todayISO(), 14));
           setBulkExtendNotes("");
           setBulkExtendOpen(true);
         }}

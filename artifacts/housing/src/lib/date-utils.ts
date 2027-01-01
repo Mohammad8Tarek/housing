@@ -1,7 +1,10 @@
 import {
+  addDaysISO,
   calendarDaysBetween,
   formatDMY,
   formatDMYTime,
+  hotelDay,
+  todayISO,
   type DateInput,
 } from "@workspace/dates";
 
@@ -11,6 +14,8 @@ export {
   ISO_DATE_FORMAT,
   toISODate,
   todayISO,
+  hotelDay,
+  addDaysISO,
   parseDMY,
   isoToDate,
   calendarDaysBetween,
@@ -38,6 +43,16 @@ export function stayDays(
 ): number | null {
   const days = calendarDaysBetween(checkIn, checkOut);
   return days === null ? null : Math.max(0, days);
+}
+
+/**
+ * New check-out day when a stay is extended by `days`: counted from its
+ * expected check-out, or from today once that has passed or is not set.
+ */
+export function extendFrom(expectedCheckOut: DateInput, days: number): string {
+  const expected = hotelDay(expectedCheckOut);
+  const today = todayISO();
+  return addDaysISO(expected && expected > today ? expected : today, days);
 }
 
 /**

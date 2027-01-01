@@ -31,6 +31,7 @@ import {
 } from "../lib/whatsapp-engine.js";
 import { sendingPausedUntil } from "../lib/whatsapp/send.js";
 import { logger } from "../lib/logger.js";
+import { todayISO } from "@workspace/dates";
 
 const router = Router();
 
@@ -549,7 +550,7 @@ router.post(
           floor_name: isEn ? "Second Floor" : "الدور الثاني",
           room_number: "204",
           bed_label: "Bed A",
-          checkin_date: new Date().toISOString().split("T")[0],
+          checkin_date: todayISO(),
           portal_url:
             process.env.PORTAL_URL ||
             "https://resident.sunrise-resorts.com/portal/",

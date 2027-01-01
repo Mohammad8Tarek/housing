@@ -14,7 +14,7 @@ import {
   translateMaintenanceCategory,
 } from "../value-translators";
 import type { ReportProcessorContext } from "./context";
-import { matchesRoomType, matchesGender } from "./context";
+import { comparableDate, matchesGender, matchesRoomType } from "./context";
 
 const OUT_OF_SERVICE = new Set(["out_of_service", "out_of_order"]);
 
@@ -139,7 +139,7 @@ export function processProblemRooms(ctx: ReportProcessorContext): any[] {
       !filteredFloorIds.has(Number(room.floorId))
     )
       continue;
-    const iso = m.reportedAt ? String(m.reportedAt).slice(0, 10) : "";
+    const iso = comparableDate(m.reportedAt);
     if (dateFrom && (!iso || iso < dateFrom)) continue;
     if (dateTo && (!iso || iso > dateTo)) continue;
 

@@ -5,6 +5,7 @@
 import { comparableDate } from "./context";
 import type { ReportProcessorContext } from "./context";
 import { matchesRoomType, matchesGender } from "./context";
+import { todayISO } from "@workspace/dates";
 
 const OUT_OF_SERVICE = new Set([
   "maintenance",
@@ -308,12 +309,7 @@ export function processStayDuration(ctx: ReportProcessorContext): any[] {
     applySearchAndDate,
   } = ctx;
 
-  const today = new Date();
-  const todayMs = Date.UTC(
-    today.getUTCFullYear(),
-    today.getUTCMonth(),
-    today.getUTCDate(),
-  );
+  const todayMs = Date.parse(todayISO());
 
   const counts = [0, 0, 0, 0, 0];
   const dayTotals = [0, 0, 0, 0, 0];

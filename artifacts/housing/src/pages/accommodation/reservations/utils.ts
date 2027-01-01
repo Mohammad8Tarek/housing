@@ -1,4 +1,5 @@
 import type { NewFormState } from "./types";
+import { todayISO } from "@/lib/date-utils";
 
 export const RES_COLS = [
   {
@@ -116,7 +117,7 @@ export const makeEmptyNewForm = (): NewFormState => ({
   phone: "",
   dateOfBirth: "",
   address: "",
-  hireDate: new Date().toISOString().split("T")[0],
+  hireDate: todayISO(),
   contractEndDate: "",
   department: "",
   jobTitle: "",

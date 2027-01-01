@@ -9,6 +9,7 @@ import {
   ActivityCancelBody,
 } from "../../validation/schemas.js";
 import { logger } from "../../lib/logger.js";
+import { todayISO } from "@workspace/dates";
 
 const router: Router = Router();
 
@@ -47,7 +48,7 @@ router.get("/my-activities", async (req, res): Promise<void> => {
       );
 
     const now = new Date();
-    const todayStr = now.toISOString().split("T")[0];
+    const todayStr = todayISO(now);
 
     const activities = allActivities.filter((act) => {
       // Expiry logic: if expiresAt is set and in the past, only skip if start and end dates are also in past

@@ -90,7 +90,7 @@ import {
   type ReviewRow,
 } from "@/pages/settings/components/hr-link-shared";
 import { requestError } from "@/pages/accommodation/waiting-list/types";
-import { formatDate } from "@/lib/date-utils";
+import { formatDate, todayISO } from "@/lib/date-utils";
 
 /** An employee HR Link put in the form, and what is left for a person. */
 interface HrFilled {
@@ -425,7 +425,7 @@ export function ProfileDialog({
       const fresh: ProfileForm = {
         ...EMPTY_FORM,
         profileId: "",
-        hireDate: new Date().toISOString().split("T")[0],
+        hireDate: todayISO(),
       };
       setForm(fresh);
       setInitialSnap(formSnapshot(fresh, null));
@@ -1999,8 +1999,7 @@ export function ProfileDialog({
                       form.nationality.trim() || (ar ? "مصر" : "Egyptian"),
                     hireDate:
                       form.employmentType === "THIRD_PARTY"
-                        ? form.hireDate ||
-                          new Date().toISOString().split("T")[0]
+                        ? form.hireDate || todayISO()
                         : form.hireDate,
                     department:
                       form.employmentType === "THIRD_PARTY"
