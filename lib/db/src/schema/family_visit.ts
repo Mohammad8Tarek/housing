@@ -6,6 +6,8 @@ import {
   text,
   date,
   timestamp,
+  boolean,
+  jsonb,
   index,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -49,6 +51,10 @@ export const familyVisitRequestsTable = pgTable(
 
     guestHostingId: integer("guest_hosting_id"),
     guestHostingStatus: varchar("guest_hosting_status", { length: 30 }),
+
+    // Who changed this request's own signing route, when, and from what to
+    // what; oldest first.
+    routeChanges: jsonb("route_changes").notNull().default([]),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -97,6 +103,15 @@ export const familyVisitApprovalStepsTable = pgTable(
     signedAt: timestamp("signed_at", { withTimezone: true }),
     signatureImageUrlSnapshot: text("signature_image_url_snapshot"),
     comment: text("comment"),
+
+    // How long the step may wait, and whether it passes by itself after that.
+    timeLimitMinutes: integer("time_limit_minutes"),
+    autoBypass: boolean("auto_bypass").notNull().default(false),
+    // When the request reached this step. Null on steps from before time
+    // limits existed, so those never pass by themselves.
+    waitingSince: timestamp("waiting_since", { withTimezone: true }),
+    // Set instead of signed_at when the step passed with nobody signing.
+    bypassedAt: timestamp("bypassed_at", { withTimezone: true }),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

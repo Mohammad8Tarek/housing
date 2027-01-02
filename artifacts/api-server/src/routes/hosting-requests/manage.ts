@@ -202,7 +202,7 @@ router.put(
             `UPDATE public.hosting_request_approval_steps
                 SET status = 'pending', signed_by_user_id = NULL,
                     signed_at = NULL, signature_image_url_snapshot = NULL,
-                    comment = NULL
+                    comment = NULL, waiting_since = NOW()
               WHERE request_id = $1 AND status = 'returned'`,
             [requestId],
           );

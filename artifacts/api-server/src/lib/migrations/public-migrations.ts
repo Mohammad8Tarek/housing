@@ -1544,6 +1544,21 @@ We wish you a safe trip and a pleasant stay! ✨';`,
     `,
   },
   {
+    // Time limits on hosting signatures, and the route of a single request.
+    // Steps that exist already get no limit and no start time, so nothing
+    // waiting today can pass by itself.
+    name: "public.hosting_requests.signature_time_limits",
+    q: `
+      ALTER TABLE public.hosting_request_approval_steps
+        ADD COLUMN IF NOT EXISTS time_limit_minutes INTEGER,
+        ADD COLUMN IF NOT EXISTS auto_bypass BOOLEAN NOT NULL DEFAULT false,
+        ADD COLUMN IF NOT EXISTS waiting_since TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS bypassed_at TIMESTAMPTZ;
+      ALTER TABLE public.hosting_requests
+        ADD COLUMN IF NOT EXISTS route_changes JSONB NOT NULL DEFAULT '[]'::jsonb;
+    `,
+  },
+  {
     name: "public.settings.job_level_policies",
     q: `ALTER TABLE public.settings ADD COLUMN IF NOT EXISTS job_level_policies JSONB DEFAULT '[]'::jsonb;`,
   },

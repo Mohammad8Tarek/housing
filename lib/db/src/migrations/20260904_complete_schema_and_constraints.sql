@@ -319,6 +319,10 @@ BEGIN
     ALTER TABLE "hosting_request_approval_steps" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMPTZ DEFAULT now();
     ALTER TABLE "hosting_request_approval_steps" ADD COLUMN IF NOT EXISTS "label_en" TEXT;
     ALTER TABLE "hosting_request_approval_steps" ADD COLUMN IF NOT EXISTS "label_ar" TEXT;
+    ALTER TABLE "hosting_request_approval_steps" ADD COLUMN IF NOT EXISTS "time_limit_minutes" INTEGER;
+    ALTER TABLE "hosting_request_approval_steps" ADD COLUMN IF NOT EXISTS "auto_bypass" BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE "hosting_request_approval_steps" ADD COLUMN IF NOT EXISTS "waiting_since" TIMESTAMPTZ;
+    ALTER TABLE "hosting_request_approval_steps" ADD COLUMN IF NOT EXISTS "bypassed_at" TIMESTAMPTZ;
 
     -- --------------------------------------------------------
     -- Table: hosting_requests
@@ -380,6 +384,7 @@ BEGIN
     ALTER TABLE "hosting_requests" ADD COLUMN IF NOT EXISTS "guest_hosting_status" VARCHAR(30);
     ALTER TABLE "hosting_requests" ADD COLUMN IF NOT EXISTS "assigned_room_id" INTEGER;
     ALTER TABLE "hosting_requests" ADD COLUMN IF NOT EXISTS "attachment_data" TEXT;
+    ALTER TABLE "hosting_requests" ADD COLUMN IF NOT EXISTS "route_changes" JSONB NOT NULL DEFAULT '[]'::jsonb;
 
     -- --------------------------------------------------------
     -- Table: hostings

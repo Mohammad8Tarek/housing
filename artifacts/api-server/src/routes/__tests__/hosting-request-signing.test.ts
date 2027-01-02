@@ -715,4 +715,326 @@ describe.skipIf(!ADMIN_URL)("signing a hosting request", () => {
     });
     expect(late.body.code).toBe("ALREADY_IN_GUEST_HOSTING");
   });
+
+  // ── Time limits and automatic bypass ──────────────────────────────────────
+
+  const policyStep = (
+    stepOrder: number,
+    roleRequired: string,
+    timing: { timeLimitMinutes?: number; autoBypass?: boolean } = {},
+  ) => ({
+    stepOrder,
+    roleRequired,
+    labelAr: `${roleRequired} ع`,
+    labelEn: roleRequired,
+    ...timing,
+  });
+  /** Run `test` while Taal's settings hold this signing policy. */
+  const withPolicy = async (steps: unknown[], test: () => Promise<void>) => {
+    const set = (policy: unknown[]) =>
+      q(
+        "UPDATE taal_housing.settings SET hosting_request_signature_policy = $1",
+        [JSON.stringify(policy)],
+      );
+    await set(steps);
+    try {
+      await test();
+    } finally {
+      await set([]);
+    }
+  };
+  const view = async (number: string) =>
+    (await as("admin", "GET", `/hosting-requests/${number}`)).body.data;
+  /** As if the step the request waits on had been waiting this long. */
+  const waited = (number: string, minutes: number) =>
+    q(
+      `UPDATE public.hosting_request_approval_steps s
+          SET waiting_since = NOW() - make_interval(mins => $2)
+         FROM public.hosting_requests r
+        WHERE r.request_number = $1 AND s.request_id = r.id
+          AND s.step_order = r.current_step_order`,
+      [number, minutes],
+    );
+  const runBypass = async () =>
+    (
+      await import("../../lib/hosting-signature-bypass.js")
+    ).bypassOverdueSignatures();
+
+  it("passes a step by itself when its time runs out, and only then", async () => {
+    await withPolicy(
+      [
+        policyStep(1, "housing_manager", {
+          timeLimitMinutes: 120,
+          autoBypass: true,
+        }),
+        policyStep(2, "hr_manager", { timeLimitMinutes: 60 }),
+        policyStep(3, "accounts_manager", {
+          timeLimitMinutes: 30,
+          autoBypass: true,
+        }),
+      ],
+      async () => {
+        const { number, clock } = await create();
+        await waited(number, 119);
+        expect(await runBypass()).toBe(0);
+        expect((await view(number)).currentStepOrder).toBe(1);
+
+        await waited(number, 120);
+        notifyUsers.mockClear();
+        expect(await runBypass()).toBe(1);
+        // The next signer hears about it as after a signature.
+        expect(told("في انتظار توقيعك")).toEqual(["hr"]);
+        let request = await view(number);
+        expect(request.currentStepOrder).toBe(2);
+        // Nobody signed it, and it does not look as if anyone did.
+        expect(request.approvalSteps[0]).toMatchObject({
+          status: "bypassed",
+          signedByUserId: null,
+          signerName: null,
+          signedAt: null,
+          signatureImageUrlSnapshot: null,
+        });
+        expect(request.approvalSteps[0].bypassedAt).not.toBeNull();
+        // Too late to sign it now.
+        expect((await sign("housing", number)).status).toBe(403);
+
+        // A limit without the switch never passes anything.
+        await waited(number, 10_000);
+        expect(await runBypass()).toBe(0);
+        expect((await sign("hr", number)).status).toBe(200);
+
+        // The last step starts its own time now; then the guests can be housed.
+        expect(await runBypass()).toBe(0);
+        await waited(number, 31);
+        expect(await runBypass()).toBe(1);
+        request = await view(number);
+        expect(request.status).toBe("approved");
+        expect(told("تمت الموافقة على طلب الاستضافة")).toEqual(["clerk"]);
+        expect(await guestHosting(TAAL, clock)).toHaveLength(1);
+        expect(await runBypass()).toBe(0);
+      },
+    );
+  });
+
+  it("never passes a request that was waiting before the limit was set", async () => {
+    const { number } = await create();
+    await withPolicy(
+      [
+        policyStep(1, "housing_manager", {
+          timeLimitMinutes: 5,
+          autoBypass: true,
+        }),
+      ],
+      async () => {
+        await waited(number, 100_000);
+        expect(await runBypass()).toBe(0);
+      },
+    );
+    // Steps from before this existed have no start time at all.
+    await q(
+      `UPDATE public.hosting_request_approval_steps s
+          SET waiting_since = NULL, time_limit_minutes = 5, auto_bypass = true
+         FROM public.hosting_requests r
+        WHERE r.request_number = $1 AND s.request_id = r.id`,
+      [number],
+    );
+    expect(await runBypass()).toBe(0);
+    expect(await view(number)).toMatchObject({
+      status: "in_signing",
+      currentStepOrder: 1,
+    });
+  });
+
+  it("ignores a broken limit in the settings", async () => {
+    await withPolicy(
+      [
+        policyStep(1, "housing_manager", {
+          timeLimitMinutes: "soon" as any,
+          autoBypass: true,
+        }),
+      ],
+      async () => {
+        const { number } = await create();
+        expect((await view(number)).approvalSteps[0]).toMatchObject({
+          timeLimitMinutes: null,
+          autoBypass: false,
+        });
+      },
+    );
+  });
+
+  it("starts the time again when the request comes back to a step", async () => {
+    const auto = { timeLimitMinutes: 60, autoBypass: true };
+    await withPolicy(
+      [
+        policyStep(1, "housing_manager", auto),
+        policyStep(2, "hr_manager", auto),
+      ],
+      async () => {
+        const { number } = await create();
+        const giveBack = (who: string) =>
+          as(who, "POST", `/hosting-requests/${number}/reback`, {
+            reason: "check",
+          });
+        await waited(number, 61);
+        expect(await runBypass()).toBe(1);
+
+        // HR returns it to a step that passed by itself: it waits for a person
+        // again, for a full hour.
+        expect((await giveBack("hr")).status).toBe(200);
+        expect((await view(number)).approvalSteps[0]).toMatchObject({
+          status: "pending",
+          bypassedAt: null,
+        });
+        expect(await runBypass()).toBe(0);
+
+        // Returned to the clerk, it waits for them however long that takes.
+        expect((await giveBack("housing")).status).toBe(200);
+        await waited(number, 10_000);
+        expect(await runBypass()).toBe(0);
+        expect((await edit(number, 11, 14)).body.resubmitted).toBe(true);
+        expect(await runBypass()).toBe(0);
+        expect((await sign("housing", number)).status).toBe(200);
+      },
+    );
+  });
+
+  // ── The signing route of one request ──────────────────────────────────────
+
+  const routeStep = (roleRequired: string, over = {}) => ({
+    roleRequired,
+    labelAr: `${roleRequired} ع`,
+    labelEn: roleRequired,
+    ...over,
+  });
+  const reroute = (
+    who: string,
+    number: string,
+    currentStepOrder: number,
+    steps: unknown[],
+    reason?: string,
+  ) =>
+    as(who, "PUT", `/hosting-requests/${number}/route`, {
+      currentStepOrder,
+      steps,
+      reason,
+    });
+
+  it("changes who signs one request, and keeps what is signed", async () => {
+    const { number, clock } = await create();
+    const other = await create();
+    await sign("housing", number);
+
+    notifyUsers.mockClear();
+    const r = await reroute(
+      "admin",
+      number,
+      2,
+      [routeStep("accounts_manager"), routeStep("super_admin")],
+      "HR is away",
+    );
+    expect(r.status).toBe(200);
+    expect(told("طلب استضافة اتحوّل لتوقيعك")).toEqual(["accounts"]);
+    expect(
+      r.body.data.approvalSteps.map((s: any) => [
+        s.stepOrder,
+        s.roleRequired,
+        s.status,
+      ]),
+    ).toEqual([
+      [1, "housing_manager", "signed"],
+      [2, "accounts_manager", "pending"],
+      [3, "super_admin", "pending"],
+    ]);
+    // Who changed what, on the request itself.
+    const [change] = r.body.data.routeChanges;
+    expect(change).toMatchObject({ by: "admin", reason: "HR is away" });
+    expect(change.before.map((s: any) => s.roleRequired)).toEqual([
+      "hr_manager",
+      "accounts_manager",
+    ]);
+    expect(change.after.map((s: any) => s.roleRequired)).toEqual([
+      "accounts_manager",
+      "super_admin",
+    ]);
+
+    // Other requests and new ones keep the hotel's route.
+    for (const n of [other.number, (await create()).number])
+      expect(
+        (await view(n)).approvalSteps.map((s: any) => s.roleRequired),
+      ).toEqual(["housing_manager", "hr_manager", "accounts_manager"]);
+
+    expect((await sign("hr", number)).status).toBe(403);
+    expect((await sign("accounts", number)).status).toBe(200);
+    expect((await sign("admin", number)).body.data.status).toBe("approved");
+    expect(await guestHosting(TAAL, clock)).toHaveLength(1);
+    // Nothing left to change.
+    expect(
+      (await reroute("admin", number, 3, [routeStep("hr_manager")])).body.code,
+    ).toBe("NOT_IN_SIGNING");
+  });
+
+  it("refuses a route from a page that is out of date, or of another hotel", async () => {
+    const { number } = await create();
+    const steps = [routeStep("hr_manager")];
+    await sign("housing", number);
+    expect((await reroute("admin", number, 1, steps)).body.code).toBe(
+      "REQUEST_MOVED",
+    );
+    expect((await reroute("hr_waha", number, 2, steps)).status).toBe(404);
+    expect((await view(number)).routeChanges).toEqual([]);
+  });
+
+  it("counts a limit set on a request from that moment", async () => {
+    const { number } = await create();
+    await waited(number, 10_000);
+    const auto = { timeLimitMinutes: 60, autoBypass: true };
+    const steps = [routeStep("housing_manager", auto), routeStep("hr_manager")];
+    expect((await reroute("admin", number, 1, steps)).status).toBe(200);
+    expect(await runBypass()).toBe(0);
+
+    // Changing only a later step does not give the waiting one more time.
+    await waited(number, 59);
+    steps[1] = routeStep("accounts_manager");
+    await reroute("admin", number, 1, steps);
+    await q(
+      `UPDATE public.hosting_request_approval_steps
+          SET waiting_since = waiting_since - interval '2 minutes'
+        WHERE waiting_since IS NOT NULL AND auto_bypass`,
+    );
+    expect(await runBypass()).toBe(1);
+    // Saving the same route again is not a change.
+    await reroute("admin", number, 2, [steps[1]]);
+    expect((await view(number)).routeChanges).toHaveLength(2);
+  });
+
+  it("keeps a return note only while the post that wrote it is still to sign", async () => {
+    const returned = async () => {
+      const { number } = await create();
+      await sign("housing", number);
+      await as("hr", "POST", `/hosting-requests/${number}/reback`, {
+        reason: "check the room",
+      });
+      return number;
+    };
+    const kept = await returned();
+    await reroute("admin", kept, 1, [
+      routeStep("housing_manager"),
+      routeStep("accounts_manager"),
+      routeStep("hr_manager"),
+    ]);
+    expect(await view(kept)).toMatchObject({
+      rejectedAtStep: 3,
+      rejectionReason: "check the room",
+    });
+    const dropped = await returned();
+    await reroute("admin", dropped, 1, [
+      routeStep("housing_manager"),
+      routeStep("accounts_manager"),
+    ]);
+    expect(await view(dropped)).toMatchObject({
+      rejectedAtStep: null,
+      rejectionReason: null,
+    });
+  });
 });

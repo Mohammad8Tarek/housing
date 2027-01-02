@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { isQueryOfModule } from "@/lib/ws-query-keys";
+import { WORKFLOW_ROLES } from "@/pages/users/utils";
 
 /** Same rule as the server's approvalRoleKey: "HR Manager" -> "hr_manager". */
 export function approvalRoleKey(value: unknown): string {
@@ -80,4 +81,46 @@ export function visitNightsError(nights: number, ar: boolean): string | null {
   return ar
     ? "الزيارة لازم تكون ليلة واحدة على الأقل، فتاريخ النهاية لازم يكون بعد تاريخ البداية"
     : "The visit must be at least one night, so the end date must be after the start date";
+}
+
+export interface RouteStep {
+  roleRequired: string;
+  labelAr: string;
+  labelEn: string;
+  timeLimitMinutes: number | null;
+  autoBypass: boolean;
+}
+
+/**
+ * Who a request's own route can send it to: the posts on it already, with the
+ * hotel's names for them, then every approval post a user can be given, and
+ * the system admin.
+ */
+export function routeChoices(
+  steps: Array<{
+    roleRequired: string;
+    labelAr?: string | null;
+    labelEn?: string | null;
+  }>,
+): Array<Pick<RouteStep, "roleRequired" | "labelAr" | "labelEn">> {
+  const all = [
+    ...steps.map((s) => ({
+      roleRequired: s.roleRequired,
+      labelAr: s.labelAr || s.roleRequired,
+      labelEn: s.labelEn || s.roleRequired,
+    })),
+    ...WORKFLOW_ROLES.filter((r) => r.value !== "none").map((r) => ({
+      roleRequired: r.value,
+      labelAr: r.labelAr,
+      labelEn: r.label,
+    })),
+    {
+      roleRequired: "super_admin",
+      labelAr: "مسؤول النظام",
+      labelEn: "System Administrator",
+    },
+  ];
+  return all.filter(
+    (c, i) => all.findIndex((o) => o.roleRequired === c.roleRequired) === i,
+  );
 }

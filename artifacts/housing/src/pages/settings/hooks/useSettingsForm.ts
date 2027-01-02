@@ -141,11 +141,15 @@ export const settingsSchema = z.object({
   hostingRequestSignaturePolicy: z
     .array(
       z.object({
+        id: z.string().optional(),
+        description: z.string().optional(),
         stepOrder: z.coerce.number(),
         roleRequired: z.string(),
         labelAr: z.string(),
         labelEn: z.string(),
         isMandatory: z.boolean().default(true),
+        timeLimitMinutes: z.number().nullish(),
+        autoBypass: z.boolean().optional(),
       }),
     )
     .default([]),

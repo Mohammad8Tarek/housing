@@ -566,6 +566,41 @@ export const IdCompanionIdParams = numericParams("id", "companionId");
 export const RequestRefParams = z
   .object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) })
   .passthrough();
+/** How long a hosting signature may wait: 5 minutes to 60 days. */
+export const MIN_STEP_MINUTES = 5;
+export const MAX_STEP_MINUTES = 60 * 24 * 60;
+/** PUT /hosting-requests/:id/route: the steps still to come, in order. */
+export const SigningRouteBody = z.object({
+  /** The step the page showed as current, to notice a request that moved on. */
+  currentStepOrder: z.coerce.number().int().min(1),
+  steps: z
+    .array(
+      z.object({
+        // Compared with job titles and roles by their latin letters and
+        // digits, so a post without any could never be signed.
+        roleRequired: zText(50).regex(
+          /[A-Za-z0-9]/,
+          "منصب الموقّع مطلوب / Choose who signs each step",
+        ),
+        labelAr: zText(200),
+        labelEn: zText(200),
+        timeLimitMinutes: z
+          .number()
+          .int()
+          .min(MIN_STEP_MINUTES, "أقل مدة 5 دقايق / The shortest time is 5 min")
+          .max(
+            MAX_STEP_MINUTES,
+            "أقصى مدة 60 يوم / The longest time is 60 days",
+          )
+          .nullable()
+          .default(null),
+        autoBypass: z.boolean().default(false),
+      }),
+    )
+    .min(1, "لازم توقيع واحد على الأقل / At least one signature is required")
+    .max(20),
+  reason: zText(500).optional(),
+});
 /** BullMQ job ids. */
 export const JobIdParams = z
   .object({ id: z.string().regex(/^[\w:.-]{1,128}$/) })

@@ -10,6 +10,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { CheckCircle2, FileCheck } from "lucide-react";
+import { StepTimeLimitFields } from "@/components/shared/StepTimeLimitFields";
 import { PREDEFINED_ROLES } from "./PoliciesSection.constants";
 import type { PoliciesSectionState } from "./usePoliciesSectionState";
 
@@ -152,6 +153,15 @@ export function renderSignatureStepDialog(s: PoliciesSectionState) {
               className="text-xs"
             />
           </div>
+
+          <StepTimeLimitFields
+            key={String(editingStepIndex)}
+            value={stepForm}
+            onChange={(timing) =>
+              setStepForm((prev) => ({ ...prev, ...timing }))
+            }
+            ar={ar}
+          />
 
           {/* Description / Instructions */}
           <div className="space-y-1.5">

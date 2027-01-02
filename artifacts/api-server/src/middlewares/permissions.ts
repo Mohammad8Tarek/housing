@@ -65,6 +65,7 @@ export const PERMISSION_ACTIONS = [
   "use_account",
   "import",
   "manage_sources",
+  "change_route",
 ] as const;
 
 export type PermissionModule = (typeof PERMISSION_MODULES)[number];
@@ -106,7 +107,14 @@ export const MODULE_ACTIONS: Record<PermissionModule, PermissionAction[]> = {
     "export",
     "override_single_occupancy",
   ],
-  hosting_requests: ["view", "create", "edit", "delete", "approve"],
+  hosting_requests: [
+    "view",
+    "create",
+    "edit",
+    "delete",
+    "approve",
+    "change_route",
+  ],
   guest_hosting: [
     "view",
     "create",
@@ -218,6 +226,12 @@ function resolveInheritedRoles(roles: string[]): string[] {
   return [...resolved];
 }
 
+// Choosing who signs a request is not part of any job by default: besides the
+// admins, only people it is granted to can do it.
+const hostingRequestStaffPerms = allModulePerms("hosting_requests").filter(
+  (p) => p !== "hosting_requests.change_route",
+);
+
 export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
   super_admin: PERMISSION_MODULES.flatMap((module) => allModulePerms(module)),
   system_admin: PERMISSION_MODULES.flatMap((module) => allModulePerms(module)),
@@ -241,7 +255,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     // Reservations
     ...allModulePerms("reservations"),
     // Hosting Requests
-    ...allModulePerms("hosting_requests"),
+    ...hostingRequestStaffPerms,
     // Guest Hosting
     ...allModulePerms("guest_hosting"),
     // Maintenance
@@ -360,7 +374,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     ...allModulePerms("evaluations"),
     ...allModulePerms("activities"),
     ...allModulePerms("documents"),
-    ...allModulePerms("hosting_requests"),
+    ...hostingRequestStaffPerms,
     ...allModulePerms("guest_hosting"),
     ...allModulePerms("hr_sync"),
     ...allModulePerms("hr_link"),
