@@ -146,6 +146,8 @@ export const settingsSchema = z.object({
         labelAr: z.string(),
         labelEn: z.string(),
         isMandatory: z.boolean().default(true),
+        timeLimitMinutes: z.number().nullish(),
+        autoBypass: z.boolean().optional(),
       }),
     )
     .default([]),

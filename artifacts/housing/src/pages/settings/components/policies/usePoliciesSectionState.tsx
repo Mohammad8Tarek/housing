@@ -19,6 +19,7 @@ import {
   PoliciesSectionProps,
 } from "./PoliciesSection.constants";
 import { todayISO } from "@/lib/date-utils";
+import { limitError } from "@/lib/signature-timing";
 
 export function usePoliciesSectionState({
   propertyId,
@@ -52,12 +53,16 @@ export function usePoliciesSectionState({
     labelEn: string;
     description: string;
     isMandatory: boolean;
+    timeLimitMinutes: number | null;
+    autoBypass: boolean;
   }>({
     roleRequired: "housing_manager",
     labelAr: "",
     labelEn: "",
     description: "",
     isMandatory: true,
+    timeLimitMinutes: null,
+    autoBypass: false,
   });
 
   const rawSignaturePolicy: SignatureStepItem[] =
@@ -75,6 +80,8 @@ export function usePoliciesSectionState({
       labelEn: "Housing Manager",
       description: "",
       isMandatory: true,
+      timeLimitMinutes: null,
+      autoBypass: false,
     });
     setIsStepModalOpen(true);
   };
@@ -89,6 +96,8 @@ export function usePoliciesSectionState({
       labelEn: item.labelEn,
       description: item.description || "",
       isMandatory: item.isMandatory ?? true,
+      timeLimitMinutes: item.timeLimitMinutes ?? null,
+      autoBypass: item.autoBypass ?? false,
     });
     setIsStepModalOpen(true);
   };
@@ -110,6 +119,12 @@ export function usePoliciesSectionState({
       return;
     }
 
+    const badLimit = limitError(stepForm.timeLimitMinutes, ar);
+    if (badLimit) {
+      toast.error(badLimit);
+      return;
+    }
+
     const updated = [...currentSignaturePolicy];
     if (
       editingStepIndex !== null &&
@@ -123,6 +138,8 @@ export function usePoliciesSectionState({
         labelEn: trimmedEn,
         description: stepForm.description.trim(),
         isMandatory: stepForm.isMandatory ?? true,
+        timeLimitMinutes: stepForm.timeLimitMinutes,
+        autoBypass: stepForm.autoBypass,
       };
     } else {
       updated.push({
@@ -133,6 +150,8 @@ export function usePoliciesSectionState({
         labelEn: trimmedEn,
         description: stepForm.description.trim(),
         isMandatory: stepForm.isMandatory ?? true,
+        timeLimitMinutes: stepForm.timeLimitMinutes,
+        autoBypass: stepForm.autoBypass,
       });
     }
 

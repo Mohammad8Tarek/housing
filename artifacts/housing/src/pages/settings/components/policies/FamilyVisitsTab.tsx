@@ -37,6 +37,7 @@ import {
   RotateCcw,
   FileCheck,
 } from "lucide-react";
+import { limitLabel } from "@/lib/signature-timing";
 import type { PoliciesSectionState } from "./usePoliciesSectionState";
 
 export function renderFamilyVisitsTab(s: PoliciesSectionState) {
@@ -257,6 +258,9 @@ export function renderFamilyVisitsTab(s: PoliciesSectionState) {
                     {ar ? "الوظيفة / الصلاحية المطلوبة" : "Required Role"}
                   </TableHead>
                   <TableHead className="font-bold text-xs">
+                    {ar ? "مدة التوقيع" : "Time to Sign"}
+                  </TableHead>
+                  <TableHead className="font-bold text-xs">
                     {ar ? "ملاحظات المسار" : "Description"}
                   </TableHead>
                   <TableHead className="font-bold text-xs text-end w-36">
@@ -291,6 +295,24 @@ export function renderFamilyVisitsTab(s: PoliciesSectionState) {
                       >
                         {step.roleRequired}
                       </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs">
+                      {step.timeLimitMinutes ? (
+                        <>
+                          {limitLabel(step.timeLimitMinutes, ar)}
+                          {step.autoBypass && (
+                            <span className="block text-[11px] text-amber-700 dark:text-amber-400">
+                              {ar
+                                ? "وبعدها تعدّي تلقائي"
+                                : "then passes automatically"}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {ar ? "بدون مدة" : "No limit"}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {step.description || "-"}
@@ -347,6 +369,20 @@ export function renderFamilyVisitsTab(s: PoliciesSectionState) {
               </TableBody>
             </Table>
           </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {ar
+              ? "أي تغيير هنا بيسري على الطلبات الجديدة بس. الطلبات اللي في التوقيع دلوقتي بتفضل على مسارها، وتقدر تغيّره من صفحة الطلب نفسه."
+              : "Changes here apply to new requests only. Requests already being signed keep their route; change it on the request's own page."}
+          </p>
+          {currentSignaturePolicy.every(
+            (step) => step.timeLimitMinutes && step.autoBypass,
+          ) && (
+            <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
+              {ar
+                ? "كل الخطوات بتعدّي تلقائي، فممكن طلب يتوافق عليه من غير ما حد يوقّع."
+                : "Every step passes automatically, so a request can be approved with nobody signing it."}
+            </p>
+          )}
         </CardContent>
       </Card>
     </TabsContent>

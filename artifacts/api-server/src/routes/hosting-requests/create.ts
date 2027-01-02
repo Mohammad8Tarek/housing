@@ -4,6 +4,7 @@ import { logActivity } from "../../lib/activity-logger.js";
 import { requirePermission } from "../../middlewares/permissions.js";
 import {
   getPropertySignaturePolicy,
+  stepTiming,
   CreateFamilyVisitBody,
   su,
   resolveRequestId,
@@ -191,16 +192,22 @@ router.post(
       for (let i = 0; i < signaturePolicy.length; i++) {
         const item = signaturePolicy[i];
         const stepOrder = item.stepOrder || i + 1;
+        const timing = stepTiming(item);
+        // The request starts at step 1, so only that one starts waiting now.
         await pool.query(
           `INSERT INTO public.hosting_request_approval_steps
-          (request_id, step_order, role_required, label_ar, label_en, status)
-         VALUES ($1, $2, $3, $4, $5, 'pending')`,
+          (request_id, step_order, role_required, label_ar, label_en, status,
+           time_limit_minutes, auto_bypass, waiting_since)
+         VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7,
+                 CASE WHEN $2 = 1 THEN NOW() END)`,
           [
             requestId,
             stepOrder,
             item.roleRequired,
             item.labelAr || null,
             item.labelEn || null,
+            timing.timeLimitMinutes,
+            timing.autoBypass,
           ],
         );
       }

@@ -61,7 +61,8 @@ export type Action =
   | "lookup"
   | "use_account"
   | "import"
-  | "manage_sources";
+  | "manage_sources"
+  | "change_route";
 
 export const ACTIONS: Action[] = [
   "view",
@@ -96,6 +97,7 @@ export const ACTIONS: Action[] = [
   "use_account",
   "import",
   "manage_sources",
+  "change_route",
 ];
 
 export const MODULE_ACTIONS: Record<Module, Action[]> = {
@@ -134,7 +136,14 @@ export const MODULE_ACTIONS: Record<Module, Action[]> = {
     "export",
     "override_single_occupancy",
   ],
-  hosting_requests: ["view", "create", "edit", "delete", "approve"],
+  hosting_requests: [
+    "view",
+    "create",
+    "edit",
+    "delete",
+    "approve",
+    "change_route",
+  ],
   guest_hosting: [
     "view",
     "create",
@@ -284,6 +293,12 @@ export const effectivePermissionKeys = (
   return keys;
 };
 
+// Choosing who signs a request is not part of any job by default: besides the
+// admins, only people it is granted to can do it.
+const hostingRequestStaffPerms = allModulePerms("hosting_requests").filter(
+  (p) => p !== "hosting_requests.change_route",
+);
+
 export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
   super_admin: MODULES.flatMap((module) => allModulePerms(module)),
   system_admin: MODULES.flatMap((module) => allModulePerms(module)),
@@ -304,7 +319,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     // Reservations
     ...allModulePerms("reservations"),
     // Hosting Requests
-    ...allModulePerms("hosting_requests"),
+    ...hostingRequestStaffPerms,
     // Guest Hosting
     ...allModulePerms("guest_hosting"),
     // Maintenance
@@ -423,7 +438,7 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     ...allModulePerms("evaluations"),
     ...allModulePerms("activities"),
     ...allModulePerms("documents"),
-    ...allModulePerms("hosting_requests"),
+    ...hostingRequestStaffPerms,
     ...allModulePerms("guest_hosting"),
     ...allModulePerms("hr_sync"),
     ...allModulePerms("hr_link"),
@@ -712,6 +727,10 @@ export const ACTION_LABELS: Record<Action, { en: string; ar: string }> = {
   manage_sources: {
     en: "Manage HR Accounts & Link Key",
     ar: "إدارة حسابات الـ HR ومفتاح الربط",
+  },
+  change_route: {
+    en: "Change a Request's Signing Route",
+    ar: "تغيير مسار توقيع الطلب",
   },
 };
 

@@ -43,7 +43,11 @@ import {
   Trash2,
   Pencil,
   Printer,
+  Route,
+  Timer,
 } from "lucide-react";
+import { limitLabel, stepDueAt } from "@/lib/signature-timing";
+import { ChangeRouteDialog } from "./ChangeRouteDialog";
 import { printLuxuryReport } from "@/pages/reports/utils/luxury-report-engine";
 
 const stepRoles: Record<string, Record<string, string>> = {
@@ -103,7 +107,7 @@ export default function HostingRequestDetail() {
   const { language } = useLanguage();
   const ar = language === "ar";
   const { user, isSystemAdmin } = useAuth();
-  const { canView, canEdit, canDelete, canCreate } = usePermission();
+  const { can, canView, canEdit, canDelete, canCreate } = usePermission();
   const { properties, activePropertyId, setActivePropertyId } = useProperty();
   const [, setLocation] = useLocation();
   const params = useParams();
@@ -157,6 +161,7 @@ export default function HostingRequestDetail() {
   const [showRebackDialog, setShowRebackDialog] = useState(false);
   const [rebackReason, setRebackReason] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [changingRoute, setChangingRoute] = useState(false);
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["/api/hosting-requests", requestId],
     queryFn: async () => {
@@ -454,19 +459,22 @@ export default function HostingRequestDetail() {
     const status = String(step.status ?? "").toLowerCase();
     const rejected = status === "rejected";
     const returned = status === "returned";
+    const bypassed = status === "bypassed";
     const signed =
       status === "signed" ||
       status === "approved" ||
       (Boolean(step.signedAt || step.signatureImageUrlSnapshot) &&
         !rejected &&
-        !returned);
+        !returned &&
+        !bypassed);
     const active =
       request.status === "in_signing" &&
       step.stepOrder === request.currentStepOrder &&
       !signed &&
       !rejected &&
-      !returned;
-    return { signed, rejected, returned, active };
+      !returned &&
+      !bypassed;
+    return { signed, rejected, returned, bypassed, active };
   };
 
   const mainStatus = requestStatusMeta[
@@ -529,6 +537,53 @@ export default function HostingRequestDetail() {
             null,
         }
       : null;
+
+  /** "HR Manager (2 days, automatic), Accounts Manager" */
+  const routeText = (route: any[]) =>
+    (route ?? [])
+      .map((s) => {
+        const time = s.timeLimitMinutes
+          ? ` (${limitLabel(s.timeLimitMinutes, ar)}${s.autoBypass ? (ar ? "، تلقائي" : ", automatic") : ""})`
+          : "";
+        return `${(ar ? s.labelAr : s.labelEn) || s.roleRequired}${time}`;
+      })
+      .join(ar ? "، " : ", ");
+
+  /** How long a waiting step has, and what happens after that. */
+  const limitText = (step: any, dueAt: Date | null) => {
+    if (!dueAt) {
+      const time = limitLabel(step.timeLimitMinutes, ar);
+      return step.autoBypass
+        ? ar
+          ? `مدة التوقيع ${time}، وبعدها تعدّي تلقائي`
+          : `${time} to sign, then passes automatically`
+        : ar
+          ? `مدة التوقيع ${time}`
+          : `${time} to sign`;
+    }
+    const at = formatDateTime(dueAt);
+    if (step.autoBypass)
+      return ar
+        ? `هتعدّي تلقائي لو ما فيش أكشن لحد ${at}`
+        : `Passes automatically if nobody acts by ${at}`;
+    return dueAt < new Date()
+      ? ar
+        ? `متأخر: المدة خلصت ${at}`
+        : `Late: the time ran out on ${at}`
+      : ar
+        ? `آخر معاد للتوقيع ${at}`
+        : `To be signed by ${at}`;
+  };
+
+  /** Why a step has no signature: its time ran out. */
+  const bypassReason = (step: any) => {
+    const time = step.timeLimitMinutes
+      ? ` (${limitLabel(step.timeLimitMinutes, ar)})`
+      : "";
+    return ar
+      ? `من غير توقيع: مدة التوقيع${time} خلصت`
+      : `No signature: the time to sign${time} ran out`;
+  };
 
   const handlePrintVoucher = () => {
     if (!request) return;
@@ -625,23 +680,28 @@ export default function HostingRequestDetail() {
                 const isSigned = Boolean(
                   s.signedAt || s.signatureImageUrlSnapshot,
                 );
+                const isBypassed = s.status === "bypassed";
                 return `
-                <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: ${isSigned ? "#f0fdf4" : "#ffffff"}; text-align: center;">
+                <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: ${isBypassed ? "#fffbeb" : isSigned ? "#f0fdf4" : "#ffffff"}; text-align: center;">
                   <div style="font-size: 10px; font-weight: bold; color: #64748b; text-transform: uppercase;">${ar ? `الخطوة ${s.stepOrder}` : `Step ${s.stepOrder}`}</div>
                   <div style="font-size: 12px; font-weight: bold; color: #0F2A44; margin: 4px 0;">${escapeHtml(roleTitle)}</div>
-                  <div style="font-size: 11px; color: #334155; min-height: 18px;">${escapeHtml(s.signerName || (isSigned ? s.signed_by_user_id : ar ? "قيد الانتظار" : "Pending"))}</div>
+                  <div style="font-size: 11px; color: #334155; min-height: 18px;">${escapeHtml(isBypassed ? (ar ? "عدّت تلقائي" : "Passed automatically") : s.signerName || (isSigned ? s.signed_by_user_id : ar ? "قيد الانتظار" : "Pending"))}</div>
                   <div style="height: 60px; margin: 8px 0; display: flex; align-items: center; justify-content: center;">
                     ${
                       s.signatureImageUrlSnapshot
                         ? `
                       <img src="${escapeHtml(s.signatureImageUrlSnapshot)}" style="max-height: 55px; max-width: 120px; object-fit: contain;" alt="signature" />
                     `
-                        : `
+                        : isBypassed
+                          ? `
+                      <span style="font-size: 10px; color: #b45309; border: 1px dashed #f59e0b; padding: 8px 12px; border-radius: 4px;">${escapeHtml(bypassReason(s))}</span>
+                    `
+                          : `
                       <span style="font-size: 10px; color: #94a3b8; border: 1px dashed #cbd5e1; padding: 8px 12px; border-radius: 4px;">${ar ? "بانتظار الاعتماد" : "Awaiting Signature"}</span>
                     `
                     }
                   </div>
-                  <div style="font-size: 9px; color: #64748b;">${s.signedAt ? new Date(s.signedAt).toLocaleDateString(ar ? "ar-EG" : "en-GB") : "-"}</div>
+                  <div style="font-size: 9px; color: #64748b;">${isBypassed ? escapeHtml(formatDateTime(s.bypassedAt)) : s.signedAt ? new Date(s.signedAt).toLocaleDateString(ar ? "ar-EG" : "en-GB") : "-"}</div>
                 </div>
               `;
               })
@@ -1224,9 +1284,24 @@ export default function HostingRequestDetail() {
         <div className="lg:col-span-4 space-y-6">
           <Card className="bg-background/60 backdrop-blur-xl border-white/10 shadow-xl overflow-hidden rounded-2xl sticky top-6">
             <CardHeader className="pb-4 bg-muted/10 border-b border-white/5">
-              <CardTitle className="text-lg font-bold">
-                {ar ? "مسار الاعتماد" : "Approval Workflow"}
-              </CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-lg font-bold">
+                  {ar ? "مسار الاعتماد" : "Approval Workflow"}
+                </CardTitle>
+                {request.status === "in_signing" &&
+                  can("hosting_requests", "change_route") && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-full h-8 gap-1.5 text-xs"
+                      onClick={() => setChangingRoute(true)}
+                    >
+                      <Route className="w-3.5 h-3.5" />
+                      {ar ? "تغيير المسار" : "Change Route"}
+                    </Button>
+                  )}
+              </div>
             </CardHeader>
             <CardContent className="p-0">
               <div className="relative p-6">
@@ -1246,18 +1321,21 @@ export default function HostingRequestDetail() {
                         : step.labelEn ||
                           stepRoles[step.roleRequired]?.en ||
                           step.roleRequired;
-                      const { signed, rejected, returned, active } =
+                      const { signed, rejected, returned, bypassed, active } =
                         getStepState(step);
+                      const dueAt = active ? stepDueAt(step) : null;
 
                       return (
                         <div key={step.id} className="relative flex gap-4">
                           <div
-                            className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center border-2 bg-background ${signed ? "border-emerald-500 text-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]" : rejected ? "border-red-500 text-red-500 shadow-[0_0_15px_rgba(239,68,68,0.3)]" : returned ? "border-amber-500 text-amber-500" : active ? "border-primary text-primary shadow-[0_0_15px_rgba(var(--primary),0.3)] animate-pulse" : "border-muted-foreground/30 text-muted-foreground"}`}
+                            className={`flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center border-2 bg-background ${signed ? "border-emerald-500 text-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.3)]" : rejected ? "border-red-500 text-red-500 shadow-[0_0_15px_rgba(239,68,68,0.3)]" : returned || bypassed ? "border-amber-500 text-amber-500" : active ? "border-primary text-primary shadow-[0_0_15px_rgba(var(--primary),0.3)] animate-pulse" : "border-muted-foreground/30 text-muted-foreground"}`}
                           >
                             {signed ? (
                               <CheckCircle className="w-5 h-5" />
                             ) : rejected ? (
                               <XCircle className="w-5 h-5" />
+                            ) : bypassed ? (
+                              <Timer className="w-5 h-5" />
                             ) : active ? (
                               <Clock className="w-5 h-5" />
                             ) : (
@@ -1275,11 +1353,34 @@ export default function HostingRequestDetail() {
                               <p
                                 className={`text-sm font-bold ${active ? "text-primary" : "text-foreground"}`}
                               >
-                                {step.signerName ||
-                                  step.signed_by_user_id ||
-                                  (ar ? "في الانتظار" : "Pending")}
+                                {bypassed
+                                  ? ar
+                                    ? "عدّت تلقائي"
+                                    : "Passed automatically"
+                                  : step.signerName ||
+                                    step.signed_by_user_id ||
+                                    (ar ? "في الانتظار" : "Pending")}
                               </p>
                             </div>
+
+                            {bypassed && (
+                              <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                                {bypassReason(step)}
+                                <span className="block text-muted-foreground">
+                                  {formatDateTime(step.bypassedAt)}
+                                </span>
+                              </p>
+                            )}
+
+                            {step.status === "pending" &&
+                              step.timeLimitMinutes && (
+                                <p
+                                  className={`text-[11px] flex items-center gap-1 ${dueAt && dueAt < new Date() ? "text-red-600" : "text-muted-foreground"}`}
+                                >
+                                  <Timer className="w-3 h-3 shrink-0" />
+                                  <span>{limitText(step, dueAt)}</span>
+                                </p>
+                              )}
 
                             {step.signedAt && (
                               <p className="text-[10px] text-muted-foreground flex items-center gap-1">
@@ -1455,10 +1556,50 @@ export default function HostingRequestDetail() {
                   )}
                 </div>
               </div>
+              {request.routeChanges?.length > 0 && (
+                <div className="border-t p-4 space-y-3">
+                  <p className="text-xs font-bold text-muted-foreground">
+                    {ar ? "تغييرات المسار" : "Route changes"}
+                  </p>
+                  {[...request.routeChanges].reverse().map((c: any) => (
+                    <div key={c.at} className="text-[11px] space-y-0.5">
+                      <p>
+                        <span className="font-semibold">{c.by}</span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          {formatDateTime(c.at)}
+                        </span>
+                      </p>
+                      <p className="text-muted-foreground">
+                        {ar ? "قبل: " : "Before: "}
+                        {routeText(c.before)}
+                      </p>
+                      <p>
+                        {ar ? "بعد: " : "After: "}
+                        {routeText(c.after)}
+                      </p>
+                      {c.reason && (
+                        <p>
+                          {ar ? "السبب: " : "Reason: "}
+                          {c.reason}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
       </div>
+
+      {changingRoute && (
+        <ChangeRouteDialog
+          request={request}
+          onClose={() => setChangingRoute(false)}
+          ar={ar}
+        />
+      )}
 
       <div className="flex justify-start pt-4">
         <Button

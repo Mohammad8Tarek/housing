@@ -7,6 +7,10 @@ import { parseDay } from "../../validation/field-rules.js";
 import { getTenantId } from "../../lib/request-utils.js";
 import { approvalRoleKey, postKeys } from "../../lib/hosting-signers.js";
 import { guestHostingPropertyId } from "./guest-hosting.js";
+import {
+  MAX_STEP_MINUTES,
+  MIN_STEP_MINUTES,
+} from "../../validation/schemas.js";
 import { todayISO } from "@workspace/dates";
 
 export const APPROVAL_ROLES = [
@@ -27,6 +31,26 @@ export interface SignatureStepPolicyItem {
   labelAr: string;
   labelEn: string;
   isMandatory?: boolean;
+  /** Minutes the step may wait for its signer; empty = no limit. */
+  timeLimitMinutes?: number | null;
+  /** Passes by itself once that time runs out. */
+  autoBypass?: boolean;
+}
+
+/** A hotel's policy is stored as the settings page sent it, so read it safely. */
+export function stepTiming(step: {
+  timeLimitMinutes?: unknown;
+  autoBypass?: unknown;
+}): { timeLimitMinutes: number | null; autoBypass: boolean } {
+  const minutes = Number(step.timeLimitMinutes);
+  const valid =
+    Number.isInteger(minutes) &&
+    minutes >= MIN_STEP_MINUTES &&
+    minutes <= MAX_STEP_MINUTES;
+  return {
+    timeLimitMinutes: valid ? minutes : null,
+    autoBypass: valid && step.autoBypass === true,
+  };
 }
 
 export const DEFAULT_SIGNATURE_POLICY: SignatureStepPolicyItem[] = [
@@ -310,6 +334,10 @@ export async function getRequestWithSteps(
           'signedAt', fas.signed_at,
           'signatureImageUrlSnapshot', fas.signature_image_url_snapshot,
           'comment', fas.comment,
+          'timeLimitMinutes', fas.time_limit_minutes,
+          'autoBypass', fas.auto_bypass,
+          'waitingSince', fas.waiting_since,
+          'bypassedAt', fas.bypassed_at,
           'signerName', su.username,
           'signerJobTitle', su.job_title
         ) ORDER BY fas.step_order
@@ -359,6 +387,7 @@ export async function getRequestWithSteps(
     updatedAt: row.updated_at,
     propertyName: row.property_name,
     approvalSteps: row.approval_steps || [],
+    routeChanges: row.route_changes ?? [],
     guestHostingId: row.guest_hosting_id,
     guestHostingStatus: row.guest_hosting_status ?? null,
     // The hotel whose Guest Hosting page lists it.

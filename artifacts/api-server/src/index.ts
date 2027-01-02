@@ -401,6 +401,15 @@ async function start(): Promise<void> {
       logger.error({ err }, "Failed to schedule maintenance escalation");
     }
 
+    // Hosting signatures whose time ran out (every 5 min, opt-in per step)
+    try {
+      const { initHostingSignatureBypassCron } =
+        await import("./lib/hosting-signature-bypass.js");
+      initHostingSignatureBypassCron();
+    } catch (err) {
+      logger.error({ err }, "Failed to schedule hosting signature time limits");
+    }
+
     // Auto-return employees whose vacation end date has passed (hourly)
     try {
       const { initVacationAutoReturnCron } =

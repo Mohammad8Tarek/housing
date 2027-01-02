@@ -24,10 +24,7 @@ import {
   pendingStep,
   refreshRequests,
 } from "../../lib/hosting-signers.js";
-import {
-  createGuestHosting,
-  type GuestHostingResult,
-} from "./guest-hosting.js";
+import { advance, announceAdvance } from "./advance.js";
 
 const router: Router = Router();
 
@@ -54,7 +51,7 @@ router.post(
       let request;
       let stepOrder;
       let requiredRole;
-      let nextStepOrder = null;
+      let nextStepOrder: number | null = null;
       try {
         await client.query("BEGIN");
 
@@ -190,26 +187,7 @@ router.post(
           [user.userId, signatureUrl, comment ?? null, stepRes.rows[0].id],
         );
 
-        // Check if there is a next step
-        const nextStepRes = await client.query(
-          "SELECT step_order, role_required, label_ar, label_en FROM public.hosting_request_approval_steps WHERE request_id = $1 AND step_order > $2 ORDER BY step_order ASC LIMIT 1",
-          [requestId, stepOrder],
-        );
-
-        if (nextStepRes.rows.length === 0) {
-          // Final step — mark request approved
-          await client.query(
-            "UPDATE public.hosting_requests SET status = 'approved', updated_at = NOW() WHERE id = $1",
-            [requestId],
-          );
-        } else {
-          // Move to next step
-          nextStepOrder = nextStepRes.rows[0].step_order;
-          await client.query(
-            "UPDATE public.hosting_requests SET current_step_order = $1, updated_at = NOW() WHERE id = $2",
-            [nextStepOrder, requestId],
-          );
-        }
+        nextStepOrder = await advance(client, requestId, stepOrder);
 
         await client.query("COMMIT");
         committed = true;
@@ -253,82 +231,15 @@ router.post(
         },
       });
 
-      let waitingWithNoSigner: { labelAr: string; labelEn: string } | null =
-        null;
-      let guestHosting: GuestHostingResult | null = null;
-
-      if (nextStepOrder) {
-        // Tell whoever signs next.
-        const step = await pendingStep(requestId);
-        if (step) {
-          if (step.signers.length === 0)
-            waitingWithNoSigner = {
-              labelAr: step.labelAr,
-              labelEn: step.labelEn,
-            };
-          notify(
-            step.signers.map((u) => u.id),
-            requestId,
-            {
-              title: "Pending your signature",
-              message: `Request ${request.request_number} is waiting for your approval as ${step.labelEn}.`,
-              titleAr: "في انتظار توقيعك",
-              messageAr: `الطلب ${request.request_number} ينتظر توقيعك كـ ${step.labelAr}.`,
-            },
-          );
-          for (const signer of step.signers) {
-            // Best-effort WhatsApp ping. sendWhatsAppMessageSafe is defensive
-            // (no provider / opted-out / duplicate / bad number all return a
-            // reason instead of throwing) and never blocks the response.
-            if (!signer.phone) continue;
-            void sendWhatsAppMessageSafe(
-              requestPropertyId,
-              String(signer.phone),
-              `طلب زيارة عائلية ${request.request_number} ينتظر توقيعك كـ ${step.labelAr}.\nFamily visit request ${request.request_number} is awaiting your approval as ${step.labelEn}.`,
-              "HOSTING_APPROVAL",
-              signer.username,
-            ).catch(() => {});
-          }
-        }
-      } else {
-        // No next step → the request is now fully APPROVED: put it on the
-        // visit hotel's Guest Hosting page, however many steps the policy has.
-        guestHosting = await createGuestHosting(
-          requestId,
-          user.username || String(user.userId),
-        );
-        // Tell the person who submitted it, in-app and (best-effort) over
-        // WhatsApp.
-        try {
-          const reqRow = await pool.query(
-            `SELECT u.id, u.username, u.phone, hr.profile_name
-               FROM public.hosting_requests hr
-               LEFT JOIN public.users u ON u.id = hr.requester_user_id
-              WHERE hr.id = $1`,
-            [requestId],
-          );
-          const r = reqRow.rows[0];
-          if (r?.id) {
-            notify([r.id], requestId, {
-              title: "Hosting request approved",
-              message: `Family visit request ${request.request_number} has been fully approved.`,
-              titleAr: "تمت الموافقة على طلب الاستضافة",
-              messageAr: `تمت الموافقة النهائية على طلب الزيارة ${request.request_number}.`,
-            });
-          }
-          if (r?.phone) {
-            void sendWhatsAppMessageSafe(
-              requestPropertyId,
-              String(r.phone),
-              `تمت الموافقة على طلب استضافتك ${request.request_number} للموظف ${r.profile_name}.\nYour hosting request ${request.request_number} for ${r.profile_name} has been approved.`,
-              "HOSTING_APPROVED",
-              r.username,
-            ).catch(() => {});
-          }
-        } catch {
-          // Notifying the requester must never fail the approval itself.
-        }
-      }
+      const { waitingWithNoSigner, guestHosting } = await announceAdvance(
+        {
+          id: requestId,
+          requestNumber: request.request_number,
+          propertyId: requestPropertyId,
+        },
+        nextStepOrder,
+        user.username || String(user.userId),
+      );
       refreshRequests(requestPropertyId);
 
       const updated = await getRequestWithSteps(
@@ -637,7 +548,8 @@ router.post(
 
           await client.query(
             `UPDATE public.hosting_request_approval_steps
-           SET status = 'pending', signed_by_user_id = NULL, signed_at = NULL, signature_image_url_snapshot = NULL, comment = NULL
+           SET status = 'pending', signed_by_user_id = NULL, signed_at = NULL, signature_image_url_snapshot = NULL, comment = NULL,
+               bypassed_at = NULL, waiting_since = NOW()
            WHERE request_id = $1 AND step_order = $2`,
             [requestId, prevStepOrder],
           );

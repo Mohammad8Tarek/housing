@@ -8,6 +8,10 @@ export interface SignatureStepItem {
   labelEn: string;
   description?: string;
   isMandatory: boolean;
+  /** Minutes the step may wait for its signer; empty = no limit. */
+  timeLimitMinutes?: number | null;
+  /** Passes by itself once that time runs out. */
+  autoBypass?: boolean;
 }
 
 export const DEFAULT_SIGNATURE_POLICY: SignatureStepItem[] = [
